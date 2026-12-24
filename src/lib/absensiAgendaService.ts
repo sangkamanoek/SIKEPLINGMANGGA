@@ -1,5 +1,5 @@
 import { collection, getDocs, getDocsFromServer, query, onSnapshot } from 'firebase/firestore';
-import * as XLSX from 'xlsx';
+
 import {
   db,
   isFirestoreQuotaCooldownActive,
@@ -8,7 +8,6 @@ import {
 } from './firebase';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import { saveSingleReportToIndexedDB } from './indexedDbStorage';
 import {
   AbsensiAgendaKepling,
@@ -75,12 +74,10 @@ export const buildMergedEntriesForAgenda = (
   return base;
 };
 
+let memoryAbsensiAgendaList: AbsensiAgendaKepling[] = [];
+
 export const getLocalAbsensiAgendaList = (): AbsensiAgendaKepling[] => {
-  const local = safeGetLocalStorage<AbsensiAgendaKepling[]>(ABSENSI_STORAGE_KEY, []);
-  if (Array.isArray(local)) {
-    return local.filter((x) => x && x.id && x.agendaId);
-  }
-  return [];
+  return memoryAbsensiAgendaList.filter((x) => x && x.id && x.agendaId);
 };
 
 export const fetchAbsensiAgendaFromFirestore = async (): Promise<AbsensiAgendaKepling[]> => {
@@ -108,7 +105,7 @@ export const fetchAbsensiAgendaFromFirestore = async (): Promise<AbsensiAgendaKe
     list.sort((a, b) => (b.tanggalKegiatan || '').localeCompare(a.tanggalKegiatan || ''));
 
     if (list.length > 0 || !snap.metadata.fromCache) {
-      safeSetLocalStorage(ABSENSI_STORAGE_KEY, JSON.stringify(list));
+      memoryAbsensiAgendaList = list;
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('absensi-agenda-updated'));
       }
@@ -159,13 +156,13 @@ export const subscribeAbsensiAgendaFromFirestore = (
 
         if (!snapshot.metadata.fromCache) {
           receivedServer = true;
-          safeSetLocalStorage(ABSENSI_STORAGE_KEY, JSON.stringify(list));
+          memoryAbsensiAgendaList = list;
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('absensi-agenda-updated'));
           }
           cb(list);
         } else if (list.length > 0) {
-          safeSetLocalStorage(ABSENSI_STORAGE_KEY, JSON.stringify(list));
+          memoryAbsensiAgendaList = list;
           cb(list);
         }
       },
@@ -263,7 +260,6 @@ export const syncAbsensiAgendaHadirToLaporanHarian = async (
     return 'HADIR';
   };
 
-  const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
   const entries = Object.values(record.entries || {});
 
   for (const entry of entries) {
@@ -325,56 +321,7 @@ export const syncAbsensiAgendaHadirToLaporanHarian = async (
     upsertedKeplingIds.push(resolvedKeplingId);
   }
 
-  // 1. Update LocalStorage cache dalam satu kali proses (hemat memori)
-  try {
-    const upsertedKeplingSet = new Set(upsertedKeplingIds);
-    const upsertMap = new Map<string, LaporanHarianItem>(
-      upsertedReports.map((r) => [r.id, r])
-    );
-
-    const cleanedLocal = localReports.map((r) => {
-      if (!r || !r.id) return r;
-      if (upsertMap.has(r.id)) {
-        return upsertMap.get(r.id)!;
-      }
-      // Bersihkan baris agenda lama untuk kegiatan yang sama pada laporan manual di tanggal tsb agar status terbaru tidak ganda
-      const repKeplingId = r.keplingId || '';
-      const matchesTarget =
-        upsertedKeplingSet.has(repKeplingId) &&
-        (r.tanggal === record.tanggalKegiatan || r.tanggalLaporan === record.tanggalKegiatan);
-      if (
-        matchesTarget &&
-        r.kinerja?.kegiatanLainnya?.includes(agendaTagPrefix) &&
-        r.kinerja?.kegiatanLainnya?.includes(agendaNameMarker)
-      ) {
-        const filteredLines = r.kinerja.kegiatanLainnya
-          .split('\n')
-          .filter((line) => !(line.includes(agendaTagPrefix) && line.includes(agendaNameMarker)))
-          .map((line) => line.replace(/^•\s*/, '').trim())
-          .filter(Boolean);
-        return {
-          ...r,
-          kinerja: {
-            ...r.kinerja,
-            kegiatanLainnya: filteredLines.join('\n• '),
-          },
-        };
-      }
-      return r;
-    });
-
-    upsertedReports.forEach((u) => {
-      if (!cleanedLocal.some((r) => r && r.id === u.id)) {
-        cleanedLocal.unshift(u);
-      }
-    });
-
-    safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(cleanedLocal), {
-      skipIdbMirror: true,
-    });
-  } catch {
-    // Non-blocking fallback
-  }
+  // 1. Dispatched via custom event & written strictly to Firestore below (no localStorage)
 
   // 2. Beri tahu App.tsx agar state Laporan Harian & Capaian Kinerja langsung terbarui
   if (typeof window !== 'undefined') {
@@ -444,7 +391,7 @@ export const saveAbsensiAgendaRecord = async (
     ? current.map((x) => (x.id === payload.id ? payload : x))
     : [payload, ...current];
 
-  safeSetLocalStorage(ABSENSI_STORAGE_KEY, JSON.stringify(updated), { skipIdbMirror: true });
+  memoryAbsensiAgendaList = updated;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('absensi-agenda-updated'));
   }
@@ -594,13 +541,14 @@ export const computeAttendanceSummaryForAgenda = (
   };
 };
 
-export const exportAbsensiAgendaToExcel = (
+export const exportAbsensiAgendaToExcel = async (
   title: string,
   periodeLabel: string,
   agendas: AgendaKelurahanItem[],
   recordsByAgendaId: Record<string, AbsensiAgendaKepling>,
   filename: string
 ) => {
+  const XLSX = await import('xlsx');
   const keplingList = getEffectiveKeplingList();
   const workbook = XLSX.utils.book_new();
 

@@ -83,6 +83,25 @@ export interface LaporanHarianItem {
   spreadsheetUrl?: string;
 }
 
+export type PosyanduSpmKey =
+  | 'pendidikan'
+  | 'kesehatan'
+  | 'pekerjaanUmum'
+  | 'perumahanRakyat'
+  | 'trantibumlinmas'
+  | 'sosial';
+
+export type PosyanduPeriodeLaporan = 'Bulanan' | 'Tahunan' | 'Sewaktu-waktu';
+
+export interface PosyanduSpmBidangData {
+  aktif: boolean;
+  jumlahSasaran: number;
+  kegiatan: string[];
+  catatan?: string;
+}
+
+export type PosyanduSpmPelayanan = Record<PosyanduSpmKey, PosyanduSpmBidangData>;
+
 export interface PosyanduReport {
   id: string;
   pkkLingkunganId: string; // ID of the PKK Lingkungan account
@@ -105,6 +124,15 @@ export interface PosyanduReport {
   dokumentasiFoto?: FotoDokumentasi[];
   createdAt: string;
   updatedAt?: string;
+  // Permendagri No. 13 Tahun 2024 (6 Bidang SPM & Pelaporan Berjenjang Pasal 24)
+  regulasiAcuan?: 'PERMENDAGRI_13_2024';
+  nomorRegistrasiPosyandu?: string;
+  periodeLaporan?: PosyanduPeriodeLaporan;
+  jumlahRujukanKesehatan?: number;
+  sumberPendanaan?: string;
+  permasalahan?: string;
+  tindakLanjut?: string;
+  spmPelayanan?: Partial<PosyanduSpmPelayanan>;
 }
 
 export interface GoogleUser {
@@ -801,3 +829,324 @@ export interface PkkDasaWismaItem {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type StatusPermohonanSurat =
+  | 'Menunggu Validasi Kepling'
+  | 'Perlu Revisi'
+  | 'Tervalidasi Kepling'
+  | 'Disetujui & Diterbitkan'
+  | 'Ditolak';
+
+export interface PermohonanSurat {
+  id: string; // e.g. "SRT-2026-0042"
+  jenisSuratId: 'domisili_usaha' | 'domisili_diri' | 'penghasilan' | string;
+  namaJenisSurat: string;
+  prefixNomorSurat: string; // e.g. "400.12.2.1/" or "400.9.11.3/"
+
+  // Identitas Dasar Pemohon
+  namaPemohon: string;
+  nikPemohon: string; // 16 digit
+  jenisKelamin: 'Laki-laki' | 'Perempuan';
+  tempatLahir: string;
+  tanggalLahir: string; // YYYY-MM-DD
+  tempatTanggalLahir?: string; // e.g. "Medan, 15-02-1985"
+  kewarganegaraan: string; // Default: "Indonesia"
+  agama: 'Islam' | 'Kristen Protestan' | 'Katolik' | 'Hindu' | 'Buddha' | 'Konghucu' | string;
+  pekerjaan: string;
+  alamat: string; // Alamat KTP
+  lingkungan: string; // e.g. "Lingkungan 1" .. "Lingkungan 24"
+  nomorLingkungan: number; // 1 .. 24
+  nomorSuratPengantar: string;
+  tanggalSuratPengantar?: string; // YYYY-MM-DD opsional sesuai format template
+  noWhatsapp: string;
+
+  // Field Dinamis
+  namaPemilikPernyataan?: string;
+  tanggalPernyataan?: string;
+  jenisUsaha?: string;
+  alamatUsaha?: string;
+  alamatDomisili?: string;
+  penghasilanPerBulan?: string;
+  jumlahTanggungan?: number;
+  keteranganTambahan?: string;
+  tujuanPermohonan: string;
+  customFields?: Record<string, string>; // Isian tambahan otomatis dari variabel template Drive
+
+  // Berkas Lampiran Terkompresi (Base64 Data URL)
+  fotoKK: string;
+  fotoKTP: string;
+  fotoPengantar: string;
+  fotoPBB: string;
+  fotoPernyataan?: string; // Wajib untuk surat keterangan penghasilan atau template dengan lampiran 5
+  attachmentNames?: Record<string, string>;
+
+  // Status & Alur Verifikasi
+  status: StatusPermohonanSurat;
+  catatanKepling?: string;
+  catatanKasi?: string;
+  diverifikasiOlehKeplingId?: string;
+  diverifikasiOlehKeplingNama?: string;
+  diverifikasiKeplingAt?: string;
+
+  // Penerbitan Surat Resmi
+  nomorSuratResmi?: string; // e.g. "400.12.2.1/045/KM/XI/2026"
+  nomorUrutInput?: string; // e.g. "045"
+  tanggalSurat?: string; // YYYY-MM-DD
+  penandatanganBarisAtas?: string; // e.g. "a.n. Lurah Mangga" (opsional untuk Sekretaris Lurah)
+  penandatanganNama?: string; // Default: Feriyanto Arapenta Tarigan, A.Md
+  penandatanganJabatan?: string; // Default: Lurah Mangga,
+  penandatanganPangkat?: string; // Default: Penata (III/c)
+  penandatanganNip?: string; // Default: NIP 19850215 201001 1 012
+  disetujuiAt?: string;
+
+  // Arsip Otomatis Google Drive
+  driveArchivedUrl?: string;
+  driveDocUrl?: string;
+  driveDocxUrl?: string;
+  driveArchivedFileName?: string;
+  driveArchivedAt?: string;
+
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DriveTemplateCitizenField {
+  placeholder: string;
+  label: string;
+  required?: boolean;
+}
+
+export interface DriveTemplateMapping {
+  jenisSuratId: string;
+  driveFileId: string;
+  driveFileName: string;
+  mimeType: string;
+  templateType: 'google_doc' | 'docx';
+  detectedPlaceholders: string[];
+  customMappings?: Record<string, string>;
+  citizenFormFields?: DriveTemplateCitizenField[];
+  hasPhoto5Slot?: boolean;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export type KategoriAduanWarga =
+  | 'Kebersihan / Sampah'
+  | 'Drainase / Banjir'
+  | 'Infrastruktur / Jalan / Lampu'
+  | 'Keamanan / Kamtibmas'
+  | 'Sosial / Lainnya';
+
+export type StatusAduanWarga =
+  | 'baru'
+  | 'diterima'
+  | 'diteruskan'
+  | 'selesai'
+  | 'Diterima'
+  | 'Diproses'
+  | 'Selesai'
+  | 'Ditolak';
+
+export interface RiwayatStatusAduan {
+  status: StatusAduanWarga;
+  label: string;
+  waktu: string; // ISO timestamp
+  petugas?: string;
+  role?: string;
+  instansiTujuan?: string;
+  catatan?: string;
+}
+
+export interface AduanWarga {
+  id: string; // e.g. "ADU-2026-0018"
+  namaPelapor: string;
+  noWhatsapp: string;
+  kategori: KategoriAduanWarga | string;
+  lingkungan: string; // "Lingkungan 1" .. "Lingkungan 24"
+  nomorLingkungan: number;
+  alamatLokasi?: string;
+  patokanLokasi?: string;
+  waktuKejadian?: string;
+  koordinatGps?: {
+    latitude: number;
+    longitude: number;
+    accuracy?: number;
+  } | null;
+  deskripsi: string;
+  fotoAwal: string; // Base64 data URL
+  isAnonim?: boolean;
+  trackingPin?: string;
+
+  status: StatusAduanWarga;
+  instansiTujuan?: string;
+  catatanPetugas?: string;
+  fotoTindakLanjut?: string; // Base64 data URL dengan stempel waktu canvas
+  ditindaklanjutiOleh?: string;
+  ditindaklanjutiRole?: string;
+  riwayatStatus?: RiwayatStatusAduan[];
+  createdAt: string;
+  updatedAt?: string;
+  selesaiAt?: string;
+}
+
+export interface MasterJenisSurat {
+  id: string;
+  nama: string;
+  prefixNomor: string;
+  deskripsi: string;
+  syaratBerkas: string[];
+  ketentuanPengisian?: string;
+  isActive: boolean;
+  isCustom?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type BidangUsulanMusrenbang =
+  | 'Infrastruktur & Sarana Prasarana'
+  | 'Ekonomi & Pemberdayaan Masyarakat'
+  | 'Pelatihan Keterampilan Masyarakat'
+  | 'Sosial, Budaya, Kesehatan & Pendidikan'
+  | 'Lingkungan Hidup & Ketertiban Umum';
+
+export type UnsurPengusulMusrenbang =
+  | 'Kepala Lingkungan (Kepling)'
+  | 'LPM'
+  | 'PKK'
+  | 'Karang Taruna'
+  | 'Posyandu'
+  | 'Tokoh Masyarakat / Agama / Pemuda'
+  | 'Warga Umum'
+  | 'Lainnya';
+
+export type UrgensiMusrenbang =
+  | 'Sangat Mendesak'
+  | 'Mendesak'
+  | 'Cukup Mendesak';
+
+export interface MusrenbangPhotoItem {
+  id: string;
+  dataUrl: string;
+  fileName: string;
+  compressedSizeKb: number;
+}
+
+export interface UsulanMusrenbangItem {
+  id: string; // Format MRB-2027-001
+  namaPengusul: string;
+  alamatDomisili: string;
+  lingkungan: string; // Lingkungan I .. Lingkungan XXIV
+  unsurPengusul: UnsurPengusulMusrenbang;
+  unsurLainnyaDetail?: string;
+
+  bidangUsulan: BidangUsulanMusrenbang;
+  judulUsulan: string;
+  permasalahan: string;
+  lokasiSpesifik: string;
+  koordinatGps: string;
+  volumeKegiatan: string;
+  penerimaManfaat: string;
+  tingkatUrgensi: UrgensiMusrenbang;
+  perkiraanAnggaran?: string;
+
+  fotoKondisi: MusrenbangPhotoItem[];
+  catatanTambahan?: string;
+
+  sheetsSyncStatus: 'terkirim' | 'lokal' | 'gagal';
+  sheetsSyncMessage?: string;
+  drivePdfUrl?: string;
+  driveDocxUrl?: string;
+  driveArchivedAt?: string;
+  createdAt: string;
+}
+
+export interface MusrenbangSheetsConfig {
+  webhookUrl: string;
+  spreadsheetUrl?: string;
+  isLocked?: boolean;
+  lockedAt?: string;
+  lockedBy?: string;
+  lockMessage?: string;
+  updatedAt?: string;
+}
+
+export type JenisProdukUmkm =
+  | 'Kuliner / Makanan & Minuman'
+  | 'Ramuan Tradisional'
+  | 'Kerajinan Tangan'
+  | 'Fashion / Pakaian'
+  | 'Jasa'
+  | 'Pertanian / Sembako'
+  | 'Lainnya'
+  // Legacy category labels kept for backward compatibility with older Firestore docs
+  | 'Kuliner'
+  | 'Kerajinan'
+  | 'Fashion'
+  | 'Sembako';
+
+export type UmkmStatus = 'pending' | 'approved' | 'hidden' | 'rejected';
+
+export type StatusHalalUmkm = 'halal' | 'non_halal' | '';
+
+export interface UmkmProdukItem {
+  id?: string;
+  nama: string;
+  harga: string;
+  fotoUrl: string;
+  jenisProduk?: string;
+  statusHalal?: StatusHalalUmkm;
+  createdAt?: string;
+  fromSubcollection?: boolean;
+}
+
+export interface UmkmItem {
+  id: string;
+  namaUmkm: string;
+  namaPemilik: string;
+  jenisProduk: JenisProdukUmkm;
+  kategoriList?: string[];
+  statusHalal?: StatusHalalUmkm;
+  namaProduk: string;
+  harga?: string;
+  lingkungan: string;
+  alamatLengkap: string;
+  nomorWhatsApp: string;
+  tautanTokoOnline?: string;
+  fotoFlyerUrl: string;
+  fotoToko?: string;
+  fotoUrl?: string;
+  produkList?: UmkmProdukItem[];
+  jumlahProduk?: number;
+  status?: UmkmStatus;
+  sumber?: string;
+  persetujuanPublikasi?: boolean;
+  approvedBy?: string;
+  approvedAt?: string;
+  isVisible?: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type KategoriKegiatanKelurahan =
+  | 'Pelayanan Publik'
+  | 'Gotong Royong'
+  | 'Musrenbang'
+  | 'Posyandu & Kesehatan'
+  | 'TP PKK'
+  | 'Keamanan / Trantibum'
+  | 'Umum';
+
+export interface KegiatanKelurahanItem {
+  id: string;
+  judul: string;
+  tanggal: string; // YYYY-MM-DD
+  kategori: KategoriKegiatanKelurahan;
+  keterangan?: string;
+  fotoUrl: string;
+  tautanInstagram?: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FileText,
   Award,
@@ -8,12 +8,10 @@ import {
   ShieldCheck,
   Trophy,
   Calendar,
-  Compass,
   ArrowRight,
   ClipboardList,
   CheckCircle2,
   HelpCircle,
-  MapPin,
   Layers,
   Search,
   Sparkles,
@@ -30,21 +28,48 @@ import {
   BookOpen,
   ShieldAlert,
   Briefcase,
+  Building2,
+  Flower2,
+  Lock,
+  Unlock,
+  Mail,
+  Copy,
+  Check,
+  MessageCircle,
+  Share2,
+  Store,
+  Camera,
+  SlidersHorizontal,
+  ChevronDown,
+  DownloadCloud,
+  MessageSquareWarning,
 } from 'lucide-react';
 import { saveReportToFirestore } from '../lib/firestoreService';
 import { fetchAllReports } from '../lib/reportsApi';
 import { optimizeAndCleanBrowserMemory } from '../lib/safeStorage';
+import { pullAllDataFromFirestore } from '../lib/globalSyncService';
 import { UserAccount, LaporanHarianItem, AbsensiApelHarian, isPkkRole } from '../types';
 import { canAccountAccessTab } from '../lib/rolePermissions';
 import { RealtimeSyncStatusPanel } from './RealtimeSyncStatusPanel';
+import { FirestoreIndexModal } from './FirestoreIndexModal';
 import { SpptPbbItem } from '../data/pbbSampleData';
 import { AgendaKelurahanBanner } from './AgendaKelurahanBanner';
+import {
+  copyTextWithFallback,
+  fetchAllMusrenbangItems,
+  fetchMusrenbangLockStatus,
+  getMusrenbangItems,
+  getMusrenbangLockStatus,
+  getMusrenbangWhatsAppShareUrl,
+  getPublicMusrenbangShareUrl,
+  MusrenbangLockStatus,
+  subscribeMusrenbangLockStatus,
+} from '../lib/musrenbangService';
 import {
   DEFAULT_PBB_YEAR,
   AVAILABLE_PBB_YEARS,
   getLocalSpptForYear,
   getPbbSpptFromIndexedDb,
-  computePbbOverview,
   subscribePbbSummary,
   getCachedPbbOverview,
   subscribePbbSpptForLingkungan,
@@ -59,12 +84,28 @@ import {
 import { getLocalKunjunganList, subscribeKunjunganWarga } from '../lib/kunjunganService';
 import { getLocalAgendaList, subscribeAgendaFromFirestore } from '../lib/agendaService';
 import { getLocalJadwalPoskoList } from '../lib/jadwalPoskoService';
-import { getLocalPembangunanList, subscribeToPembangunan } from '../lib/pembangunanService';
+import {
+  getCachedPembangunanSummary,
+  getLocalPembangunanList,
+  subscribePembangunanSummary,
+} from '../lib/pembangunanService';
 import {
   getLocalAbsensiApelList,
   fetchAbsensiApelFromFirestore,
   subscribeAbsensiApelFromFirestore,
 } from '../lib/absensiApelService';
+import {
+  getLocalPermohonanList,
+  getLocalAduanList,
+  subscribePermohonanSurat,
+  subscribeAduanWarga,
+  isAduanActive,
+} from '../lib/layananWargaService';
+import {
+  subscribeUmkmItems,
+  isUmkmPending,
+  isUmkmApprovedForPublic,
+} from '../lib/umkmService';
 
 interface SmartHubDashboardProps {
   activeAccount: UserAccount;
@@ -103,6 +144,96 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'laporan' | 'capaian' | 'absen'>('all');
+  const [adminMainMenu, setAdminMainMenu] = useState<
+    'all' | 'kepala_lingkungan' | 'pkk_kelurahan' | 'layanan_warga' | 'umkm_galeri'
+  >('all');
+  const [copiedMusrenbangLink, setCopiedMusrenbangLink] = useState(false);
+  const [musrenbangLock, setMusrenbangLock] = useState<MusrenbangLockStatus>(() =>
+    getMusrenbangLockStatus()
+  );
+  const [musrenbangCount, setMusrenbangCount] = useState<number>(() => getMusrenbangItems().length);
+  const publicMusrenbangUrl = getPublicMusrenbangShareUrl();
+  const publicMusrenbangWaUrl = getMusrenbangWhatsAppShareUrl(publicMusrenbangUrl);
+
+  // Executive Utility Dropdown & Cloud Pull State (Super Admin)
+  const [isUtilityMenuOpen, setIsUtilityMenuOpen] = useState(false);
+  const utilityMenuRef = useRef<HTMLDivElement | null>(null);
+  const [isPullingCloud, setIsPullingCloud] = useState(false);
+  const [confirmPullCloud, setConfirmPullCloud] = useState(false);
+  const [pullProgressMsg, setPullProgressMsg] = useState('');
+  const [isIndexModalOpen, setIsIndexModalOpen] = useState(false);
+
+  // Live KPI Counters for Super Admin (Lurah)
+  const [pendingSuratCount, setPendingSuratCount] = useState<number>(() => {
+    return getLocalPermohonanList().filter(
+      (s) => s.status !== 'Disetujui & Diterbitkan' && s.status !== 'Ditolak'
+    ).length;
+  });
+  const [activeAduanCount, setActiveAduanCount] = useState<number>(() => {
+    return getLocalAduanList().filter((a) => isAduanActive(a.status)).length;
+  });
+  const [pendingUmkmCount, setPendingUmkmCount] = useState<number>(0);
+  const [approvedUmkmCount, setApprovedUmkmCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!isUtilityMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (utilityMenuRef.current && !utilityMenuRef.current.contains(event.target as Node)) {
+        setIsUtilityMenuOpen(false);
+        setConfirmPullCloud(false);
+        setConfirmCleanMemory(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsUtilityMenuOpen(false);
+        setConfirmPullCloud(false);
+        setConfirmCleanMemory(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isUtilityMenuOpen]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const unsubSurat = subscribePermohonanSurat((list) => {
+      const pending = list.filter(
+        (s) => s.status !== 'Disetujui & Diterbitkan' && s.status !== 'Ditolak'
+      ).length;
+      setPendingSuratCount(pending);
+    });
+    const unsubAduan = subscribeAduanWarga((list) => {
+      const active = list.filter((a) => isAduanActive(a.status)).length;
+      setActiveAduanCount(active);
+    });
+    const unsubUmkm = subscribeUmkmItems((items) => {
+      setPendingUmkmCount(items.filter(isUmkmPending).length);
+      setApprovedUmkmCount(items.filter(isUmkmApprovedForPublic).length);
+    });
+
+    return () => {
+      unsubSurat();
+      unsubAduan();
+      unsubUmkm();
+    };
+  }, [isAdmin]);
+
+  const handleCopyMusrenbangLink = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const ok = await copyTextWithFallback(publicMusrenbangUrl);
+    if (ok) {
+      setCopiedMusrenbangLink(true);
+      setTimeout(() => setCopiedMusrenbangLink(false), 2500);
+      showHubNotice('Tautan publik Musrenbang 2027 berhasil disalin untuk dibagikan kepada masyarakat.', 'success');
+    } else {
+      showHubNotice('Salin otomatis dibatasi browser. Buka menu Musrenbang 2027 untuk menyalin tautan manual.', 'error');
+    }
+  };
 
   const handleStyleChange = (style: 'classic' | 'consolidated') => {
     setDashboardStyle(style);
@@ -149,12 +280,34 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
     }
   };
 
+  const handlePullCloudFromMenu = async () => {
+    setConfirmPullCloud(false);
+    setIsPullingCloud(true);
+    setPullProgressMsg('Menghubungkan ke Cloud Firestore...');
+    try {
+      const res = await pullAllDataFromFirestore((msg) => setPullProgressMsg(msg));
+      if (res.success) {
+        if (onForceSyncAll) {
+          await onForceSyncAll();
+        }
+        showHubNotice('Berhasil menarik seluruh data terbaru dari Cloud Firestore!', 'success');
+      } else {
+        showHubNotice('Sebagian data gagal ditarik dari Cloud Firestore.', 'error');
+      }
+    } catch {
+      showHubNotice('Gagal menarik data dari Cloud Firestore.', 'error');
+    } finally {
+      setIsPullingCloud(false);
+      setPullProgressMsg('');
+      setIsUtilityMenuOpen(false);
+    }
+  };
+
   const [isCleaningMemory, setIsCleaningMemory] = useState(false);
+  const [confirmCleanMemory, setConfirmCleanMemory] = useState(false);
 
   const handleCleanBrowserMemory = () => {
-    if (!window.confirm('Bersihkan memori sementara browser HP/komputer? Data akun dan laporan utama tetap aman di Cloud Firestore.')) {
-      return;
-    }
+    setConfirmCleanMemory(false);
     setIsCleaningMemory(true);
     try {
       const res = optimizeAndCleanBrowserMemory();
@@ -163,6 +316,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
       showHubNotice('Gagal membersihkan memori browser.', 'error');
     } finally {
       setIsCleaningMemory(false);
+      setIsUtilityMenuOpen(false);
     }
   };
 
@@ -184,12 +338,18 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
 
   const [menuDataTick, setMenuDataTick] = useState(0);
 
-  // Reactive live subscriptions & window events for secondary Firestore collections (agenda, kunjungan, pembangunan)
+  // Reactive live subscriptions & window events for secondary Firestore collections (agenda, kunjungan, pembangunan, musrenbang)
   useEffect(() => {
     const bump = () => setMenuDataTick((t) => t + 1);
     const unsubAgenda = subscribeAgendaFromFirestore(() => bump());
     const unsubKunjungan = subscribeKunjunganWarga(() => bump());
-    const unsubPembangunan = subscribeToPembangunan(() => bump());
+    const unsubPembangunan = subscribePembangunanSummary(() => bump());
+    const unsubMusrenbangLock = subscribeMusrenbangLockStatus((st) => setMusrenbangLock(st));
+
+    if (canAccountAccessTab(activeAccount.role, 'musrenbang_2027')) {
+      fetchMusrenbangLockStatus().then((st) => setMusrenbangLock(st)).catch(() => {});
+      fetchAllMusrenbangItems().then((items) => setMusrenbangCount(items.length)).catch(() => {});
+    }
 
     window.addEventListener('agenda-data-updated', bump);
     window.addEventListener('kunjungan-data-updated', bump);
@@ -199,11 +359,12 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
       unsubAgenda();
       unsubKunjungan();
       unsubPembangunan();
+      unsubMusrenbangLock();
       window.removeEventListener('agenda-data-updated', bump);
       window.removeEventListener('kunjungan-data-updated', bump);
       window.removeEventListener('pembangunan-data-updated', bump);
     };
-  }, []);
+  }, [activeAccount.role]);
 
   // Subscribe to real-time PBB updates (Firestore, API buffer, LocalStorage, BroadcastChannel)
   useEffect(() => {
@@ -470,6 +631,36 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         case 'absensi_kepling': {
           return { num: 24, label: `24 Kepling · PDF` };
         }
+        case 'layanan_warga': {
+          if (isAdmin) {
+            return {
+              num: pendingSuratCount + activeAduanCount,
+              label: `${pendingSuratCount} Surat · ${activeAduanCount} Aduan`,
+            };
+          }
+          return {
+            num: isKepling ? 1 : 24,
+            label: isKepling ? `Lingk. ${activeAccount.nomorLingkungan || ''}` : '24 Lingkungan',
+          };
+        }
+        case 'umkm_admin': {
+          return {
+            num: pendingUmkmCount,
+            label:
+              pendingUmkmCount > 0
+                ? `${pendingUmkmCount} Menunggu · ${approvedUmkmCount} Tayang`
+                : `${approvedUmkmCount} UMKM Tayang`,
+          };
+        }
+        case 'galeri_kegiatan': {
+          return { num: 0, label: 'Beranda Publik' };
+        }
+        case 'musrenbang_2027': {
+          return {
+            num: musrenbangCount,
+            label: `${musrenbangCount} Usulan · ${musrenbangLock.isLocked ? 'Dikunci' : 'Terbuka'}`,
+          };
+        }
 
         case 'pbb_lingkungan':
         case 'rekap_pbb': {
@@ -479,10 +670,20 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           return { num: count, label: `${count.toLocaleString('id-ID')} SPPT` };
         }
         case 'realisasi_pembangunan': {
-          const allPemb = getLocalPembangunanList();
-          let count = isKepling && activeAccount.nomorLingkungan
-            ? allPemb.filter((p) => Number(p.lingkunganNomor) === Number(activeAccount.nomorLingkungan)).length
-            : allPemb.length;
+          const summary = getCachedPembangunanSummary();
+          let count = 0;
+          if (isKepling && activeAccount.nomorLingkungan) {
+            const lkKey = String(Number(activeAccount.nomorLingkungan));
+            count = summary.byLingkungan?.[lkKey]?.total || 0;
+          } else {
+            count = summary.totalProyek || 0;
+          }
+          if (count === 0) {
+            const allPemb = getLocalPembangunanList(
+              isKepling && activeAccount.nomorLingkungan ? activeAccount.nomorLingkungan : undefined
+            );
+            count = allPemb.length;
+          }
           if (count === 0) {
             const scopedReps = isKepling
               ? reports.filter((r) => isReportMatchingKepling(r, activeAccount))
@@ -515,7 +716,22 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         }
       }
     };
-  }, [reports, pbbSummary, spptList, isKepling, activeAccount, todayReportsCount, menuDataTick]);
+  }, [
+    reports,
+    pbbSummary,
+    spptList,
+    isKepling,
+    isAdmin,
+    activeAccount,
+    todayReportsCount,
+    menuDataTick,
+    pendingSuratCount,
+    activeAduanCount,
+    pendingUmkmCount,
+    approvedUmkmCount,
+    musrenbangCount,
+    musrenbangLock.isLocked,
+  ]);
 
   // Define menu items for UIX filtering strictly tailored per role
   const menuItems = useMemo(() => {
@@ -524,58 +740,63 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
     const pkkItems = [
       {
         id: 'kegiatan_pkk',
+        mainGroup: 'pkk_kelurahan' as const,
         title: 'Laporan & Dokumentasi Kegiatan PKK',
         desc: 'Pencatatan dan dokumentasi foto kegiatan Pokja I, II, III, IV, Gotong Royong, PHBS, dan PKK Lingkungan.',
         category: 'laporan',
         icon: FileText,
         iconBg: 'bg-teal-50 text-teal-700',
-        badge: 'GIAT POKJA',
-        badgeColor: 'bg-teal-100 text-teal-900',
+        badge: 'Pokja I–IV',
+        badgeColor: 'text-teal-700',
         bgGradient: 'bg-gradient-to-r from-teal-950 via-emerald-950 to-slate-900 text-white border-teal-600/60',
         action: () => onNavigate('kegiatan_pkk'),
       },
       {
         id: 'keuangan_pkk',
+        mainGroup: 'pkk_kelurahan' as const,
         title: 'Buku Kas Umum (BKU) & Keuangan PKK',
         desc: 'Kelola kas masuk, kas keluar BKU, bukti alokasi dana, kuitansi transaksi, dan rekapitulasi keuangan TP PKK.',
         category: 'capaian',
         icon: Wallet,
         iconBg: 'bg-emerald-50 text-emerald-700',
-        badge: 'KAS BKU',
-        badgeColor: 'bg-emerald-100 text-emerald-900',
+        badge: 'Kas BKU',
+        badgeColor: 'text-emerald-700',
         action: () => onNavigate('keuangan_pkk'),
       },
       {
         id: 'posyandu_pkk',
-        title: 'Laporan Posyandu & Kesehatan Pokja IV',
-        desc: 'Dokumentasi penimbangan balita, skrining lansia, pemberian vitamin A, PMT, dan pencegahan stunting.',
+        mainGroup: 'pkk_kelurahan' as const,
+        title: 'Laporan Posyandu (Permendagri 13/2024)',
+        desc: 'Pelayanan 6 Bidang SPM Posyandu (Pendidikan, Kesehatan/ILP, PU, Perumahan, Trantibumlinmas, Sosial) dan rekap berjenjang.',
         category: 'laporan',
         icon: Baby,
         iconBg: 'bg-rose-50 text-rose-700',
-        badge: 'POKJA IV POSYANDU',
-        badgeColor: 'bg-rose-100 text-rose-800',
+        badge: '6 Bidang SPM',
+        badgeColor: 'text-rose-700',
         action: () => onNavigate('posyandu_pkk'),
       },
       {
         id: 'dasa_wisma',
+        mainGroup: 'pkk_kelurahan' as const,
         title: 'Rekapitulasi Dasa Wisma 24 Lingkungan',
         desc: 'Pencatatan kelompok Dasa Wisma, identitas ketua, binaan KK, ibu hamil, balita, lansia, & jamban sehat terpisah per-lingkungan.',
         category: 'laporan',
         icon: Users,
         iconBg: 'bg-emerald-50 text-emerald-700',
-        badge: 'DASA WISMA',
-        badgeColor: 'bg-emerald-100 text-emerald-900',
+        badge: '24 Lingkungan',
+        badgeColor: 'text-emerald-700',
         action: () => onNavigate('dasa_wisma'),
       },
       {
         id: 'buku_pkk',
+        mainGroup: 'pkk_kelurahan' as const,
         title: '6 Buku Wajib Administrasi PKK',
         desc: 'Buku 1 Data Anggota, Buku 4 Notulen Rapat, Buku 5 Inventaris Aset, dan buku register wajib administrasi PKK.',
         category: 'laporan',
         icon: BookOpen,
         iconBg: 'bg-teal-50 text-teal-700',
-        badge: 'BUKU I-VI',
-        badgeColor: 'bg-teal-100 text-teal-800',
+        badge: 'Buku I–VI',
+        badgeColor: 'text-teal-700',
         action: () => onNavigate('buku_pkk'),
       },
     ];
@@ -638,6 +859,17 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           badgeColor: 'bg-slate-200 text-slate-800',
           action: () => onNavigate('riwayat'),
         },
+        {
+          id: 'layanan_warga',
+          title: 'Layanan Surat & Aduan Warga',
+          desc: 'Verifikasi berkas surat permohonan warga, penomoran resmi, download Word (.docx), dan pemantauan aduan.',
+          category: 'laporan',
+          icon: ClipboardList,
+          iconBg: 'bg-blue-50 text-blue-700',
+          badge: 'WARGA & SURAT',
+          badgeColor: 'bg-blue-100 text-blue-900',
+          action: () => onNavigate('layanan_warga'),
+        },
       ];
     }
 
@@ -689,6 +921,17 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           badgeColor: 'bg-slate-200 text-slate-800',
           action: () => onNavigate('riwayat'),
         },
+        {
+          id: 'layanan_warga',
+          title: 'Layanan Surat & Aduan Warga',
+          desc: 'Pantau laporan aduan infrastruktur parit/jalan warga dan tindak lanjut lapangan.',
+          category: 'laporan',
+          icon: ClipboardList,
+          iconBg: 'bg-blue-50 text-blue-700',
+          badge: 'WARGA & ADUAN',
+          badgeColor: 'bg-blue-100 text-blue-900',
+          action: () => onNavigate('layanan_warga'),
+        },
       ];
     }
 
@@ -729,6 +972,17 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           badgeColor: 'bg-slate-200 text-slate-800',
           action: () => onNavigate('riwayat'),
         },
+        {
+          id: 'layanan_warga',
+          title: 'Layanan Aduan Warga (Trantibum)',
+          desc: 'Tindak lanjut laporan aduan kebersihan sampah liar, drainase parit, dan gangguan kamtibmas.',
+          category: 'laporan',
+          icon: ClipboardList,
+          iconBg: 'bg-amber-50 text-amber-700',
+          badge: 'ADUAN WARGA',
+          badgeColor: 'bg-amber-100 text-amber-900',
+          action: () => onNavigate('layanan_warga'),
+        },
       ];
     }
 
@@ -738,95 +992,148 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         ? [
             {
               id: 'monitoring',
+              mainGroup: 'kepala_lingkungan' as const,
               title: 'Monitoring Laporan 24 Lingkungan',
               desc: 'Pantau status pengiriman laporan harian, rekapitulasi kehadiran, dan kegiatan kebersihan/trantib 24 Lingkungan real-time.',
               category: 'laporan',
               icon: ShieldCheck,
               iconBg: 'bg-teal-50 text-teal-700',
-              badge: 'MONITORING REALTIME',
-              badgeColor: 'bg-teal-100 text-teal-900',
-              bgGradient: 'bg-gradient-to-r from-teal-950 via-emerald-950 to-slate-900 text-white border-teal-600/60',
+              badge: 'Monitoring',
+              badgeColor: 'text-teal-700',
               action: () => onNavigate('monitoring'),
             },
           ]
         : []),
       {
         id: 'realisasi_pembangunan',
+        mainGroup: 'kepala_lingkungan' as const,
         title: isKepling
           ? `Monitoring & Pembangunan Lingkungan ${activeAccount.nomorLingkungan || ''}`
           : 'Monitoring & Realisasi Pembangunan Wilayah',
         desc: isKepling
           ? `Pusat data realisasi fisik infrastruktur, perbaikan jalan, drainase parit, dan LPJU khusus Lingkungan ${activeAccount.nomorLingkungan || ''}.`
-          : 'Pusat data realisasi fisik infrastruktur, Musrenbang, perbaikan jalan, drainase parit, LPJU, dan Bedah Rumah RTLH.',
+          : 'Pusat data realisasi fisik infrastruktur, perbaikan jalan, drainase parit, LPJU, dan Bedah Rumah RTLH.',
         category: 'laporan',
         icon: Wrench,
         iconBg: 'bg-rose-50 text-rose-700',
-        badge: 'SARPRAS & INFRASTRUKTUR',
-        badgeColor: 'bg-rose-100 text-rose-900',
-        bgGradient: 'bg-gradient-to-r from-rose-950 via-purple-950 to-slate-900 text-white border-rose-600/60',
+        badge: 'Sarpras',
+        badgeColor: 'text-rose-700',
         action: () => onNavigate('realisasi_pembangunan'),
+      },
+      ...(canAccountAccessTab(activeAccount.role, 'musrenbang_2027')
+        ? [
+            {
+              id: 'musrenbang_2027',
+              mainGroup: 'kepala_lingkungan' as const,
+              title: 'Usulan Musrenbang Kelurahan Mangga 2027',
+              desc: musrenbangLock.isLocked
+                ? 'Penerimaan warga sedang dikunci. Kelola rekap usulan, arsip Drive, dan buka kunci bila diperlukan.'
+                : 'Kelola rekap usulan prioritas 2027, tautan Google Sheets, arsip Drive, serta bagikan link formulir ke masyarakat.',
+              category: 'laporan',
+              icon: musrenbangLock.isLocked ? Lock : Sparkles,
+              iconBg: musrenbangLock.isLocked ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700',
+              badge: musrenbangLock.isLocked ? 'Dikunci' : 'Terbuka',
+              badgeColor: musrenbangLock.isLocked ? 'text-rose-700' : 'text-amber-700',
+              action: () => onNavigate('musrenbang_2027'),
+            },
+          ]
+        : []),
+      {
+        id: 'layanan_warga',
+        mainGroup: 'layanan_warga' as const,
+        title: isKepling ? `Layanan Surat & Aduan Lingkungan ${activeAccount.nomorLingkungan || ''}` : 'Layanan Surat Keterangan & Aduan Warga',
+        desc: isKepling
+          ? `Validasi berkas 4-5 foto surat keterangan warga Lingkungan ${activeAccount.nomorLingkungan || ''} & tindak lanjuti aduan warga dengan foto stempel waktu.`
+          : 'Pusat verifikasi permohonan surat keterangan warga 24 Lingkungan, penomoran resmi, download Word (.docx), & monitoring aduan warga.',
+        category: 'laporan',
+        icon: ClipboardList,
+        iconBg: 'bg-blue-50 text-blue-700',
+        badge: isKepling ? 'Verifikasi Kepling' : 'Layanan Publik',
+        badgeColor: 'text-blue-700',
+        action: () => onNavigate('layanan_warga'),
       },
       // 1. GIAT HARIAN (DAILY ACTIVITIES)
       ...(isKepling
         ? [
             {
               id: 'form',
+              mainGroup: 'kepala_lingkungan' as const,
               title: 'Formulir Laporan Harian',
               desc: 'Input kegiatan harian Kepala Lingkungan: trantib, infrastruktur, kebersihan, PBB, & kemasyarakatan.',
               category: 'laporan',
               icon: FileText,
               iconBg: 'bg-emerald-50 text-emerald-600',
-              badge: 'UTAMA',
-              badgeColor: 'bg-red-100 text-red-800',
+              badge: 'Utama',
+              badgeColor: 'text-emerald-700',
               action: () => onNavigate('form'),
             },
           ]
         : []),
       {
         id: 'kunjungan',
+        mainGroup: 'kepala_lingkungan' as const,
         title: 'Buku Kunjungan Warga (Door-to-Door)',
         desc: 'Pencatatan langsung sambang warga per rumah, verifikasi status Perlinsos, aktivasi IKD, & kepatuhan PBB.',
         category: 'laporan',
         icon: Users,
         iconBg: 'bg-emerald-50 text-emerald-600',
-        badge: 'SAMBANG WARGA',
-        badgeColor: 'bg-emerald-100 text-emerald-800',
+        badge: 'Sambang Warga',
+        badgeColor: 'text-emerald-700',
         action: () => onNavigate('kunjungan'),
       },
       {
         id: 'agenda',
+        mainGroup: 'kepala_lingkungan' as const,
         title: 'Agenda & Jadwal Kegiatan Kelurahan',
         desc: 'Jadwal rapat, gotong royong, posyandu, dan agenda resmi kelurahan lengkap dengan status selesai, lokasi, peserta, & ekspor Excel.',
         category: 'laporan',
         icon: Calendar,
         iconBg: 'bg-emerald-50 text-emerald-700',
-        badge: 'AGENDA RESMI',
-        badgeColor: 'bg-emerald-100 text-emerald-900',
+        badge: 'Agenda Resmi',
+        badgeColor: 'text-emerald-700',
         action: () => onNavigate('agenda'),
       },
       {
         id: 'jadwal_posko',
+        mainGroup: 'kepala_lingkungan' as const,
         title: 'Jadwal Posko (Trantibum, Banjir & Bersih Sampah)',
         desc: 'Jadwal piket malam Trantibum (Kantor Lurah), Siaga Banjir (Taman Segitiga Lk. 9), & Bersih Sampah Malam (Jl. Jamin Ginting), unggah foto kamera, & PDF.',
         category: 'absen',
         icon: ShieldAlert,
         iconBg: 'bg-amber-50 text-amber-700',
-        badge: 'POSKO MALAM',
-        badgeColor: 'bg-amber-100 text-amber-900',
+        badge: 'Posko Malam',
+        badgeColor: 'text-amber-700',
         action: () => onNavigate('jadwal_posko'),
       },
       ...(isAdmin
         ? [
             {
               id: 'kegiatan_lurah',
+              mainGroup: 'kepala_lingkungan' as const,
               title: 'Kegiatan Lurah Kelurahan Mangga',
               desc: 'Agenda & dokumentasi kegiatan resmi Lurah lengkap dengan nama kegiatan, hari/tanggal, waktu, lokasi, & foto kehadiran.',
               category: 'laporan',
               icon: Briefcase,
               iconBg: 'bg-indigo-50 text-indigo-700',
-              badge: 'KHUSUS SUPER ADMIN',
-              badgeColor: 'bg-indigo-100 text-indigo-900',
+              badge: 'Kegiatan Lurah',
+              badgeColor: 'text-indigo-700',
               action: () => onNavigate('kegiatan_lurah'),
+            },
+          ]
+        : []),
+      ...(isAdmin || activeAccount.role === 'sekretaris'
+        ? [
+            {
+              id: 'surat_kedinasan',
+              mainGroup: 'kepala_lingkungan' as const,
+              title: 'Surat Kedinasan & Arsip Disposisi',
+              desc: 'Kelola register surat masuk, surat keluar, SK Lurah, dan arsip persuratan resmi Kelurahan Mangga.',
+              category: 'laporan',
+              icon: Mail,
+              iconBg: 'bg-teal-50 text-teal-700',
+              badge: 'Persuratan',
+              badgeColor: 'text-teal-700',
+              action: () => onNavigate('surat_kedinasan'),
             },
           ]
         : []),
@@ -836,6 +1143,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         ? [
             {
               id: 'absensi_kepling',
+              mainGroup: 'kepala_lingkungan' as const,
               title:
                 (activeAccount.role as string) === 'kasi_pemerintahan'
                   ? 'Absensi Apel Pagi Kepala Lingkungan (PDF)'
@@ -849,9 +1157,9 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               iconBg: 'bg-teal-50 text-teal-700',
               badge:
                 (activeAccount.role as string) === 'kasi_pemerintahan'
-                  ? 'APEL PAGI'
-                  : 'LURAH, SEKLUR & KASI PEM',
-              badgeColor: 'bg-teal-100 text-teal-900',
+                  ? 'Apel Pagi'
+                  : 'Apel & Agenda',
+              badgeColor: 'text-teal-700',
               action: () => onNavigate('absensi_kepling'),
             },
           ]
@@ -861,6 +1169,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         ? [
             {
               id: 'pbb_lingkungan',
+              mainGroup: 'kepala_lingkungan' as const,
               title: isKepling ? `Data PBB Lingkungan ${activeAccount.nomorLingkungan || ''}` : `Rekapitulasi Realisasi PBB ${pbbYear}`,
               desc: isKepling
                 ? `Pantau target nominal PBB, daftar SPPT Wajib Pajak Lingkungan ${activeAccount.nomorLingkungan || ''}, dan tandai WP lunas.`
@@ -868,8 +1177,8 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               category: 'capaian',
               icon: FileSpreadsheet,
               iconBg: 'bg-emerald-50 text-emerald-700',
-              badge: isKepling ? 'PBB LINGKUNGAN' : `PBB ${pbbYear}`,
-              badgeColor: 'bg-emerald-100 text-emerald-800',
+              badge: isKepling ? 'PBB Lingkungan' : `PBB ${pbbYear}`,
+              badgeColor: 'text-emerald-700',
               action: () => onNavigate('rekap_pbb'),
             },
           ]
@@ -878,6 +1187,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
       // 3. INSIGHT & MONITORING (INSIGHT & MONITORING)
       {
         id: 'riwayat',
+        mainGroup: 'kepala_lingkungan' as const,
         title: isKepling ? 'Riwayat Laporan Saya' : 'Database Riwayat Laporan',
         desc: isKepling
           ? 'Pusat arsip pencarian, filter, edit, dan ekspor laporan harian lingkungan Anda.'
@@ -885,12 +1195,13 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         category: 'laporan',
         icon: History,
         iconBg: 'bg-slate-100 text-slate-700',
-        badge: 'ARSIP',
-        badgeColor: 'bg-slate-200 text-slate-800',
+        badge: 'Arsip',
+        badgeColor: 'text-slate-600',
         action: () => onNavigate('riwayat'),
       },
       {
         id: 'capaian',
+        mainGroup: 'kepala_lingkungan' as const,
         title: isKepling ? 'Dashboard Capaian Saya' : 'Kelola Target & Capaian 24 Kepling',
         desc: isKepling
           ? 'Grafik real-time realisasi target PBB, Perlinsos (DTKS), Kehadiran, dan Trantibum lingkungan Anda.'
@@ -898,133 +1209,455 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         category: 'capaian',
         icon: Trophy,
         iconBg: 'bg-amber-50 text-amber-600',
-        badge: 'TARGET',
-        badgeColor: 'bg-amber-100 text-amber-800',
+        badge: 'Target',
+        badgeColor: 'text-amber-700',
         action: () => onNavigate(isKepling ? 'capaian' : 'capaian_admin'),
       },
       ...(isAdmin
         ? [
             {
               id: 'dashboard_kasi',
+              mainGroup: 'kepala_lingkungan' as const,
               title: 'Dashboard Bidang Sektoral 3 Kasi',
               desc: 'Monitoring sektoral terpadu: PBB/IKD/Apel (Pemerintahan), Perlinsos/Posyandu (Pembangunan), dan Poskamling (Trantibum).',
               category: 'capaian',
               icon: Award,
               iconBg: 'bg-teal-50 text-teal-600',
-              badge: '3 SEKTORAL',
-              badgeColor: 'bg-teal-100 text-teal-800',
+              badge: '3 Sektoral',
+              badgeColor: 'text-teal-700',
               action: () => onNavigate('dashboard_kasi'),
+            },
+            {
+              id: 'umkm_admin',
+              mainGroup: 'umkm_galeri' as const,
+              title: 'Kelola Portal UMKM Kelurahan Mangga',
+              desc: 'Verifikasi pendaftaran UMKM baru, gabung produk duplikat, sembunyikan/tayangkan etalase toko warga secara real-time.',
+              category: 'laporan',
+              icon: Store,
+              iconBg: 'bg-amber-50 text-amber-700',
+              badge: 'Portal UMKM',
+              badgeColor: 'text-amber-700',
+              action: () => onNavigate('umkm_admin'),
+            },
+            {
+              id: 'galeri_kegiatan',
+              mainGroup: 'umkm_galeri' as const,
+              title: 'Galeri Kegiatan Kelurahan Mangga',
+              desc: 'Kelola dokumentasi foto dan berita kegiatan resmi kelurahan yang tampil di halaman Beranda publik.',
+              category: 'laporan',
+              icon: Camera,
+              iconBg: 'bg-teal-50 text-teal-700',
+              badge: 'Dokumentasi Publik',
+              badgeColor: 'text-teal-700',
+              action: () => onNavigate('galeri_kegiatan'),
             },
             ...pkkItems,
           ]
         : []),
     ];
-  }, [isBapenda, activeAccount.role, isKepling, isAdmin, isPbbAllowed, pbbYear, onNavigate]);
+  }, [isBapenda, activeAccount.role, activeAccount.nomorLingkungan, isKepling, isAdmin, isPbbAllowed, pbbYear, musrenbangLock.isLocked, onNavigate]);
 
   const filteredMenus = menuItems.filter((item) => {
     const matchesSearch = item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           item.desc.toLowerCase().includes(searchQuery.toLowerCase());
+    if (isAdmin) {
+      const group = (item as { mainGroup?: string }).mainGroup || 'kepala_lingkungan';
+      const matchesGroup = adminMainMenu === 'all' || group === adminMainMenu;
+      return matchesSearch && matchesGroup;
+    }
     const matchesCategory = selectedCategory === 'all' || item.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto px-1 animate-fade-in">
+    <div className="space-y-5 max-w-7xl mx-auto px-1 animate-fade-in">
       {/* Top Executive Banner */}
-      <div className="bg-slate-900 text-white rounded-xl p-5 sm:p-6 border border-slate-800 shadow-xs relative overflow-hidden">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-950/70 border border-emerald-800/80 px-2 py-0.5 rounded">
-                Pusat Kendali Eksekutif
-              </span>
-              <span className="text-slate-400 text-xs">·</span>
-              <span className="text-slate-300 text-xs font-semibold">
-                {activeAccount.jabatan}
-              </span>
-
-              {/* Layout Mode Toggler */}
-              <div className="inline-flex bg-slate-950 p-0.5 rounded border border-slate-800 text-[10px] font-bold sm:ml-2">
-                <button
-                  type="button"
-                  onClick={() => handleStyleChange('consolidated')}
-                  className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                    dashboardStyle === 'consolidated'
-                      ? 'bg-emerald-600 text-white font-bold'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                  title="Gaya dashboard bento modern terstruktur"
-                >
-                  Terkonsolidasi
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleStyleChange('classic')}
-                  className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                    dashboardStyle === 'classic'
-                      ? 'bg-slate-800 text-slate-200'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                  title="Gaya dashboard menu klasik"
-                >
-                  Klasik
-                </button>
-              </div>
-            </div>
-            
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-              Selamat Datang, <span className="text-emerald-400 font-extrabold">{activeAccount.nama}</span>
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-300 font-medium max-w-2xl">
-              SI-MANGGA • Sistem Informasi & Administrasi Kelurahan Mangga. 
-              {isKepling && ` Melayani warga di ${activeAccount.lingkungan ? (activeAccount.lingkungan.startsWith('Lingkungan') ? activeAccount.lingkungan : `Lingkungan ${activeAccount.lingkungan}`) : 'wilayah tugas'}, Kec. Medan Tuntungan.`}
-              {isAdmin && " Dashboard Eksekutif Super Admin. Kelola seluruh 24 lingkungan secara real-time."}
-              {isKasi && " Dashboard Kasi Sektoral. Evaluasi, verifikasi, dan pantau capaian kinerja bidang Anda."}
-            </p>
+      {isAdmin ? (
+        <div className="rounded-2xl py-4 px-5 sm:px-6 bg-gradient-to-r from-slate-900 via-teal-950 to-teal-900 text-white border border-teal-900/60 shadow-sm relative">
+          {/* Subtle decorative highlight clipped inside its own layer so dropdown never clips */}
+          <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none">
+            <div className="absolute -right-10 -top-12 w-56 h-56 bg-teal-400/10 rounded-full blur-2xl" />
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 w-full md:w-auto shrink-0">
-            {onOpenUpdateModal && (
+          <div className="relative z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-base sm:text-lg font-bold tracking-tight text-white leading-snug">
+                  Selamat Datang, <span className="text-teal-300">{activeAccount.nama}</span>
+                </h2>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-200 whitespace-nowrap">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+                  </span>
+                  <span>Firestore Realtime Aktif</span>
+                </span>
+              </div>
+              <p className="text-xs text-slate-300/90 font-medium truncate">
+                SI-MANGGA · {activeAccount.jabatan} · Kelurahan Mangga, Medan Tuntungan
+              </p>
+            </div>
+
+            {/* Consolidated Glass Dropdown: Utilitas & Sistem */}
+            <div ref={utilityMenuRef} className="relative shrink-0 self-start sm:self-center">
               <button
                 type="button"
-                onClick={onOpenUpdateModal}
-                className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-900/90 hover:bg-slate-800 border border-emerald-500/50 text-amber-300 text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer group whitespace-nowrap"
-                title="Lihat informasi pembaruan versi & fitur terkini aplikasi"
+                onClick={() => setIsUtilityMenuOpen((prev) => !prev)}
+                aria-expanded={isUtilityMenuOpen}
+                aria-haspopup="menu"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white text-xs font-semibold transition-all cursor-pointer whitespace-nowrap"
               >
-                <Sparkles className="w-4 h-4 text-amber-300 group-hover:rotate-12 transition-transform shrink-0" />
-                <span>Info Update</span>
+                {isSyncingFirestore || isPullingCloud ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-teal-200 animate-spin shrink-0" />
+                ) : (
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-200 shrink-0" />
+                )}
+                <span>
+                  {isSyncingFirestore
+                    ? 'Menyinkronkan...'
+                    : isPullingCloud
+                    ? 'Menarik Data...'
+                    : 'Utilitas & Sistem'}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-teal-200 transition-transform duration-200 ${
+                    isUtilityMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handleSyncFirestore}
-              disabled={isSyncingFirestore}
-              className="flex items-center justify-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              title="Sinkronkan seluruh data laporan harian ke Cloud Firestore"
-            >
-              <RefreshCw className={`w-4 h-4 text-indigo-200 shrink-0 ${isSyncingFirestore ? 'animate-spin' : ''}`} />
-              <span>{isSyncingFirestore ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCleanBrowserMemory}
-              disabled={isCleaningMemory}
-              className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-rose-300 border border-slate-700 hover:border-rose-500/50 text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              title="Bersihkan memori & cache sementara browser HP/komputer yang memperlambat sistem"
-            >
-              <Trash2 className="w-4 h-4 text-rose-400 shrink-0" />
-              <span>{isCleaningMemory ? 'Membersihkan...' : 'Bersihkan Memori'}</span>
-            </button>
-            <button
-              onClick={onOpenPPTModal}
-              className="flex items-center justify-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer whitespace-nowrap"
-            >
-              <HelpCircle className="w-4 h-4 shrink-0" />
-              <span>Panduan</span>
-            </button>
+
+              {isUtilityMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl bg-white text-slate-800 shadow-xl border border-slate-200/90 p-2 z-50 space-y-1 animate-fade-in"
+                >
+                  <div className="px-2.5 pt-1 pb-1.5 border-b border-slate-100">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                      Sinkronisasi &amp; Cloud
+                    </p>
+                  </div>
+
+                  {/* 1. Sinkronkan Data */}
+                  <button
+                    type="button"
+                    disabled={isSyncingFirestore}
+                    onClick={() => {
+                      setIsUtilityMenuOpen(false);
+                      handleSyncFirestore();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingFirestore ? 'animate-spin' : ''}`} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-800">Sinkronkan Data ke Cloud</p>
+                      <p className="text-[11px] text-slate-500 truncate">Unggah &amp; segarkan laporan Firestore</p>
+                    </div>
+                  </button>
+
+                  {/* 2. Tarik Data dari Cloud */}
+                  {confirmPullCloud ? (
+                    <div className="px-2.5 py-2 rounded-xl bg-indigo-50/80 border border-indigo-200 space-y-2">
+                      <p className="text-[11px] font-semibold text-indigo-950">
+                        Tarik seluruh data terbaru dari server Cloud?
+                      </p>
+                      {pullProgressMsg && (
+                        <p className="text-[10.5px] text-indigo-700 truncate">{pullProgressMsg}</p>
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handlePullCloudFromMenu}
+                          disabled={isPullingCloud}
+                          className="flex-1 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {isPullingCloud ? 'Menarik...' : 'Ya, Tarik Data'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmPullCloud(false)}
+                          className="px-2.5 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isPullingCloud}
+                      onClick={() => setConfirmPullCloud(true)}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <span className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                        <DownloadCloud className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-800">Tarik Data dari Cloud</p>
+                        <p className="text-[11px] text-slate-500 truncate">Muat ulang seluruh koleksi Firestore</p>
+                      </div>
+                    </button>
+                  )}
+
+                  {/* 3. Siapkan Indeks Firestore */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUtilityMenuOpen(false);
+                      setIsIndexModalOpen(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                      <Database className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-800">Siapkan Indeks Firestore</p>
+                      <p className="text-[11px] text-slate-500 truncate">Panduan &amp; tautan indeks database</p>
+                    </div>
+                  </button>
+
+                  <div className="px-2.5 pt-2 pb-1 border-t border-slate-100">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                      Pemeliharaan &amp; Bantuan
+                    </p>
+                  </div>
+
+                  {/* 4. Bersihkan Memori */}
+                  {confirmCleanMemory ? (
+                    <div className="px-2.5 py-2 rounded-xl bg-rose-50/90 border border-rose-200 space-y-2">
+                      <p className="text-[11px] font-semibold text-rose-900">
+                        Bersihkan cache sementara browser sekarang?
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCleanBrowserMemory}
+                          disabled={isCleaningMemory}
+                          className="flex-1 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Ya, Bersihkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCleanMemory(false)}
+                          className="px-2.5 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isCleaningMemory}
+                      onClick={() => setConfirmCleanMemory(true)}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-800">Bersihkan Memori</p>
+                        <p className="text-[11px] text-slate-500 truncate">Ringankan cache sementara perangkat</p>
+                      </div>
+                    </button>
+                  )}
+
+                  {/* 5. Info Update */}
+                  {onOpenUpdateModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUtilityMenuOpen(false);
+                        onOpenUpdateModal();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                        <Sparkles className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-800">Info Update</p>
+                        <p className="text-[11px] text-slate-500 truncate">Catatan versi &amp; fitur terbaru</p>
+                      </div>
+                    </button>
+                  )}
+
+                  {/* 6. Panduan */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUtilityMenuOpen(false);
+                      onOpenPPTModal();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                      <HelpCircle className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-800">Panduan</p>
+                      <p className="text-[11px] text-slate-500 truncate">Materi &amp; petunjuk penggunaan SI-MANGGA</p>
+                    </div>
+                  </button>
+
+                  {/* 7. Layout Mode Switcher */}
+                  <div className="px-2.5 pt-2 pb-1 border-t border-slate-100 space-y-1.5">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                      Mode Tata Letak Ringkasan
+                    </p>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => handleStyleChange('consolidated')}
+                        className={`py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          dashboardStyle === 'consolidated'
+                            ? 'bg-white text-teal-800 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Terkonsolidasi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStyleChange('classic')}
+                        className={`py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          dashboardStyle === 'classic'
+                            ? 'bg-white text-teal-800 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Klasik
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <FirestoreIndexModal
+            isOpen={isIndexModalOpen}
+            onClose={() => setIsIndexModalOpen(false)}
+          />
+        </div>
+      ) : (
+        <div className="bg-slate-900 text-white rounded-xl p-5 sm:p-6 border border-slate-800 shadow-xs relative overflow-hidden">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-950/70 border border-emerald-800/80 px-2 py-0.5 rounded">
+                  Pusat Kendali Eksekutif
+                </span>
+                <span className="text-slate-400 text-xs">·</span>
+                <span className="text-slate-300 text-xs font-semibold">
+                  {activeAccount.jabatan}
+                </span>
+
+                {/* Layout Mode Toggler */}
+                <div className="inline-flex bg-slate-950 p-0.5 rounded border border-slate-800 text-[10px] font-bold sm:ml-2">
+                  <button
+                    type="button"
+                    onClick={() => handleStyleChange('consolidated')}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                      dashboardStyle === 'consolidated'
+                        ? 'bg-emerald-600 text-white font-bold'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                    title="Gaya dashboard bento modern terstruktur"
+                  >
+                    Terkonsolidasi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStyleChange('classic')}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                      dashboardStyle === 'classic'
+                        ? 'bg-slate-800 text-slate-200'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                    title="Gaya dashboard menu klasik"
+                  >
+                    Klasik
+                  </button>
+                </div>
+              </div>
+
+              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
+                Selamat Datang, <span className="text-emerald-400 font-extrabold">{activeAccount.nama}</span>
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 font-medium max-w-2xl">
+                SI-MANGGA • Sistem Informasi &amp; Administrasi Kelurahan Mangga.
+                {isKepling && ` Melayani warga di ${activeAccount.lingkungan ? (activeAccount.lingkungan.startsWith('Lingkungan') ? activeAccount.lingkungan : `Lingkungan ${activeAccount.lingkungan}`) : 'wilayah tugas'}, Kec. Medan Tuntungan.`}
+                {isKasi && ' Dashboard Kasi Sektoral. Evaluasi, verifikasi, dan pantau capaian kinerja bidang Anda.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 w-full md:w-auto shrink-0">
+              {onOpenUpdateModal && (
+                <button
+                  type="button"
+                  onClick={onOpenUpdateModal}
+                  className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-900/90 hover:bg-slate-800 border border-emerald-500/50 text-amber-300 text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer group whitespace-nowrap"
+                  title="Lihat informasi pembaruan versi & fitur terkini aplikasi"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-300 group-hover:rotate-12 transition-transform shrink-0" />
+                  <span>Info Update</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSyncFirestore}
+                disabled={isSyncingFirestore}
+                className="flex items-center justify-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                title="Sinkronkan seluruh data laporan harian ke Cloud Firestore"
+              >
+                <RefreshCw className={`w-4 h-4 text-indigo-200 shrink-0 ${isSyncingFirestore ? 'animate-spin' : ''}`} />
+                <span>{isSyncingFirestore ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
+              </button>
+              {confirmCleanMemory ? (
+                <div className="flex items-center gap-1.5 bg-slate-800 border border-rose-500/60 rounded-xl px-2.5 py-1.5 col-span-2 sm:col-span-1">
+                  <span className="text-[11px] font-bold text-rose-200 whitespace-nowrap">Bersihkan cache?</span>
+                  <button
+                    type="button"
+                    onClick={handleCleanBrowserMemory}
+                    className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
+                  >
+                    Ya
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCleanMemory(false)}
+                    className="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmCleanMemory(true)}
+                  disabled={isCleaningMemory}
+                  className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-rose-300 border border-slate-700 hover:border-rose-500/50 text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  title="Bersihkan memori & cache sementara browser HP/komputer yang memperlambat sistem"
+                >
+                  <Trash2 className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{isCleaningMemory ? 'Membersihkan...' : 'Bersihkan Memori'}</span>
+                </button>
+              )}
+              <button
+                onClick={onOpenPPTModal}
+                className="flex items-center justify-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer whitespace-nowrap"
+              >
+                <HelpCircle className="w-4 h-4 shrink-0" />
+                <span>Panduan</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {hubNotice && (
         <div
@@ -1045,21 +1678,374 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         </div>
       )}
 
-      {/* Panel Ringkasan Status Sinkronisasi Real-Time (Firebase, Google Sheets, IndexedDB) */}
-      <RealtimeSyncStatusPanel
-        isGoogleConnected={isGoogleConnected}
-        googleUserEmail={googleUserEmail}
-        spreadsheetTitle={spreadsheetTitle}
-        onForceSyncAll={onForceSyncAll}
-      />
-
-      {/* Agenda Kelurahan Banner (Hanya Superadmin, Seklur & Kepling) */}
-      {canAccountAccessTab(activeAccount.role, 'agenda') && (
-        <AgendaKelurahanBanner activeAccount={activeAccount} />
+      {/* Panel Ringkasan Status Sinkronisasi Real-Time (Hanya untuk non-Super Admin; Super Admin sudah terintegrasi di dropdown Utilitas & Sistem) */}
+      {!isAdmin && (
+        <RealtimeSyncStatusPanel
+          isGoogleConnected={isGoogleConnected}
+          googleUserEmail={googleUserEmail}
+          spreadsheetTitle={spreadsheetTitle}
+          onForceSyncAll={onForceSyncAll}
+          isSuperAdmin={false}
+        />
       )}
 
-      {/* 3 Pilar Utama SI-MANGGA Banner Quick Navigation (Khusus Superadmin, Seklur & Kepling) */}
-      {(isAdmin || activeAccount.role === 'sekretaris' || isKepling) && (
+      {/* Agenda Kelurahan Banner / Slim Strip (Hanya Superadmin, Seklur & Kepling) */}
+      {canAccountAccessTab(activeAccount.role, 'agenda') && (
+        <AgendaKelurahanBanner
+          activeAccount={activeAccount}
+          onOpenAgenda={() => onNavigate('agenda')}
+        />
+      )}
+
+      {/* 4 KARTU KPI RINGKASAN EKSEKUTIF LURAH (SUPER ADMIN) */}
+      {isAdmin && (
+        <section aria-label="Ringkasan KPI Harian Lurah" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('layanan_warga')}
+            className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-300 hover:shadow-sm transition-all text-left cursor-pointer group flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500">Antrean Surat Keterangan</span>
+              <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 border border-sky-100 flex items-center justify-center shrink-0">
+                <ClipboardList className="w-4 h-4" />
+              </span>
+            </div>
+            <div>
+              <p className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight leading-none">
+                {pendingSuratCount}
+              </p>
+              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <span className="truncate">Menunggu verifikasi &amp; terbit</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('layanan_warga')}
+            className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-300 hover:shadow-sm transition-all text-left cursor-pointer group flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500">Pengaduan Warga Aktif</span>
+              <span className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-100 flex items-center justify-center shrink-0">
+                <MessageSquareWarning className="w-4 h-4" />
+              </span>
+            </div>
+            <div>
+              <p className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight leading-none">
+                {activeAduanCount}
+              </p>
+              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <span className="truncate">Aduan diterima / diproses</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('umkm_admin')}
+            className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-300 hover:shadow-sm transition-all text-left cursor-pointer group flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500">Verifikasi UMKM Menunggu</span>
+              <span className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 border border-teal-100 flex items-center justify-center shrink-0">
+                <Store className="w-4 h-4" />
+              </span>
+            </div>
+            <div>
+              <p className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight leading-none">
+                {pendingUmkmCount}
+              </p>
+              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <span className="truncate tabular-nums">{approvedUmkmCount} toko UMKM tayang</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('monitoring')}
+            className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-300 hover:shadow-sm transition-all text-left cursor-pointer group flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500">Laporan Kepling Hari Ini</span>
+              <span className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" />
+              </span>
+            </div>
+            <div>
+              <p className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight leading-none">
+                {todayReportsCount}
+              </p>
+              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <span className="truncate tabular-nums">
+                  {uniqueKeplingsWithReportsToday}/24 Kepling · {todayApelCount} hadir apel
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+            </div>
+          </button>
+        </section>
+      )}
+
+      {/* MENU UTAMA SUPER ADMIN: KEPALA LINGKUNGAN, PKK KELURAHAN, LAYANAN WARGA, UMKM & GALERI */}
+      {isAdmin && (
+        <section aria-label="Menu Utama Super Admin" className="space-y-3.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 tracking-tight">
+                Menu Utama Super Admin
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Akses cepat seluruh bidang kerja, layanan warga, UMKM, dan dokumentasi kegiatan kelurahan.
+              </p>
+            </div>
+            {adminMainMenu !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setAdminMainMenu('all')}
+                className="text-xs font-semibold text-teal-700 hover:text-teal-900 underline cursor-pointer whitespace-nowrap"
+              >
+                Tampilkan Semua Sub-Menu
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+            {/* 1. Kepala Lingkungan (13 sub-menu termasuk Musrenbang 2027 & Link Publik) */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                setAdminMainMenu((prev) => (prev === 'kepala_lingkungan' ? 'all' : 'kepala_lingkungan'));
+                document.getElementById('hub-submenu-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setAdminMainMenu((prev) => (prev === 'kepala_lingkungan' ? 'all' : 'kepala_lingkungan'));
+                }
+              }}
+              className={`rounded-2xl border p-5 text-left transition-all cursor-pointer flex flex-col justify-between gap-4 hover:shadow-sm ${
+                adminMainMenu === 'kepala_lingkungan'
+                  ? 'bg-teal-50/40 border-teal-500'
+                  : 'bg-white border-slate-200/80 hover:border-teal-300'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 bg-slate-100/80 px-2 py-0.5 rounded-full tabular-nums">
+                    13 sub-menu
+                  </span>
+                </div>
+                <div>
+                  <h4 className="text-[15px] font-bold text-slate-900">Kepala Lingkungan</h4>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Monitoring 24 Kepling, Pembangunan, Musrenbang 2027, Agenda, Posko, Absensi, PBB-P2, Surat &amp; 3 Kasi.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={handleCopyMusrenbangLink}
+                    className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:text-teal-900 cursor-pointer whitespace-nowrap"
+                    title="Salin link formulir Musrenbang 2027 untuk masyarakat"
+                  >
+                    {copiedMusrenbangLink ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedMusrenbangLink ? 'Tersalin' : 'Link Musrenbang'}</span>
+                  </button>
+
+                  <a
+                    href={publicMusrenbangWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-900 whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Kirim WA</span>
+                  </a>
+                </div>
+                <div className="flex items-center justify-between text-xs font-semibold text-teal-700">
+                  <span>
+                    {adminMainMenu === 'kepala_lingkungan' ? 'Sub-menu ditampilkan' : 'Lihat sub-menu'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. PKK Kelurahan (5 sub-menu) */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                setAdminMainMenu((prev) => (prev === 'pkk_kelurahan' ? 'all' : 'pkk_kelurahan'));
+                document.getElementById('hub-submenu-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setAdminMainMenu((prev) => (prev === 'pkk_kelurahan' ? 'all' : 'pkk_kelurahan'));
+                }
+              }}
+              className={`rounded-2xl border p-5 text-left transition-all cursor-pointer flex flex-col justify-between gap-4 hover:shadow-sm ${
+                adminMainMenu === 'pkk_kelurahan'
+                  ? 'bg-teal-50/40 border-teal-500'
+                  : 'bg-white border-slate-200/80 hover:border-teal-300'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 border border-teal-100 flex items-center justify-center shrink-0">
+                    <Flower2 className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 bg-slate-100/80 px-2 py-0.5 rounded-full tabular-nums">
+                    5 sub-menu
+                  </span>
+                </div>
+                <div>
+                  <h4 className="text-[15px] font-bold text-slate-900">PKK Kelurahan</h4>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Kegiatan Pokja I–IV, Buku Kas Umum Keuangan PKK, Dasa Wisma 24 Lingkungan, Posyandu &amp; 6 Buku Wajib.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-teal-700">
+                <span>
+                  {adminMainMenu === 'pkk_kelurahan' ? 'Sub-menu ditampilkan' : 'Lihat sub-menu PKK'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </div>
+            </div>
+
+            {/* 3. Layanan Warga */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => onNavigate('layanan_warga')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onNavigate('layanan_warga');
+                }
+              }}
+              className="rounded-2xl border border-slate-200/80 bg-white hover:border-teal-300 hover:shadow-sm p-5 text-left transition-all cursor-pointer flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-700 border border-sky-100 flex items-center justify-center shrink-0">
+                    <ClipboardList className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 bg-slate-100/80 px-2 py-0.5 rounded-full">
+                    24 Lingkungan
+                  </span>
+                </div>
+                <div>
+                  <h4 className="text-[15px] font-bold text-slate-900">Layanan Warga</h4>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Verifikasi permohonan surat keterangan online, penomoran resmi, cetak Word (.docx), arsip Drive &amp; aduan.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-sky-700">
+                <span>Buka Surat &amp; Aduan</span>
+                <ArrowRight className="w-4 h-4" />
+              </div>
+            </div>
+
+            {/* 4. Portal UMKM & Galeri Kegiatan */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                setAdminMainMenu((prev) => (prev === 'umkm_galeri' ? 'all' : 'umkm_galeri'));
+                document.getElementById('hub-submenu-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setAdminMainMenu((prev) => (prev === 'umkm_galeri' ? 'all' : 'umkm_galeri'));
+                }
+              }}
+              className={`rounded-2xl border p-5 text-left transition-all cursor-pointer flex flex-col justify-between gap-4 hover:shadow-sm ${
+                adminMainMenu === 'umkm_galeri'
+                  ? 'bg-teal-50/40 border-teal-500'
+                  : 'bg-white border-slate-200/80 hover:border-teal-300'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 border border-amber-100 flex items-center justify-center shrink-0">
+                    <Store className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 bg-slate-100/80 px-2 py-0.5 rounded-full tabular-nums">
+                    2 modul publik
+                  </span>
+                </div>
+                <div>
+                  <h4 className="text-[15px] font-bold text-slate-900">Portal UMKM &amp; Galeri</h4>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Verifikasi pendaftaran UMKM warga, kelola etalase toko, dan publikasikan galeri kegiatan resmi kelurahan.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onNavigate('umkm_admin');
+                    }}
+                    className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:text-teal-900 cursor-pointer whitespace-nowrap"
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>Kelola UMKM</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onNavigate('galeri_kegiatan');
+                    }}
+                    className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:text-amber-900 cursor-pointer whitespace-nowrap"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Galeri Kegiatan</span>
+                  </button>
+                </div>
+                <div className="flex items-center justify-between text-xs font-semibold text-teal-700">
+                  <span>
+                    {adminMainMenu === 'umkm_galeri' ? 'Sub-menu ditampilkan' : 'Lihat modul publik'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 3 Pilar Utama SI-MANGGA Banner Quick Navigation (Seklur & Kepling) */}
+      {(activeAccount.role === 'sekretaris' || isKepling) && (
         <div className="bg-white rounded-xl p-4 sm:p-5 border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between mb-3 border-b border-slate-100 pb-2.5">
             <div className="flex items-center gap-2">
@@ -1072,10 +2058,10 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               Kelurahan Mangga · Medan Tuntungan
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {/* Pilar 1 */}
             <div 
-              onClick={() => onNavigate(isKepling ? 'form' : isAdmin ? 'dashboard_kasi' : 'monitoring')}
+              onClick={() => onNavigate(isKepling ? 'form' : 'monitoring')}
               className="p-3.5 bg-slate-50/80 hover:bg-emerald-50/60 border border-slate-200/90 hover:border-emerald-300 rounded-xl transition-all cursor-pointer group flex items-center gap-3.5"
             >
               <div className="w-10 h-10 rounded-lg bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-2xs transition-transform group-hover:scale-102">
@@ -1094,15 +2080,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
 
             {/* Pilar 2 */}
             <div 
-              onClick={() => {
-                if (isAdmin) {
-                  onNavigate('kegiatan_pkk');
-                } else if (isKepling) {
-                  onNavigate('kunjungan');
-                } else {
-                  onNavigate('absensi_kepling');
-                }
-              }}
+              onClick={() => onNavigate(isKepling ? 'kunjungan' : 'absensi_kepling')}
               className="p-3.5 bg-slate-50/80 hover:bg-teal-50/60 border border-slate-200/90 hover:border-teal-300 rounded-xl transition-all cursor-pointer group flex items-center gap-3.5"
             >
               <div className="w-10 h-10 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0 shadow-2xs transition-transform group-hover:scale-102">
@@ -1111,10 +2089,10 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               <div className="min-w-0">
                 <span className="text-[10px] font-bold text-teal-800 uppercase block tracking-wider">Pilar 2</span>
                 <h4 className="text-xs font-bold text-slate-900 truncate">
-                  {isKepling ? 'Buku Kunjungan Warga' : isAdmin ? 'Kegiatan TP-PKK' : 'Absensi Kepling'}
+                  {isKepling ? 'Buku Kunjungan Warga' : 'Absensi Kepling'}
                 </h4>
                 <p className="text-[11px] text-slate-500 truncate">
-                  {isKepling ? 'Sambang Door-to-Door Wilayah' : isAdmin ? 'Pusat Menu & Laporan PKK' : 'Daftar Hadir & Cetak PDF A4'}
+                  {isKepling ? 'Sambang Door-to-Door Wilayah' : 'Daftar Hadir & Cetak PDF A4'}
                 </p>
               </div>
             </div>
@@ -1137,6 +2115,103 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                 </p>
               </div>
             </div>
+
+            {/* Menu Khusus Berdampingan: Musrenbang 2027 */}
+            <div
+              onClick={() => onNavigate('musrenbang_2027')}
+              className={`p-3.5 border-2 rounded-xl transition-all cursor-pointer group flex items-center gap-3.5 ${
+                musrenbangLock.isLocked
+                  ? 'bg-rose-50/70 hover:bg-rose-100/70 border-rose-300'
+                  : 'bg-amber-50/70 hover:bg-amber-100/70 border-amber-300'
+              }`}
+            >
+              <div
+                className={`w-10 h-10 rounded-lg text-white flex items-center justify-center shrink-0 shadow-2xs transition-transform group-hover:scale-102 ${
+                  musrenbangLock.isLocked ? 'bg-rose-600' : 'bg-amber-600'
+                }`}
+              >
+                {musrenbangLock.isLocked ? <Lock className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-black text-amber-900 uppercase block tracking-wider">
+                  Menu Khusus · {musrenbangLock.isLocked ? 'Dikunci' : `${musrenbangCount} Usulan`}
+                </span>
+                <h4 className="text-xs font-black text-slate-900 truncate">
+                  Musrenbang 2027
+                </h4>
+                <p className="text-[11px] text-slate-600 truncate">
+                  Rekap Usulan &amp; Ekspor Laporan
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MENU KHUSUS TERPISAH UNTUK KASI PEMERINTAHAN / PEMBANGUNAN */}
+      {!isAdmin &&
+        activeAccount.role !== 'sekretaris' &&
+        !isKepling &&
+        canAccountAccessTab(activeAccount.role, 'musrenbang_2027') && (
+        <div
+          onClick={() => onNavigate('musrenbang_2027')}
+          className={`rounded-2xl p-4 sm:p-5 border-2 transition-all cursor-pointer shadow-sm hover:shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            musrenbangLock.isLocked
+              ? 'bg-gradient-to-r from-rose-50 via-amber-50/50 to-white border-rose-300 hover:border-rose-500'
+              : 'bg-gradient-to-r from-amber-50 via-emerald-50/60 to-white border-amber-300 hover:border-amber-500'
+          }`}
+        >
+          <div className="flex items-start gap-3.5">
+            <div
+              className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-xs text-white ${
+                musrenbangLock.isLocked ? 'bg-rose-600' : 'bg-amber-600'
+              }`}
+            >
+              {musrenbangLock.isLocked ? <Lock className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />}
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-slate-900 text-white">
+                  Menu Khusus · Terpisah dari Layanan Reguler
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md ${
+                    musrenbangLock.isLocked
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  {musrenbangLock.isLocked ? (
+                    <>
+                      <Lock className="w-3 h-3" />
+                      <span>Pengajuan Dikunci Admin</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3 h-3" />
+                      <span>Penerimaan Terbuka</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <h3 className="text-sm sm:text-base font-black text-slate-900">
+                Usulan Musrenbang Kelurahan Mangga Tahun 2027
+              </h3>
+              <p className="text-xs text-slate-600">
+                Pantau rekap usulan pembangunan warga tahun anggaran 2027 serta ekspor laporan resmi Musrenbang.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+            <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-center">
+              <span className="text-[10px] font-bold text-slate-500 block uppercase">Total Usulan</span>
+              <span className="text-sm font-black text-slate-900">{musrenbangCount}</span>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-black">
+              <span>Buka Menu Khusus</span>
+              <ArrowRight className="w-4 h-4" />
+            </span>
           </div>
         </div>
       )}
@@ -1921,16 +2996,28 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         </div>
       )}
 
-      {/* COMPACT CLASSIFIED NAVIGATION MENU HUB (Common for both styles, rendering at the bottom) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-3xs p-4 sm:p-5 space-y-4">
+      {/* COMPACT CLASSIFIED NAVIGATION MENU HUB */}
+      <div id="hub-submenu-section" className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5 scroll-mt-24">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-emerald-50 text-emerald-700 rounded-xl">
-              <LayoutGrid className="w-5 h-5 animate-pulse" />
+            <div className="w-10 h-10 bg-slate-100 text-slate-700 rounded-xl flex items-center justify-center shrink-0">
+              <LayoutGrid className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-black text-slate-800 text-sm sm:text-base">Pusat Navigasi &amp; Layanan Menu</h3>
-              <p className="text-[10px] sm:text-xs text-slate-400 font-medium">Temukan seluruh modul dengan cepat menggunakan pencarian atau kategori taktis.</p>
+              <h3 className="font-bold text-slate-900 text-base">Daftar Sub-Menu &amp; Modul Layanan</h3>
+              <p className="text-xs text-slate-500">
+                {isAdmin
+                  ? adminMainMenu === 'kepala_lingkungan'
+                    ? 'Menampilkan 13 sub-menu Kepala Lingkungan (termasuk Musrenbang 2027).'
+                    : adminMainMenu === 'pkk_kelurahan'
+                    ? 'Menampilkan 5 sub-menu PKK Kelurahan (termasuk Posyandu Permendagri 13/2024).'
+                    : adminMainMenu === 'layanan_warga'
+                    ? 'Menampilkan sub-menu Layanan Warga.'
+                    : adminMainMenu === 'umkm_galeri'
+                    ? 'Menampilkan modul Portal UMKM & Galeri Kegiatan Kelurahan.'
+                    : 'Menampilkan seluruh modul dari 4 menu utama Super Admin.'
+                  : 'Temukan seluruh modul dengan cepat melalui pencarian atau filter kategori.'}
+              </p>
             </div>
           </div>
 
@@ -1941,39 +3028,68 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama menu, deskripsi..."
-              className="w-full pl-9.5 pr-4 py-2 bg-slate-50 hover:bg-slate-100/50 focus:bg-white border border-slate-200 focus:border-emerald-500 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none transition-all focus:ring-2 focus:ring-emerald-500/15"
+              placeholder="Cari nama menu atau deskripsi..."
+              className="w-full pl-9.5 pr-4 py-2 min-h-[40px] bg-slate-50 focus:bg-white border border-slate-200 focus:border-teal-600 rounded-xl text-xs font-medium text-slate-800 focus:outline-none transition-colors"
             />
           </div>
         </div>
 
-        {/* Beautifully Tidy Category Filter Tabs */}
-        <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200 w-full sm:w-auto">
-          {[
-            { id: 'all', label: 'Semua Menu', shortLabel: 'Semua' },
-            { id: 'laporan', label: 'Pelaporan Harian', shortLabel: 'Pelaporan' },
-            { id: 'capaian', label: 'Target & Kinerja', shortLabel: 'Target' },
-          ].map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCategory(cat.id as any)}
-              className={`px-2 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer text-center ${
-                selectedCategory === cat.id
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
-              }`}
-            >
-              <span className="sm:hidden">{cat.shortLabel}</span>
-              <span className="hidden sm:inline">{cat.label}</span>
-            </button>
-          ))}
-        </div>
+        {/* Category Filter Tabs */}
+        {isAdmin ? (
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
+            {[
+              { id: 'all', label: 'Semua Menu', shortLabel: 'Semua' },
+              { id: 'kepala_lingkungan', label: 'Kepala Lingkungan', shortLabel: 'Kepling' },
+              { id: 'pkk_kelurahan', label: 'PKK Kelurahan', shortLabel: 'PKK' },
+              { id: 'layanan_warga', label: 'Layanan Warga', shortLabel: 'Warga' },
+              { id: 'umkm_galeri', label: 'UMKM & Galeri', shortLabel: 'UMKM' },
+            ].map((grp) => (
+              <button
+                key={grp.id}
+                type="button"
+                onClick={() =>
+                  setAdminMainMenu(
+                    grp.id as 'all' | 'kepala_lingkungan' | 'pkk_kelurahan' | 'layanan_warga' | 'umkm_galeri'
+                  )
+                }
+                className={`px-3 sm:px-4 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center whitespace-nowrap ${
+                  adminMainMenu === grp.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span className="sm:hidden">{grp.shortLabel}</span>
+                <span className="hidden sm:inline">{grp.label}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
+            {[
+              { id: 'all', label: 'Semua Menu', shortLabel: 'Semua' },
+              { id: 'laporan', label: 'Pelaporan Harian', shortLabel: 'Pelaporan' },
+              { id: 'capaian', label: 'Target & Kinerja', shortLabel: 'Target' },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id as 'all' | 'laporan' | 'capaian' | 'absen')}
+                className={`px-2 sm:px-4 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center whitespace-nowrap ${
+                  selectedCategory === cat.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span className="sm:hidden">{cat.shortLabel}</span>
+                <span className="hidden sm:inline">{cat.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Menu Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {filteredMenus.map((menu) => {
-            const isSpecialGis = false;
             const unreadCount =
               menu.id === 'pbb_lingkungan' || menu.id === 'rekap_pbb'
                 ? (unreadCounts?.['rekap_pbb'] ?? 0)
@@ -1984,66 +3100,63 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               <div
                 key={menu.id}
                 onClick={menu.action}
-                className={`group p-4.5 rounded-2xl border transition-all cursor-pointer flex items-start justify-between gap-3.5 relative overflow-hidden ${
-                  isSpecialGis
-                    ? 'bg-gradient-to-br from-emerald-950 via-slate-900 to-emerald-950 text-white border-emerald-600/70 hover:border-emerald-400 shadow-md hover:shadow-lg'
-                    : 'bg-white border-slate-200/90 hover:border-emerald-500 hover:shadow-md'
-                }`}
+                className="group p-4 rounded-xl border border-slate-200 bg-white hover:border-emerald-600 transition-colors cursor-pointer flex items-start gap-3.5"
               >
-                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 text-xl font-bold transition-transform group-hover:scale-110 shadow-xs ${
-                  isSpecialGis
-                    ? 'bg-emerald-800/80 border border-emerald-500/50 text-white'
-                    : menu.iconBg || 'bg-emerald-50 text-emerald-600'
-                }`}>
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${menu.iconBg || 'bg-emerald-50 text-emerald-700'}`}>
                   {typeof menu.icon === 'string' ? menu.icon : React.createElement(menu.icon, { className: 'w-5 h-5' })}
                 </div>
 
-                <div className="min-w-0 flex-1 pr-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`font-black text-xs sm:text-sm ${isSpecialGis ? 'text-emerald-300' : 'text-slate-800'}`}>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="font-semibold text-sm text-slate-900 group-hover:text-emerald-800 transition-colors leading-snug">
                       {menu.title}
-                    </span>
-                    <span className={`text-[8px] px-1.5 py-0.5 rounded font-black tracking-wider ${menu.badgeColor}`}>
-                      {menu.badge}
-                    </span>
+                    </h4>
+                    <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-emerald-700 shrink-0 mt-0.5 transition-transform group-hover:translate-x-0.5" />
                   </div>
-                  <p className={`text-[11px] mt-1 line-clamp-2 leading-relaxed ${isSpecialGis ? 'text-slate-300' : 'text-slate-500'}`}>
+                  <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
                     {menu.desc}
                   </p>
-                </div>
-
-                {/* Sudut Kanan: Angka Menandakan Laporan Baru / Belum Dibuka Sejak Terakhir Aplikasi Dibuka */}
-                <div className="flex flex-col items-end justify-between self-stretch shrink-0 gap-2 min-w-[85px] pl-2 border-l border-slate-100/80">
-                  {unreadCount > 0 ? (
-                    <span
-                      className="px-2.5 py-1 rounded-xl text-[10px] font-black bg-rose-600 text-white shadow-xs border border-rose-500 flex items-center gap-1 whitespace-nowrap animate-pulse group-hover:scale-105 transition-all"
-                      title={`${unreadCount} laporan baru masuk sejak aplikasi/menu terakhir kali dibuka (Total: ${totalCountInfo.label})`}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping shrink-0" />
-                      <span>{unreadCount} Baru</span>
-                    </span>
-                  ) : (
-                    <span
-                      className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1 whitespace-nowrap group-hover:bg-emerald-50 group-hover:text-emerald-800 group-hover:border-emerald-300 transition-colors"
-                      title={`0 laporan baru (semua laporan sudah dibuka). Total data: ${totalCountInfo.label}`}
-                    >
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                      <span>0 Baru</span>
-                    </span>
-                  )}
-
-                  <div className="flex items-center gap-1 text-[9px] font-bold text-slate-400 group-hover:text-emerald-700 transition-colors mt-auto">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-[11px] text-slate-500 font-medium tabular-nums">
+                    <span>{menu.badge}</span>
+                    <span aria-hidden="true">·</span>
                     <span>{totalCountInfo.label}</span>
-                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
+                    {unreadCount > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-rose-700">{unreadCount} baru</span>
+                      </>
+                    )}
                   </div>
+                  {menu.id === 'musrenbang_2027' && (
+                    <div className="pt-2 flex flex-wrap items-center gap-3 text-xs border-t border-slate-100 mt-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyMusrenbangLink}
+                        className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                      >
+                        {copiedMusrenbangLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                        <span>{copiedMusrenbangLink ? 'Link Tersalin' : 'Salin Link Masyarakat'}</span>
+                      </button>
+                      <a
+                        href={publicMusrenbangWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:text-teal-900"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Bagikan WA</span>
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
             );
           })}
 
           {filteredMenus.length === 0 && (
-            <div className="col-span-full py-12 text-center bg-white rounded-2xl border border-slate-200">
-              <p className="text-xs text-slate-400 font-medium">Tidak ada menu atau layanan yang cocok dengan kata kunci "{searchQuery}".</p>
+            <div className="col-span-full py-12 text-center bg-slate-50 rounded-xl border border-slate-200">
+              <p className="text-xs text-slate-500 font-medium">Tidak ada menu yang cocok dengan kata kunci "{searchQuery}".</p>
             </div>
           )}
         </div>

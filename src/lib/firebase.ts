@@ -1,60 +1,67 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
+  getAuth,
+  initializeAuth,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  indexedDBLocalPersistence,
+  Auth,
+} from 'firebase/auth';
+import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
-  memoryLocalCache,
   getFirestore,
+  Firestore,
   doc,
   getDocFromServer,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 let app: any;
-let db: any;
+let auth: Auth;
 
-const dbId = (firebaseConfig as any).firestoreDatabaseId || '(default)';
-const isIframe = (() => {
-  try {
-    return typeof window !== 'undefined' && window.self !== window.top;
-  } catch {
-    return true;
-  }
-})();
+export const FIREBASE_PROJECT_ID: string = firebaseConfig.projectId;
+export const FIRESTORE_DATABASE_ID =
+  'ai-studio-remixlaporankegi-ffd5ab59-6cbc-4b0f-aaed-d527ab34bb85';
+const dbId = FIRESTORE_DATABASE_ID;
 
+app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+
+let db: Firestore;
 try {
-  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-
-  // Inside cross-origin iframes (preview/shared views) or restricted WebViews,
-  // multi-tab IndexedDB locks can hang or fail; use memoryLocalCache (app already caches to IndexedDB/localStorage).
   db = initializeFirestore(
     app,
     {
-      experimentalAutoDetectLongPolling: true,
-      localCache: isIframe
-        ? memoryLocalCache()
-        : persistentLocalCache({
-            tabManager: persistentMultipleTabManager(),
-          }),
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
     },
-    dbId
+    'ai-studio-remixlaporankegi-ffd5ab59-6cbc-4b0f-aaed-d527ab34bb85'
   );
-
-  console.log('Firebase initialized on DB:', dbId, isIframe ? '(iframe memory cache)' : '(persistent cache)');
 } catch (e) {
-  console.warn('Primary Firestore init fallback, retrying with dbId:', dbId, e);
+  console.warn(
+    'Persistent local cache Firestore tidak tersedia, menggunakan fallback getFirestore:',
+    e
+  );
+  db = getFirestore(
+    app,
+    'ai-studio-remixlaporankegi-ffd5ab59-6cbc-4b0f-aaed-d527ab34bb85'
+  );
+}
+
+export { db };
+
+try {
+  auth = getAuth(app);
+} catch {
   try {
-    db = initializeFirestore(
-      app,
-      {
-        experimentalAutoDetectLongPolling: true,
-        localCache: memoryLocalCache(),
-      },
-      dbId
-    );
+    auth = initializeAuth(app, {
+      persistence: [browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
   } catch {
-    // CRITICAL: Always pass dbId so we never accidentally fall back to missing '(default)' database
-    db = getFirestore(app, dbId);
+    auth = getAuth(app);
   }
 }
 
@@ -94,7 +101,39 @@ export const isFirestoreQuotaCooldownActive = (): boolean => {
   return false;
 };
 
+export const sanitizeFirestorePayload = <T>(input: T): T => {
+  if (input === undefined || input === null) {
+    return '' as unknown as T;
+  }
+  if (Array.isArray(input)) {
+    return input.map((item) => sanitizeFirestorePayload(item)) as unknown as T;
+  }
+  if (typeof input === 'object' && input.constructor === Object) {
+    const cleaned: Record<string, any> = {};
+    Object.entries(input as Record<string, any>).forEach(([k, v]) => {
+      if (v === undefined) {
+        cleaned[k] = '';
+      } else if (v === null) {
+        cleaned[k] = null;
+      } else if (Array.isArray(v) || (typeof v === 'object' && v.constructor === Object)) {
+        cleaned[k] = sanitizeFirestorePayload(v);
+      } else {
+        cleaned[k] = v;
+      }
+    });
+    return cleaned as T;
+  }
+  return input;
+};
+
 export const markFirestoreQuotaExhausted = (err?: any): void => {
+  // CRITICAL: Only enter quota cooldown for actual resource-exhausted / quota errors.
+  // Calling this on permission-denied, failed-precondition, or invalid-argument errors
+  // would mistakenly shut down Firestore reads/writes across the entire app for 5 minutes.
+  if (err !== undefined && !isQuotaExhaustedError(err)) {
+    console.warn('[Firestore] Non-quota error (cooldown NOT triggered):', err?.code || '', err?.message || err);
+    return;
+  }
   const now = Date.now();
   const until = now + QUOTA_COOLDOWN_MS;
   memoryQuotaCooldownUntil = until;
@@ -107,7 +146,7 @@ export const markFirestoreQuotaExhausted = (err?: any): void => {
   if (now - lastQuotaWarnTime > 30000) {
     lastQuotaWarnTime = now;
     console.warn(
-      '[Firestore Quota] Batas kuota harian Firestore tercapai (resource-exhausted). Mode hemat kuota & cache lokal aktif.',
+      '[Firestore Quota] Batas kuota harian Firestore tercapai (resource-exhausted). Mode hemat kuota aktif.',
       err?.message || ''
     );
   }
@@ -148,7 +187,19 @@ async function testConnection() {
       return;
     }
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Firestore offline: Please check your Firebase configuration or network.', error.message);
+      // Retry once after brief delay in case Firestore database is cold-starting
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch (retryError) {
+        if (isQuotaExhaustedError(retryError)) {
+          markFirestoreQuotaExhausted(retryError);
+          return;
+        }
+        if (retryError instanceof Error && retryError.message.includes('the client is offline')) {
+          console.warn('Firestore connection check notice (offline/cached mode):', retryError.message);
+        }
+      }
     }
   }
 }
@@ -184,6 +235,9 @@ export const handleFirestoreError = (error: any, operationType: OperationType, p
   throw new Error(JSON.stringify(errInfo));
 };
 
-export const getAccessToken = async () => 'mock_token';
+export const getAccessToken = async (): Promise<string | null> => {
+  const { getGoogleAccessToken } = await import('./googleAuthService');
+  return getGoogleAccessToken();
+};
 
-export { app, db };
+export { app, auth };

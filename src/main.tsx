@@ -20,7 +20,7 @@ if (typeof window !== 'undefined') {
       .keys()
       .then((keys) => {
         keys.forEach((k) => {
-          if (k.startsWith('si-mangga-cache-') && k !== 'si-mangga-cache-v8') {
+          if (k.startsWith('si-mangga-cache-') && k !== 'si-mangga-cache-v11') {
             caches.delete(k).catch(() => {});
           }
         });

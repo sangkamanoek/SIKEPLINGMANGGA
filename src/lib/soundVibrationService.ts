@@ -154,7 +154,7 @@ export function notifyAgendaKelurahan(title: string, detail?: string) {
     try {
       new Notification('📢 AGENDA KELURAHAN BARU', {
         body: `${title}${detail ? `\n${detail}` : ''}`,
-        icon: '/logo_pemko_medan.png',
+        icon: '/logo-pemko-96.png',
         badge: '/icon-192.png',
         tag: 'agenda-kelurahan-notif',
       });
@@ -215,11 +215,74 @@ export function notifyPbbPindahNop(title: string, detail?: string) {
     try {
       new Notification('📍 NOTIFIKASI PINDAH NOP PBB', {
         body: `${title}${detail ? `\n${detail}` : ''}`,
-        icon: '/logo_pemko_medan.png',
+        icon: '/logo-pemko-96.png',
         badge: '/icon-192.png',
         tag: 'pbb-pindah-nop-notif',
       });
     } catch {}
   }
 }
+
+/**
+ * Plays an authoritative 4-tone chime for LAYANAN WARGA (Permohonan Surat & Aduan Masuk)
+ * Frequencies: F5 (698.46 Hz) -> A5 (880.00 Hz) -> C6 (1046.50 Hz) -> E6 (1318.51 Hz)
+ */
+export async function playLayananWargaSound(): Promise<void> {
+  if (!isSoundNotificationEnabled()) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 698.46, time: 0.00, dur: 0.20 },
+      { freq: 880.00, time: 0.12, dur: 0.20 },
+      { freq: 1046.50, time: 0.24, dur: 0.25 },
+      { freq: 1318.51, time: 0.38, dur: 0.65 },
+    ];
+
+    notes.forEach(({ freq, time, dur }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + time);
+
+      gain.gain.setValueAtTime(0.001, now + time);
+      gain.gain.exponentialRampToValueAtTime(0.45, now + time + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + time + dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now + time);
+      osc.stop(now + time + dur + 0.05);
+    });
+  } catch (err) {
+    console.warn('[Audio] playLayananWargaSound error:', err);
+  }
+}
+
+/**
+ * Triggers sound + vibration + optional OS notification for LAYANAN WARGA
+ */
+export function notifyLayananWarga(title: string, detail?: string) {
+  playLayananWargaSound();
+  triggerDeviceVibration([200, 100, 200, 100, 350]);
+
+  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification('📬 LAYANAN WARGA KELURAHAN MANGGA', {
+        body: `${title}${detail ? `\n${detail}` : ''}`,
+        icon: '/logo-pemko-96.png',
+        badge: '/icon-192.png',
+        tag: 'layanan-warga-notif',
+      });
+    } catch {}
+  }
+}
+
 

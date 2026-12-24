@@ -1,8 +1,15 @@
-import { LaporanHarianItem, SuratKedinasanItem, PosyanduReport, LaporanKegiatanPkk, FotoDokumentasi } from '../types';
+import {
+  LaporanHarianItem,
+  SuratKedinasanItem,
+  PosyanduReport,
+  LaporanKegiatanPkk,
+  FotoDokumentasi,
+  RealisasiPembangunan,
+} from '../types';
 import { SpptPbbItem } from '../data/pbbSampleData';
 
 const DB_NAME = 'sikepling_offline_db';
-const DB_VERSION = 8;
+const DB_VERSION = 9;
 const STORE_REPORTS = 'reports_store';
 const STORE_PBB = 'pbb_store';
 const STORE_VISITS = 'visits_store';
@@ -12,6 +19,7 @@ const STORE_POSYANDU = 'posyandu_store';
 const STORE_PKK_DASA_WISMA = 'pkk_dasa_wisma_store';
 const STORE_PKK_KEUANGAN = 'pkk_keuangan_store';
 const STORE_PKK_KEGIATAN = 'pkk_kegiatan_store';
+const STORE_PEMBANGUNAN = 'pembangunan_store';
 const STORE_WRITE_QUEUE = 'write_queue_store';
 
 export interface QueuedWriteRecord {
@@ -70,6 +78,9 @@ function openDatabase(): Promise<IDBDatabase> {
         }
         if (!db.objectStoreNames.contains(STORE_PKK_KEGIATAN)) {
           db.createObjectStore(STORE_PKK_KEGIATAN, { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains(STORE_PEMBANGUNAN)) {
+          db.createObjectStore(STORE_PEMBANGUNAN, { keyPath: 'id' });
         }
         if (!db.objectStoreNames.contains(STORE_WRITE_QUEUE)) {
           db.createObjectStore(STORE_WRITE_QUEUE, { keyPath: 'key' });
@@ -1041,3 +1052,154 @@ export async function deletePkkKegiatanFromIndexedDB(id: string): Promise<boolea
     return false;
   }
 }
+
+const hasPhotoValue = (val: unknown): boolean => {
+  if (typeof val === 'string') return val.trim().length > 20;
+  if (Array.isArray(val)) return val.some((v) => typeof v === 'string' && v.trim().length > 20);
+  return false;
+};
+
+/**
+ * Simpan daftar Realisasi Pembangunan lengkap (termasuk foto base64) ke IndexedDB
+ * sambil mempertahankan foto yang sudah ada bila incoming item hanya berisi metadata ringan.
+ */
+export async function savePembangunanToIndexedDB(
+  data: RealisasiPembangunan[],
+  options?: { pruneMissing?: boolean }
+): Promise<boolean> {
+  if (!Array.isArray(data)) return false;
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_PEMBANGUNAN, 'readwrite');
+      const store = tx.objectStore(STORE_PEMBANGUNAN);
+
+      const writeItems = () => {
+        data.forEach((item) => {
+          if (!item || !item.id) return;
+          const missingMedia =
+            !hasPhotoValue(item.fotoSebelumUrl) &&
+            !hasPhotoValue(item.fotoSebelumList) &&
+            !hasPhotoValue(item.fotoProsesUrl) &&
+            !hasPhotoValue(item.fotoProsesList) &&
+            !hasPhotoValue(item.fotoSesudahUrl) &&
+            !hasPhotoValue(item.fotoSesudahList);
+
+          if (missingMedia) {
+            const getReq = store.get(item.id);
+            getReq.onsuccess = () => {
+              const prev = getReq.result as RealisasiPembangunan | undefined;
+              if (prev) {
+                store.put({
+                  ...item,
+                  fotoSebelumUrl: item.fotoSebelumUrl || prev.fotoSebelumUrl,
+                  fotoSebelumList:
+                    item.fotoSebelumList && item.fotoSebelumList.length > 0
+                      ? item.fotoSebelumList
+                      : prev.fotoSebelumList,
+                  fotoProsesUrl: item.fotoProsesUrl || prev.fotoProsesUrl,
+                  fotoProsesList:
+                    item.fotoProsesList && item.fotoProsesList.length > 0
+                      ? item.fotoProsesList
+                      : prev.fotoProsesList,
+                  fotoSesudahUrl: item.fotoSesudahUrl || prev.fotoSesudahUrl,
+                  fotoSesudahList:
+                    item.fotoSesudahList && item.fotoSesudahList.length > 0
+                      ? item.fotoSesudahList
+                      : prev.fotoSesudahList,
+                });
+              } else {
+                store.put(item);
+              }
+            };
+          } else {
+            store.put(item);
+          }
+        });
+      };
+
+      if (options?.pruneMissing) {
+        const incomingIds = new Set(data.filter((x) => x && x.id).map((x) => x.id));
+        const keysReq = store.getAllKeys();
+        keysReq.onsuccess = () => {
+          const existingKeys = Array.isArray(keysReq.result) ? keysReq.result : [];
+          existingKeys.forEach((k) => {
+            if (!incomingIds.has(String(k))) {
+              store.delete(k);
+            }
+          });
+          writeItems();
+        };
+      } else {
+        writeItems();
+      }
+
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('[IndexedDB] Error saving pembangunan data:', err);
+    return false;
+  }
+}
+
+export async function getPembangunanFromIndexedDB(): Promise<RealisasiPembangunan[] | null> {
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_PEMBANGUNAN, 'readonly');
+      const store = tx.objectStore(STORE_PEMBANGUNAN);
+      const request = store.getAll();
+
+      request.onsuccess = () => {
+        const result = request.result;
+        if (Array.isArray(result) && result.length > 0) {
+          resolve(result as RealisasiPembangunan[]);
+        } else {
+          resolve(null);
+        }
+      };
+
+      request.onerror = () => reject(request.error);
+    });
+  } catch (err) {
+    console.warn('[IndexedDB] Error getting pembangunan data:', err);
+    return null;
+  }
+}
+
+export async function saveSinglePembangunanToIndexedDB(item: RealisasiPembangunan): Promise<boolean> {
+  if (!item || !item.id) return false;
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_PEMBANGUNAN, 'readwrite');
+      tx.objectStore(STORE_PEMBANGUNAN).put(item);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('[IndexedDB] Error saving single pembangunan item:', err);
+    return false;
+  }
+}
+
+export async function deleteSinglePembangunanFromIndexedDB(id: string): Promise<boolean> {
+  if (!id) return false;
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_PEMBANGUNAN, 'readwrite');
+      tx.objectStore(STORE_PEMBANGUNAN).delete(id);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('[IndexedDB] Error deleting single pembangunan item:', err);
+    return false;
+  }
+}
+

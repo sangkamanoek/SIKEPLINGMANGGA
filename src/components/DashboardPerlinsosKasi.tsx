@@ -19,7 +19,7 @@ import {
   ShieldCheck,
   FileText,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+
 import { LaporanHarianItem, TargetsCapaianMap, UserAccount } from '../types';
 import { KEPLING_ACCOUNTS } from '../data/keplingList';
 import { isReportMatchingKepling } from '../lib/formatter';
@@ -298,7 +298,8 @@ export const DashboardPerlinsosKasi: React.FC<DashboardPerlinsosKasiProps> = ({
   }, [sortedLeaderboard, searchQuery]);
 
   // 6. Export to Excel (.xlsx)
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const excelData = sortedLeaderboard.map((item, idx) => ({
       'No / Peringkat': idx + 1,
       'Lingkungan': item.kepling.lingkungan,

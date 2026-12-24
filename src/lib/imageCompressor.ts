@@ -1,287 +1,237 @@
 /**
- * High-Performance Image Compression Utility for SI-MANGGA
- * Optimized specifically for low-end mobile devices (Android GO, older RAM-constrained phones, laptops).
- * Resizes 4K/12MP photos (5MB - 15MB) down to 720px / ~35KB - 60KB.
- * Processes sequentially to avoid allocating hundreds of MBs in memory at once.
- * Releases canvas and bitmap memory immediately after compression.
+ * imageCompressor.ts
+ * Utilitas kompresi gambar otomatis sisi klien menggunakan HTML5 Canvas
+ * Mengoptimalkan foto KK, KTP, PBB, Surat Pengantar & Foto Aduan agar tajam namun berukuran ringan (<= 120KB)
+ * Mendukung pemanggilan model legacy (string dataUrl) dan model struktural (CompressionResult),
+ * serta membersihkan buffer Canvas secara eksplisit agar terbebas dari Out of Memory (OOM).
  */
 
-export interface CompressedPhotoResult {
-  id: string;
-  url: string;
-  name: string;
-  timestamp: string;
-  kategori?: string;
+import { FotoDokumentasi } from '../types';
+
+export interface CompressionOptions {
+  maxWidth?: number;
+  maxHeight?: number;
+  quality?: number;
+  targetMaxKb?: number;
 }
 
-/**
- * Compress a single File into a lightweight Base64 data URL with automatic GPU memory cleanup
- * @param file The image File from input or camera
- * @param maxDim Maximum width or height (default: 720px for perfect document readability)
- * @param quality JPEG compression quality (default: 0.45 for ~40KB file size)
- */
+export interface CompressionResult {
+  base64: string;
+  originalSizeKb: number;
+  compressedSizeKb: number;
+}
+
+function releaseCanvasMemory(canvas: HTMLCanvasElement, img?: HTMLImageElement) {
+  try {
+    canvas.width = 0;
+    canvas.height = 0;
+    if (img) {
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+// Function Overload 1: Return structured object when options object is provided
 export function compressImageFile(
   file: File,
-  maxDim = 720,
-  quality = 0.48
-): Promise<string> {
-  return new Promise((resolve) => {
-    if (!file) {
-      resolve('');
-      return;
-    }
+  options: CompressionOptions
+): Promise<CompressionResult>;
 
-    const isImage =
-      (file.type && file.type.startsWith('image/')) ||
-      /\.(jpe?g|png|webp|bmp|gif|heic)$/i.test(file.name || '');
+// Function Overload 2: Return plain string when maxDimension / quality numbers or no options are provided
+export function compressImageFile(
+  file: File,
+  maxDimension?: number,
+  quality?: number
+): Promise<string>;
 
-    if (!isImage) {
-      resolve('');
-      return;
-    }
+// Implementation
+export async function compressImageFile(
+  file: File,
+  param2?: number | CompressionOptions,
+  param3?: number
+): Promise<string | CompressionResult> {
+  const isOptionsObject = typeof param2 === 'object' && param2 !== null;
 
-    // Modern browsers & Android WebViews: check createImageBitmap for background thread decoding
-    if (typeof window !== 'undefined' && 'createImageBitmap' in window) {
-      createImageBitmap(file)
-        .then((bitmap) => {
-          let width = bitmap.width;
-          let height = bitmap.height;
+  const maxWidth = isOptionsObject
+    ? param2.maxWidth ?? 1200
+    : typeof param2 === 'number'
+    ? param2
+    : 1200;
 
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
+  const maxHeight = isOptionsObject
+    ? param2.maxHeight ?? 1200
+    : typeof param2 === 'number'
+    ? param2
+    : 1200;
 
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d', { alpha: false });
+  const quality = isOptionsObject
+    ? param2.quality ?? 0.72
+    : typeof param3 === 'number'
+    ? param3
+    : 0.72;
 
-          if (ctx) {
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(bitmap, 0, 0, width, height);
+  const targetMaxKb = isOptionsObject ? param2.targetMaxKb ?? 150 : 250;
+  const originalSizeKb = Math.round(file.size / 1024);
 
-            let compressed = canvas.toDataURL('image/jpeg', quality);
-            // Guarantee single photo stays compact well under Firestore 1MB doc limit
-            if (compressed.length > 220_000) {
-              const targetScale = Math.min(1, 560 / Math.max(width, height));
-              const w2 = Math.max(1, Math.round(width * targetScale));
-              const h2 = Math.max(1, Math.round(height * targetScale));
-              canvas.width = w2;
-              canvas.height = h2;
-              const ctx2 = canvas.getContext('2d', { alpha: false });
-              if (ctx2) {
-                ctx2.imageSmoothingEnabled = true;
-                ctx2.imageSmoothingQuality = 'high';
-                ctx2.drawImage(bitmap, 0, 0, w2, h2);
-                compressed = canvas.toDataURL('image/jpeg', 0.34);
-              }
-            }
-
-            // Clean up resources immediately to free GPU memory
-            canvas.width = 0;
-            canvas.height = 0;
-            if (typeof bitmap.close === 'function') {
-              bitmap.close();
-            }
-
-            resolve(compressed);
-          } else {
-            if (typeof bitmap.close === 'function') bitmap.close();
-            fallbackFileReader(file, maxDim, quality).then(resolve);
-          }
-        })
-        .catch(() => {
-          fallbackFileReader(file, maxDim, quality).then(resolve);
-        });
-      return;
-    }
-
-    fallbackFileReader(file, maxDim, quality).then(resolve);
-  });
-}
-
-function fallbackFileReader(file: File, maxDim: number, quality: number): Promise<string> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
     reader.onload = (event) => {
-      const srcUrl = event.target?.result as string;
-      if (!srcUrl) {
-        resolve('');
-        return;
-      }
-
       const img = new Image();
-      img.onload = () => {
-        let width = img.naturalWidth || img.width;
-        let height = img.naturalHeight || img.height;
-
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d', { alpha: false });
-
-          if (ctx) {
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(img, 0, 0, width, height);
-
-            let compressed = canvas.toDataURL('image/jpeg', quality);
-            if (compressed.length > 220_000) {
-              const targetScale = Math.min(1, 560 / Math.max(width, height));
-              const w2 = Math.max(1, Math.round(width * targetScale));
-              const h2 = Math.max(1, Math.round(height * targetScale));
-              canvas.width = w2;
-              canvas.height = h2;
-              const ctx2 = canvas.getContext('2d', { alpha: false });
-              if (ctx2) {
-                ctx2.drawImage(img, 0, 0, w2, h2);
-                compressed = canvas.toDataURL('image/jpeg', 0.34);
-              }
-            }
-
-            // Explicitly release canvas & image bitmap to free RAM on older phones
-            canvas.width = 0;
-            canvas.height = 0;
-            img.src = '';
-
-            resolve(compressed);
-          } else {
-            img.src = '';
-            resolve(srcUrl.length <= 350_000 ? srcUrl : '');
-          }
-        } catch (canvasErr) {
-          console.warn('[ImageCompressor] Canvas export fallback:', canvasErr);
-          img.src = '';
-          resolve(srcUrl.length <= 350_000 ? srcUrl : '');
-        }
-      };
-
       img.onerror = () => {
         img.src = '';
-        resolve(srcUrl.length <= 350_000 ? srcUrl : '');
+        reject(new Error('Format gambar tidak didukung'));
       };
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        try {
+          let width = img.width;
+          let height = img.height;
 
-      img.src = srcUrl;
+          // Resize proportional if larger than bounds
+          if (width > maxWidth || height > maxHeight) {
+            if (width / height > maxWidth / maxHeight) {
+              height = Math.round((height * maxWidth) / width);
+              width = maxWidth;
+            } else {
+              width = Math.round((width * maxHeight) / height);
+              height = maxHeight;
+            }
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            releaseCanvasMemory(canvas, img);
+            return reject(new Error('Gagal menginisialisasi Canvas 2D'));
+          }
+
+          // Draw with white background in case of PNG with transparency
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let currentQuality = quality;
+          let base64 = canvas.toDataURL('image/jpeg', currentQuality);
+
+          // Calculate size from base64 string
+          let sizeKb = Math.round((base64.length * 3) / 4 / 1024);
+
+          // Iterative reduction if still above target
+          if (sizeKb > targetMaxKb && currentQuality > 0.4) {
+            currentQuality = 0.55;
+            base64 = canvas.toDataURL('image/jpeg', currentQuality);
+            sizeKb = Math.round((base64.length * 3) / 4 / 1024);
+          }
+
+          releaseCanvasMemory(canvas, img);
+
+          if (isOptionsObject) {
+            resolve({
+              base64,
+              originalSizeKb,
+              compressedSizeKb: sizeKb,
+            });
+          } else {
+            resolve(base64);
+          }
+        } catch (err) {
+          releaseCanvasMemory(canvas, img);
+          reject(err);
+        }
+      };
+      img.src = event.target?.result as string;
     };
-
-    reader.onerror = () => {
-      resolve('');
-    };
-
     reader.readAsDataURL(file);
   });
 }
 
 /**
- * Downscale an existing Base64 image data URL when document size threatens Firestore 1MB cap.
+ * Memastikan dataUrl base64 gambar tetap berukuran ringkas di bawah dimensi maksimal
  */
-export function ensureCompactDataUrl(
+export async function ensureCompactDataUrl(
   dataUrl: string,
-  maxDim = 560,
-  quality = 0.36
+  maxDimension: number = 720,
+  quality: number = 0.5
 ): Promise<string> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return dataUrl;
   return new Promise((resolve) => {
-    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
-      resolve(dataUrl);
-      return;
-    }
-    if (dataUrl.length <= 140_000) {
-      resolve(dataUrl);
-      return;
-    }
     const img = new Image();
     img.onload = () => {
-      let width = img.naturalWidth || img.width;
-      let height = img.naturalHeight || img.height;
-      if (width > maxDim || height > maxDim) {
-        if (width > height) {
-          height = Math.round((height * maxDim) / width);
-          width = maxDim;
-        } else {
-          width = Math.round((width * maxDim) / height);
-          height = maxDim;
-        }
-      }
+      const canvas = document.createElement('canvas');
       try {
-        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
         canvas.width = width;
         canvas.height = height;
-        const ctx = canvas.getContext('2d', { alpha: false });
-        if (ctx) {
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
-          ctx.drawImage(img, 0, 0, width, height);
-          const out = canvas.toDataURL('image/jpeg', quality);
-          canvas.width = 0;
-          canvas.height = 0;
-          img.src = '';
-          resolve(out.length < dataUrl.length ? out : dataUrl);
-          return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          releaseCanvasMemory(canvas, img);
+          return resolve(dataUrl);
         }
-      } catch {}
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const result = canvas.toDataURL('image/jpeg', quality);
+        releaseCanvasMemory(canvas, img);
+        resolve(result);
+      } catch {
+        releaseCanvasMemory(canvas, img);
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => {
       img.src = '';
       resolve(dataUrl);
     };
-    img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
   });
 }
 
 /**
- * Sequential compression for multiple files:
- * Processes one image at a time to prevent allocating massive memory concurrently on older phones.
+ * Kompresi array atau FileList foto secara serial untuk mencegah lonjakan memori (OOM) pada HP
  */
 export async function compressMultipleFiles(
   files: FileList | File[],
-  maxDim = 720,
-  quality = 0.48,
-  kategori?: string,
-  onProgress?: (current: number, total: number) => void
-): Promise<CompressedPhotoResult[]> {
+  maxDimension: number = 960,
+  quality: number = 0.65,
+  kategori: string = 'umum'
+): Promise<FotoDokumentasi[]> {
   const fileArray = Array.from(files);
-  if (fileArray.length === 0) return [];
-
-  const results: CompressedPhotoResult[] = [];
-
-  for (let idx = 0; idx < fileArray.length; idx++) {
-    const file = fileArray[idx];
-    if (onProgress) {
-      onProgress(idx + 1, fileArray.length);
-    }
-
+  const results: FotoDokumentasi[] = [];
+  for (let i = 0; i < fileArray.length; i++) {
+    const f = fileArray[i];
     try {
-      const compressedUrl = await compressImageFile(file, maxDim, quality);
-      if (compressedUrl) {
+      const url = await compressImageFile(f, maxDimension, quality);
+      if (url) {
         results.push({
-          id: 'foto_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6) + '_' + idx,
-          url: compressedUrl,
-          name: file.name || `Foto ${idx + 1}`,
+          id: `foto_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          url,
+          name: f.name || `foto_${i + 1}.jpg`,
+          namaFile: f.name || `foto_${i + 1}.jpg`,
           timestamp: new Date().toISOString(),
-          kategori: kategori || 'umum',
+          kategori,
+          keterangan: '',
         });
       }
-    } catch (err) {
-      console.warn(`[ImageCompressor] Error compressing file ${file.name}:`, err);
+    } catch {
+      // skip invalid image
     }
   }
-
   return results;
 }

@@ -5,7 +5,10 @@ import fs from 'fs';
 import path from 'path';
 
 const app = initializeApp(cfg);
-const db = getFirestore(app, (cfg as any).firestoreDatabaseId);
+const db = getFirestore(
+  app,
+  'ai-studio-remixlaporankegi-ffd5ab59-6cbc-4b0f-aaed-d527ab34bb85'
+);
 
 async function resetAllPbbStatus() {
   console.log('Starting reset of all PBB WP status to "Belum Bayar"...');

@@ -1,5 +1,5 @@
 import { collection, getDocs, getDocsFromServer, query, onSnapshot } from 'firebase/firestore';
-import * as XLSX from 'xlsx';
+
 import {
   db,
   isFirestoreQuotaCooldownActive,
@@ -8,7 +8,6 @@ import {
 } from './firebase';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import { saveSingleReportToIndexedDB } from './indexedDbStorage';
 import {
   AbsensiApelEntry,
@@ -122,14 +121,12 @@ export const buildMergedApelEntries = (
   return base;
 };
 
+let memoryAbsensiApelList: AbsensiApelHarian[] = [];
+
 export const getLocalAbsensiApelList = (): AbsensiApelHarian[] => {
-  const local = safeGetLocalStorage<AbsensiApelHarian[]>(APEL_PAGI_STORAGE_KEY, []);
-  if (Array.isArray(local)) {
-    return local
-      .filter((x) => x && x.id && x.tanggal)
-      .sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
-  }
-  return [];
+  return memoryAbsensiApelList
+    .filter((x) => x && x.id && x.tanggal)
+    .sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
 };
 
 export const fetchAbsensiApelFromFirestore = async (): Promise<AbsensiApelHarian[]> => {
@@ -157,7 +154,7 @@ export const fetchAbsensiApelFromFirestore = async (): Promise<AbsensiApelHarian
     list.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
 
     if (list.length > 0 || !snap.metadata.fromCache) {
-      safeSetLocalStorage(APEL_PAGI_STORAGE_KEY, JSON.stringify(list), { skipIdbMirror: true });
+      memoryAbsensiApelList = list;
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('absensi-apel-updated'));
       }
@@ -208,13 +205,13 @@ export const subscribeAbsensiApelFromFirestore = (
 
         if (!snapshot.metadata.fromCache) {
           receivedServer = true;
-          safeSetLocalStorage(APEL_PAGI_STORAGE_KEY, JSON.stringify(list), { skipIdbMirror: true });
+          memoryAbsensiApelList = list;
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('absensi-apel-updated'));
           }
           cb(list);
         } else if (list.length > 0) {
-          safeSetLocalStorage(APEL_PAGI_STORAGE_KEY, JSON.stringify(list), { skipIdbMirror: true });
+          memoryAbsensiApelList = list;
           cb(list);
         }
       },
@@ -310,7 +307,6 @@ export const syncAbsensiApelToLaporanHarian = async (
     return 'HADIR';
   };
 
-  const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
   const entries = Object.values(record.entries || {});
 
   for (const entry of entries) {
@@ -376,54 +372,7 @@ export const syncAbsensiApelToLaporanHarian = async (
     upsertedKeplingIds.push(resolvedKeplingId);
   }
 
-  try {
-    const upsertedKeplingSet = new Set(upsertedKeplingIds);
-    const upsertMap = new Map<string, LaporanHarianItem>(
-      upsertedReports.map((r) => [r.id, r])
-    );
-
-    const cleanedLocal = localReports.map((r) => {
-      if (!r || !r.id) return r;
-      if (upsertMap.has(r.id)) {
-        return upsertMap.get(r.id)!;
-      }
-      const repKeplingId = r.keplingId || '';
-      const matchesTarget =
-        upsertedKeplingSet.has(repKeplingId) &&
-        (r.tanggal === record.tanggal || r.tanggalLaporan === record.tanggal);
-      if (
-        matchesTarget &&
-        r.kinerja?.kegiatanLainnya?.includes(apelTagPrefix) &&
-        r.kinerja?.kegiatanLainnya?.includes(apelTitleMarker)
-      ) {
-        const filteredLines = r.kinerja.kegiatanLainnya
-          .split('\n')
-          .filter((line) => !(line.includes(apelTagPrefix) && line.includes(apelTitleMarker)))
-          .map((line) => line.replace(/^•\s*/, '').trim())
-          .filter(Boolean);
-        return {
-          ...r,
-          kinerja: {
-            ...r.kinerja,
-            kegiatanLainnya: filteredLines.join('\n• '),
-          },
-        };
-      }
-      return r;
-    });
-
-    upsertedReports.forEach((u) => {
-      if (!cleanedLocal.some((r) => r && r.id === u.id)) {
-        cleanedLocal.unshift(u);
-      }
-    });
-
-    safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(cleanedLocal), {
-      skipIdbMirror: true,
-    });
-  } catch {
-    // Non-blocking fallback
-  }
+  // Reports are updated via event dispatch and Firestore below (no localStorage mirror)
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -493,7 +442,7 @@ export const saveAbsensiApelRecord = async (
     : [payload, ...current];
 
   updated.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
-  safeSetLocalStorage(APEL_PAGI_STORAGE_KEY, JSON.stringify(updated), { skipIdbMirror: true });
+  memoryAbsensiApelList = updated;
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('absensi-apel-updated'));
@@ -518,12 +467,13 @@ export const saveAbsensiApelRecord = async (
   };
 };
 
-export const exportAbsensiApelToExcel = (
+export const exportAbsensiApelToExcel = async (
   title: string,
   periodeLabel: string,
   records: AbsensiApelHarian[],
   filename: string
 ) => {
+  const XLSX = await import('xlsx');
   const keplingList = getEffectiveKeplingList();
   const workbook = XLSX.utils.book_new();
 

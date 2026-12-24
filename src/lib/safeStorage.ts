@@ -105,6 +105,13 @@ function stripHeavyMediaFromItem(item: any): any {
   if (copy.fotoKkUrl) copy.fotoKkUrl = stripHeavyStr(copy.fotoKkUrl);
   if (copy.fotoRumahUrl) copy.fotoRumahUrl = stripHeavyStr(copy.fotoRumahUrl);
   if (copy.fileUrl) copy.fileUrl = stripHeavyStr(copy.fileUrl);
+  if (copy.fotoKK) copy.fotoKK = stripHeavyStr(copy.fotoKK);
+  if (copy.fotoKTP) copy.fotoKTP = stripHeavyStr(copy.fotoKTP);
+  if (copy.fotoPengantar) copy.fotoPengantar = stripHeavyStr(copy.fotoPengantar);
+  if (copy.fotoPBB) copy.fotoPBB = stripHeavyStr(copy.fotoPBB);
+  if (copy.fotoPernyataan) copy.fotoPernyataan = stripHeavyStr(copy.fotoPernyataan);
+  if (copy.fotoAwal) copy.fotoAwal = stripHeavyStr(copy.fotoAwal);
+  if (copy.fotoTindakLanjut) copy.fotoTindakLanjut = stripHeavyStr(copy.fotoTindakLanjut);
 
   return copy;
 }

@@ -12,7 +12,6 @@ import {
   isQuotaExhaustedError,
   markFirestoreQuotaExhausted,
 } from './firebase';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientDeleteDoc, resilientSetDoc } from './firestoreWriteQueue';
 import {
@@ -31,7 +30,9 @@ export const JADWAL_POSKO_STORAGE_KEY = 'sikepling_jadwal_posko_v1';
 export const JADWAL_POSKO_DELETED_KEY = 'sikepling_jadwal_posko_deleted_v1';
 export const JADWAL_POSKO_COLLECTION = 'jadwal_posko_kelurahan';
 
-let deletedPoskoIdsCache: string[] = safeGetLocalStorage<string[]>(JADWAL_POSKO_DELETED_KEY, []);
+let memoryJadwalPoskoList: JadwalPoskoItem[] = [];
+let memoryPoskoHydrated = false;
+let deletedPoskoIdsCache: string[] = [];
 
 const getDeletedPoskoIds = (): string[] => {
   if (!Array.isArray(deletedPoskoIdsCache)) deletedPoskoIdsCache = [];
@@ -42,8 +43,7 @@ const markPoskoDeleted = (id: string): void => {
   const current = getDeletedPoskoIds();
   if (!current.includes(id)) {
     current.push(id);
-    deletedPoskoIdsCache = current;
-    safeSetLocalStorage(JADWAL_POSKO_DELETED_KEY, JSON.stringify(current.slice(-200)));
+    deletedPoskoIdsCache = current.slice(-200);
   }
 };
 
@@ -157,26 +157,17 @@ const normalizeOfficialPoskoLocations = (items: JadwalPoskoItem[]): JadwalPoskoI
 
 export const getLocalJadwalPoskoList = (): JadwalPoskoItem[] => {
   const deletedSet = new Set(getDeletedPoskoIds());
-  const local = safeGetLocalStorage<JadwalPoskoItem[]>(JADWAL_POSKO_STORAGE_KEY, []);
-  if (Array.isArray(local) && local.length > 0) {
-    return normalizeOfficialPoskoLocations(local).filter((x) => x && x.id && !deletedSet.has(x.id));
+  if (memoryJadwalPoskoList.length > 0 || memoryPoskoHydrated) {
+    return normalizeOfficialPoskoLocations(memoryJadwalPoskoList).filter(
+      (x) => x && x.id && !deletedSet.has(x.id)
+    );
   }
-  const hasStoredKey = (() => {
-    try {
-      return typeof localStorage !== 'undefined' && localStorage.getItem(JADWAL_POSKO_STORAGE_KEY) !== null;
-    } catch {
-      return false;
-    }
-  })();
-  if (hasStoredKey) return [];
-
-  const initial = getInitialSampleJadwalPosko().filter((x) => !deletedSet.has(x.id));
-  saveLocalJadwalPoskoList(initial);
-  return initial;
+  return [];
 };
 
 export const saveLocalJadwalPoskoList = (items: JadwalPoskoItem[]): void => {
-  safeSetLocalStorage(JADWAL_POSKO_STORAGE_KEY, JSON.stringify(items), { skipIdbMirror: true });
+  memoryJadwalPoskoList = Array.isArray(items) ? items : [];
+  memoryPoskoHydrated = true;
 };
 
 export const fetchJadwalPoskoFromFirestore = async (): Promise<JadwalPoskoItem[]> => {
@@ -430,7 +421,6 @@ export const syncPoskoKehadiranToLaporanHarian = async (
         petugas.statusKehadiran === 'Sakit') &&
         isConfirmedByAdmin));
 
-  const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
 
   if (shouldRecordToLaporan) {
     const statusUpper =
@@ -510,18 +500,7 @@ export const syncPoskoKehadiranToLaporanHarian = async (
       updatedAt: nowIso,
     };
 
-    try {
-      const idx = localReports.findIndex((r) => r?.id === reportId);
-      const updatedLocal =
-        idx >= 0
-          ? localReports.map((r) => (r?.id === reportId ? reportItem : r))
-          : [reportItem, ...localReports];
-      safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(updatedLocal), {
-        skipIdbMirror: true,
-      });
-    } catch {
-      // ignore
-    }
+
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
@@ -543,42 +522,7 @@ export const syncPoskoKehadiranToLaporanHarian = async (
       merge: true,
     }).catch(() => {});
   } else {
-    try {
-      const cleanedLocal = localReports
-        .filter((r) => r && r.id && r.id !== reportId)
-        .map((r) => {
-          const matchesTarget =
-            r.keplingId === resolvedKeplingId &&
-            (r.tanggal === posko.tanggal || r.tanggalLaporan === posko.tanggal);
-          if (
-            matchesTarget &&
-            r.kinerja?.kegiatanLainnya?.includes(poskoTagPrefix) &&
-            r.kinerja?.kegiatanLainnya?.includes(`: ${poskoName}`)
-          ) {
-            const filteredLines = r.kinerja.kegiatanLainnya
-              .split('\n')
-              .filter(
-                (line) => !(line.includes(poskoTagPrefix) && line.includes(`: ${poskoName}`))
-              )
-              .map((line) => line.replace(/^•\s*/, '').trim())
-              .filter(Boolean);
-            return {
-              ...r,
-              kinerja: {
-                ...r.kinerja,
-                kegiatanLainnya: filteredLines.join('\n• '),
-              },
-            };
-          }
-          return r;
-        });
 
-      safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(cleanedLocal), {
-        skipIdbMirror: true,
-      });
-    } catch {
-      // ignore
-    }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(

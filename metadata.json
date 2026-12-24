@@ -2,7 +2,8 @@
   "name": "SI-MANGGA",
   "description": "SI-MANGGA - Sistem Informasi & Administrasi Kelurahan Mangga. Platform digital untuk pemantauan 24 Kepling, capaian target indikator, rekapitulasi kinerja, dan dokumentasi foto lapangan.",
   "requestFramePermissions": [
-    "camera"
+    "camera",
+    "geolocation"
   ],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

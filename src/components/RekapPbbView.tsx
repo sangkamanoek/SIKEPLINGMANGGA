@@ -96,7 +96,7 @@ import {
 } from '../lib/pbbService';
 import { RekapCapaianPbb24Lingkungan } from './RekapCapaianPbb24Lingkungan';
 import { RekapNopBermasalahView } from './RekapNopBermasalahView';
-import * as XLSX from 'xlsx';
+
 
 interface RekapPbbViewProps {
   activeAccount?: UserAccount | null;
@@ -624,32 +624,41 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
     setSpptList((prev) =>
       prev.map((i) => (i.id === pindahTargetItem.id ? updatedItem : i))
     );
-    savePbbSpptToFirestore(updatedItem, selectedYear).catch(() => {});
-
-    if (isKepling && dariLingkungan !== keLingkungan && keLingkungan > 0) {
-      savePbbPindahNotif({
-        spptId: pindahTargetItem.id,
-        nop: pindahTargetItem.nop,
-        namaWp: pindahTargetItem.namaWp || '-',
-        alamatOp: pindahTargetItem.alamatOp || '-',
-        tahun: selectedYear,
-        dariLingkungan,
-        keLingkungan,
-        dipindahOlehId: activeAccount?.id || 'kepling',
-        dipindahOlehNama: activeAccount?.nama || 'Kepala Lingkungan',
-        dipindahOlehRole: activeAccount?.role || 'kepling',
-        readBy: activeAccount?.id ? [activeAccount.id] : [],
-      }).catch(() => {});
-      notify(
-        `Berhasil memindahkan NOP ${pindahTargetItem.nop} (${pindahTargetItem.namaWp}) ke Lingkungan ${keLingkungan}! Notifikasi terkirim ke Kasi Pemerintahan, Super Admin, & Kepling Lingkungan ${keLingkungan}.`,
-        'success'
-      );
-    } else {
-      notify(
-        `Berhasil memindahkan NOP ${pindahTargetItem.nop} (${pindahTargetItem.namaWp}) ke Lingkungan ${keLingkungan}!`,
-        'success'
-      );
-    }
+    savePbbSpptToFirestore(updatedItem, selectedYear)
+      .then(() => {
+        if (isKepling && dariLingkungan !== keLingkungan && keLingkungan > 0) {
+          savePbbPindahNotif({
+            spptId: pindahTargetItem.id,
+            nop: pindahTargetItem.nop,
+            namaWp: pindahTargetItem.namaWp || '-',
+            alamatOp: pindahTargetItem.alamatOp || '-',
+            tahun: selectedYear,
+            dariLingkungan,
+            keLingkungan,
+            dipindahOlehId: activeAccount?.id || 'kepling',
+            dipindahOlehNama: activeAccount?.nama || 'Kepala Lingkungan',
+            dipindahOlehRole: activeAccount?.role || 'kepling',
+            readBy: activeAccount?.id ? [activeAccount.id] : [],
+          }).catch((err: any) => {
+            notify(`NOP dipindahkan, namun notifikasi gagal tersimpan: ${err?.message || 'Error'}`, 'error');
+          });
+          notify(
+            `Berhasil memindahkan NOP ${pindahTargetItem.nop} (${pindahTargetItem.namaWp}) ke Lingkungan ${keLingkungan}! Notifikasi terkirim ke Kasi Pemerintahan, Super Admin, & Kepling Lingkungan ${keLingkungan}.`,
+            'success'
+          );
+        } else {
+          notify(
+            `Berhasil memindahkan NOP ${pindahTargetItem.nop} (${pindahTargetItem.namaWp}) ke Lingkungan ${keLingkungan}!`,
+            'success'
+          );
+        }
+      })
+      .catch((err: any) => {
+        setSpptList((prev) =>
+          prev.map((i) => (i.id === pindahTargetItem.id ? pindahTargetItem : i))
+        );
+        notify(`Gagal menyimpan perubahan ke Firestore: ${err?.message || 'Error'}`, 'error');
+      });
 
     setIsPindahLingkunganModalOpen(false);
     setPindahTargetItem(null);
@@ -723,34 +732,48 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       updatedAt: new Date().toISOString(),
     };
 
+    const prevItem = bermasalahTargetItem;
     setSpptList((prev) =>
-      prev.map((i) => (i.id === bermasalahTargetItem.id ? updatedItem : i))
+      prev.map((i) => (i.id === prevItem.id ? updatedItem : i))
     );
-    savePbbSpptToFirestore(updatedItem, selectedYear).catch(() => {});
-    notify(
-      `NOP ${bermasalahTargetItem.nop} (${bermasalahTargetItem.namaWp}) ditandai BERMASALAH: "${finalNote}".`,
-      'info'
-    );
+    savePbbSpptToFirestore(updatedItem, selectedYear)
+      .then(() => {
+        notify(
+          `NOP ${prevItem.nop} (${prevItem.namaWp}) ditandai BERMASALAH: "${finalNote}".`,
+          'info'
+        );
+      })
+      .catch((err: any) => {
+        setSpptList((prev) => prev.map((i) => (i.id === prevItem.id ? prevItem : i)));
+        notify(`Gagal menyimpan status bermasalah ke Firestore: ${err?.message || 'Error'}`, 'error');
+      });
     setIsBermasalahModalOpen(false);
     setBermasalahTargetItem(null);
   };
 
   const handleClearBermasalahFromModal = () => {
     if (!bermasalahTargetItem) return;
+    const prevItem = bermasalahTargetItem;
     const updatedItem: SpptPbbItem = {
-      ...bermasalahTargetItem,
+      ...prevItem,
       isBermasalah: false,
       masalahNote: '',
       updatedAt: new Date().toISOString(),
     };
     setSpptList((prev) =>
-      prev.map((i) => (i.id === bermasalahTargetItem.id ? updatedItem : i))
+      prev.map((i) => (i.id === prevItem.id ? updatedItem : i))
     );
-    savePbbSpptToFirestore(updatedItem, selectedYear).catch(() => {});
-    notify(
-      `Status bermasalah pada NOP ${bermasalahTargetItem.nop} (${bermasalahTargetItem.namaWp}) telah dicabut.`,
-      'success'
-    );
+    savePbbSpptToFirestore(updatedItem, selectedYear)
+      .then(() => {
+        notify(
+          `Status bermasalah pada NOP ${prevItem.nop} (${prevItem.namaWp}) telah dicabut.`,
+          'success'
+        );
+      })
+      .catch((err: any) => {
+        setSpptList((prev) => prev.map((i) => (i.id === prevItem.id ? prevItem : i)));
+        notify(`Gagal mencabut status bermasalah di Firestore: ${err?.message || 'Error'}`, 'error');
+      });
     setIsBermasalahModalOpen(false);
     setBermasalahTargetItem(null);
   };
@@ -806,7 +829,8 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
   };
 
   // Export Filtered WP List to Excel (.xlsx)
-  const handleExportWpExcel = () => {
+  const handleExportWpExcel = async () => {
+    const XLSX = await import('xlsx');
     if (filteredSpptList.length === 0) {
       notify('Tidak ada data Wajib Pajak yang sesuai dengan filter untuk diekspor.', 'info');
       return;
@@ -968,11 +992,18 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
           lingkungan: formLingkungan,
           updatedAt: new Date().toISOString(),
         };
+        const prevItem = editingWpItem;
         setSpptList((prev) =>
-          prev.map((item) => (item.id === editingWpItem.id ? updatedItem : item))
+          prev.map((item) => (item.id === prevItem.id ? updatedItem : item))
         );
-        savePbbSpptToFirestore(updatedItem, selectedYear).catch(() => {});
-        notify(`Berhasil memindahkan NOP ${editingWpItem.nop} (${editingWpItem.namaWp}) ke Lingkungan ${formLingkungan}!`, 'success');
+        savePbbSpptToFirestore(updatedItem, selectedYear)
+          .then(() => {
+            notify(`Berhasil memindahkan NOP ${prevItem.nop} (${prevItem.namaWp}) ke Lingkungan ${formLingkungan}!`, 'success');
+          })
+          .catch((err: any) => {
+            setSpptList((prev) => prev.map((item) => (item.id === prevItem.id ? prevItem : item)));
+            notify(`Gagal menyimpan perubahan ke Firestore: ${err?.message || 'Error'}`, 'error');
+          });
         setIsWpModalOpen(false);
         return;
       }
@@ -1005,15 +1036,20 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
         tglBayar: effectiveTglBayar,
         updatedAt: new Date().toISOString(),
       };
+      const prevItem = editingWpItem;
       setSpptList((prev) =>
-        prev.map((item) => (item.id === editingWpItem.id ? updatedItem : item))
+        prev.map((item) => (item.id === prevItem.id ? updatedItem : item))
       );
-      savePbbSpptToFirestore(updatedItem, selectedYear).catch(() => {});
-      let msg = `Data WP "${String(formNamaWp || '').trim().toUpperCase()}" berhasil diperbarui ke "${formStatus}" dan tersimpan!`;
+      let msg = `Data WP "${String(formNamaWp || '').trim().toUpperCase()}" berhasil diperbarui ke "${formStatus}" dan tersimpan di Firestore!`;
       if (selectedStatusFilter === 'belum' && formStatus === 'Sudah Bayar') {
         msg += ' (Catatan: Data berpindah dari filter "Khusus Belum Bayar". Ubah filter ke "Semua" atau "Khusus Sudah Bayar" untuk melihatnya).';
       }
-      notify(msg, 'success');
+      savePbbSpptToFirestore(updatedItem, selectedYear)
+        .then(() => notify(msg, 'success'))
+        .catch((err: any) => {
+          setSpptList((prev) => prev.map((item) => (item.id === prevItem.id ? prevItem : item)));
+          notify(`Gagal memperbarui data WP di Firestore: ${err?.message || 'Error'}`, 'error');
+        });
     } else {
       // Create New Item
       const formattedNop = formatNop(formNop.trim());
@@ -1037,8 +1073,14 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       };
 
       setSpptList((prev) => [newWp, ...prev]);
-      savePbbSpptToFirestore(newWp, selectedYear).catch(() => {});
-      notify(`Wajib Pajak baru "${newWp.namaWp}" berhasil ditambahkan ke Lingkungan ${formLingkungan} dan Firebase!`, 'success');
+      savePbbSpptToFirestore(newWp, selectedYear)
+        .then(() => {
+          notify(`Wajib Pajak baru "${newWp.namaWp}" berhasil ditambahkan ke Lingkungan ${formLingkungan} dan Firebase!`, 'success');
+        })
+        .catch((err: any) => {
+          setSpptList((prev) => prev.filter((item) => item.id !== newWp.id));
+          notify(`Gagal menambahkan Wajib Pajak ke Firestore: ${err?.message || 'Error'}`, 'error');
+        });
     }
 
     setIsWpModalOpen(false);
@@ -1052,8 +1094,14 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
     }
     if (window.confirm(`Apakah Anda yakin ingin menghapus Wajib Pajak "${item.namaWp}" (NOP: ${item.nop})?`)) {
       setSpptList((prev) => prev.filter((i) => i.id !== item.id));
-      deletePbbSpptFromFirestore(item.id, selectedYear).catch(() => {});
-      notify(`Wajib Pajak "${item.namaWp}" berhasil dihapus dari sistem.`, 'info');
+      deletePbbSpptFromFirestore(item.id, selectedYear)
+        .then(() => {
+          notify(`Wajib Pajak "${item.namaWp}" berhasil dihapus dari Firestore.`, 'info');
+        })
+        .catch((err: any) => {
+          setSpptList((prev) => [item, ...prev]);
+          notify(`Gagal menghapus Wajib Pajak dari Firestore: ${err?.message || 'Error'}`, 'error');
+        });
     }
   };
 
@@ -1089,15 +1137,19 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
             tglBayar: effectiveTglBayar,
             updatedAt: new Date().toISOString(),
           };
-          savePbbSpptToFirestore(updatedItem, selectedYear).catch(() => {});
-          let msg = `Status NOP ${item.nop} (${item.namaWp}) diubah menjadi "${newStatus}" (Realisasi: ${formatRupiah(newJumlahBayar || 0)})`;
-          if (selectedStatusFilter === 'belum' && newStatus === 'Sudah Bayar') {
-            msg += ' (Catatan: Data berpindah dari filter "Khusus Belum Bayar". Ubah filter ke "Semua" atau "Khusus Sudah Bayar" untuk melihatnya).';
-          }
-          notify(
-            msg,
-            newStatus === 'Sudah Bayar' ? 'success' : 'info'
-          );
+          const prevItem = item;
+          savePbbSpptToFirestore(updatedItem, selectedYear)
+            .then(() => {
+              let msg = `Status NOP ${item.nop} (${item.namaWp}) diubah menjadi "${newStatus}" (Realisasi: ${formatRupiah(newJumlahBayar || 0)})`;
+              if (selectedStatusFilter === 'belum' && newStatus === 'Sudah Bayar') {
+                msg += ' (Catatan: Data berpindah dari filter "Khusus Belum Bayar". Ubah filter ke "Semua" atau "Khusus Sudah Bayar" untuk melihatnya).';
+              }
+              notify(msg, newStatus === 'Sudah Bayar' ? 'success' : 'info');
+            })
+            .catch((err: any) => {
+              setSpptList((cur) => cur.map((x) => (x.id === prevItem.id ? prevItem : x)));
+              notify(`Gagal mengubah status di Firestore: ${err?.message || 'Error'}`, 'error');
+            });
           return updatedItem;
         }
         return item;

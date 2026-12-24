@@ -10,7 +10,6 @@ import {
   shouldFilterReport,
 } from './firestoreService';
 import { purgeAllClientCache } from './purgeCache';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import { consolidateAllReports, mergeFotoArraysPreservingUrls } from './reportConsolidator';
 
 import {
@@ -50,110 +49,19 @@ export const isReportDeleted = (r: LaporanHarianItem): boolean => {
  * Fetch all raw (unconsolidated) reports from Firestore / server / local fallback
  */
 export const fetchAllRawReports = async (): Promise<LaporanHarianItem[]> => {
-  const localFallbackMap = new Map<string, LaporanHarianItem>();
-
-  // 1. Read HP IndexedDB & LocalStorage as instant offline fallback / photo hydration source
-  try {
-    const idbReports = await getReportsFromIndexedDB();
-    if (Array.isArray(idbReports)) {
-      idbReports.forEach((r) => {
-        if (r && r.id && !sessionDeletedIds.has(r.id) && !shouldFilterReport(r)) {
-          localFallbackMap.set(r.id, r);
-        }
-      });
-    }
-  } catch (e) {}
-
-  try {
-    const localRaw = safeGetLocalStorage<LaporanHarianItem[]>(LOCAL_STORAGE_KEY_LAPORAN, []);
-    if (Array.isArray(localRaw)) {
-      localRaw.forEach((r) => {
-        if (r && r.id && !sessionDeletedIds.has(r.id) && !shouldFilterReport(r)) {
-          if (!localFallbackMap.has(r.id)) {
-            localFallbackMap.set(r.id, r);
-          }
-        }
-      });
-    }
-  } catch (e) {}
-
-  const hasValidPhotos = (it?: LaporanHarianItem) =>
-    Boolean(
-      it &&
-      Array.isArray(it.dokumentasiFoto) &&
-      it.dokumentasiFoto.some((f: any) => f && typeof f.url === 'string' && f.url.trim().length > 20)
-    );
-
-  // 2. ALWAYS prioritize live Cloud Firestore ('reports', 'laporan_harian', 'SIKEPLINGMANGGA')
+  // 1. Read strictly from live Cloud Firestore ('reports', 'laporan_harian', 'SIKEPLINGMANGGA')
   try {
     const firestoreReports = await fetchReportsFromFirestore();
-    if (Array.isArray(firestoreReports) && firestoreReports.length > 0) {
-      const authMap = new Map<string, LaporanHarianItem>();
-      firestoreReports.forEach((r) => {
-        if (r && r.id && !sessionDeletedIds.has(r.id) && !shouldFilterReport(r)) {
-          const cached = localFallbackMap.get(r.id);
-          if (cached) {
-            const mergedFotos = mergeFotoArraysPreservingUrls(cached.dokumentasiFoto, r.dokumentasiFoto);
-            authMap.set(r.id, {
-              ...r,
-              dokumentasiFoto: mergedFotos,
-              jumlahDokumentasi: Math.max(mergedFotos.length, Number(r.jumlahDokumentasi || 0)),
-            });
-          } else {
-            authMap.set(r.id, r);
-          }
-        }
-      });
-      return Array.from(authMap.values());
+    if (Array.isArray(firestoreReports)) {
+      return firestoreReports.filter(
+        (r) => r && r.id && !sessionDeletedIds.has(r.id) && !shouldFilterReport(r)
+      );
     }
   } catch (err) {
-    console.warn('[Online Firestore] Error reading Firestore reports:', err);
+    console.error('[Online Firestore] Error reading Firestore reports:', err);
   }
 
-  // 3. Fallback to Server API buffer (/api/reports) only if Firestore is unavailable/empty
-  try {
-    const res = await fetch(`/api/reports?light=true&_t=${Date.now()}`, {
-      cache: 'no-store',
-      headers: {
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        Pragma: 'no-cache',
-      },
-    });
-    if (res.ok) {
-      const json = await res.json();
-      const serverReports = Array.isArray(json) ? json : (Array.isArray(json?.data) ? json.data : []);
-      if (Array.isArray(serverReports)) {
-        serverReports.forEach((r: LaporanHarianItem) => {
-          if (r && r.id && !sessionDeletedIds.has(r.id) && !shouldFilterReport(r)) {
-            const existing = localFallbackMap.get(r.id);
-            if (!existing) {
-              localFallbackMap.set(r.id, r);
-            } else {
-              const mergedFotos = mergeFotoArraysPreservingUrls(existing.dokumentasiFoto, r.dokumentasiFoto);
-              const merged = {
-                ...r,
-                ...existing,
-                dokumentasiFoto: mergedFotos,
-                jumlahDokumentasi: Math.max(
-                  mergedFotos.length,
-                  Number(r.jumlahDokumentasi || 0),
-                  Number(existing.jumlahDokumentasi || 0)
-                ),
-              };
-              if (!hasValidPhotos(merged) && hasValidPhotos(existing)) {
-                merged.dokumentasiFoto = existing.dokumentasiFoto;
-              }
-              localFallbackMap.set(r.id, merged);
-            }
-          }
-        });
-      }
-    }
-  } catch (e) {
-    console.warn('[Online API] Error reading /api/reports:', e);
-  }
-
-  return Array.from(localFallbackMap.values());
+  return [];
 };
 
 /**
@@ -202,9 +110,10 @@ export const hydrateMissingReportPhotos = async (
     return { reports: reports || [], restoredFromServerIds: [], hydratedFromIdbCount: 0 };
   }
 
+  const MAX_STARTUP_HYDRATE = 35;
   const targetIndices: number[] = [];
   reports.forEach((r, idx) => {
-    if (r && r.id && isReportMissingPhotoUrls(r)) {
+    if (r && r.id && isReportMissingPhotoUrls(r) && targetIndices.length < MAX_STARTUP_HYDRATE) {
       targetIndices.push(idx);
     }
   });
@@ -412,7 +321,7 @@ export const compareLocalVsServerReports = async (localReports: LaporanHarianIte
 };
 
 /**
- * Create or Update single report strictly online (Server Buffer + Firebase Firestore)
+ * Create or Update single report strictly in Cloud Firestore (no localStorage fallback).
  */
 export const saveReportToServer = async (item: LaporanHarianItem): Promise<boolean> => {
   if (!item || !item.id) return false;
@@ -421,58 +330,32 @@ export const saveReportToServer = async (item: LaporanHarianItem): Promise<boole
     return false;
   }
 
-  // 1. Immediately save to HP local storage (LocalStorage + IndexedDB) for instant offline availability
-  try {
-    saveSingleReportToIndexedDB(item).catch(() => {});
-    const current = safeGetLocalStorage<LaporanHarianItem[]>(LOCAL_STORAGE_KEY_LAPORAN, []);
-    const idx = current.findIndex((x) => x.id === item.id);
-    const updated = idx >= 0 ? current.map((x) => (x.id === item.id ? item : x)) : [item, ...current];
-    safeSetLocalStorage(LOCAL_STORAGE_KEY_LAPORAN, JSON.stringify(updated));
-  } catch (e) {}
+  // 1. Write strictly to Firebase Firestore — throws real [err.code] err.message on failure
+  const firestoreRes = await saveReportToFirestore(item);
 
-  // 2. Concurrently save to Firebase Firestore and Server API buffer
-  const firestorePromise = saveReportToFirestore(item).catch(() => {
-    return false;
-  });
+  // 2. Optional background mirror to server API buffer (does not mask Firestore errors)
+  fetch('/api/reports', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(item),
+  }).catch(() => {});
 
-  const serverPromise = (async () => {
-    try {
-      const res = await fetch('/api/reports', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item),
-      });
-      return res.ok;
-    } catch (err) {
-      return false;
-    }
-  })();
-
-  const [firestoreRes, serverRes] = await Promise.all([firestorePromise, serverPromise]);
-  return Boolean(firestoreRes || serverRes);
+  return Boolean(firestoreRes);
 };
 
 /**
- * Delete single report strictly online from Server Buffer and Firebase Firestore
+ * Delete single report strictly from Cloud Firestore (no localStorage fallback).
  */
 export const deleteReportFromServer = async (id: string): Promise<boolean> => {
   if (!id) return false;
+
+  // 1. Delete from Firebase Firestore — throws real [err.code] err.message on failure
+  const ok = await deleteReportFromFirestore(id);
   sessionDeletedIds.add(id);
 
-  // 1. Delete from Firebase Firestore
-  try {
-    await deleteReportFromFirestore(id);
-  } catch (err) {
-    // Already handled
-  }
-
-  // 2. Delete from Server Buffer & add server tombstone
-  try {
-    const res = await fetch(`/api/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    return res.ok;
-  } catch (err) {
-    return true;
-  }
+  // 2. Optional mirror delete on Server Buffer
+  fetch(`/api/reports/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+  return Boolean(ok);
 };
 
 /**

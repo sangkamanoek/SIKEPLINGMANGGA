@@ -30,7 +30,7 @@ export function useKeplingMorningNotification(currentUser: UserAccount | null) {
             'Pengingat Laporan Harian Kepling ⏰',
             {
               body: `Halo ${currentUser.nama}, selamat pagi! Jangan lupa untuk mengisi laporan kinerja harian Anda hari ini.`,
-              icon: '/logo_pemko_medan.png',
+              icon: '/logo-pemko-96.png',
             }
           );
         }

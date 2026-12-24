@@ -37,7 +37,7 @@ import {
   Share2,
   Copy,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+
 import {
   UserAccount,
   RealisasiPembangunan,
@@ -53,7 +53,9 @@ import {
   fetchPembangunanAll,
   subscribeToPembangunan,
   batchSyncPembangunan,
-  PEMBANGUNAN_STORAGE_KEY,
+  getLocalPembangunanList,
+  getPembangunanFromIndexedDbAsync,
+  setLocalPembangunanList,
   syncPembangunanToLaporanHarian,
   deletePembangunanLaporanHarian,
   hasLinkedPembangunanLaporanHarian,
@@ -73,13 +75,10 @@ import {
 } from '../lib/monitoringInfrastrukturService';
 import { formatTanggalIndonesia } from '../lib/formatter';
 import { downloadImage, downloadProjectPhotosAsZip, getHighResImageUrl } from '../lib/imageDownloader';
-import { safeSetLocalStorage, safeGetLocalStorage } from '../lib/safeStorage';
 
 interface RealisasiPembangunanViewProps {
   currentUser: UserAccount;
 }
-
-const STORAGE_KEY = PEMBANGUNAN_STORAGE_KEY;
 
 // Helper function to compress image files from phone camera / gallery with crisp HD quality & storage-friendly size
 const compressImageFile = (file: File): Promise<string> => {
@@ -201,86 +200,98 @@ export const isDummyPembangunan = (item: Partial<RealisasiPembangunan> | null | 
 const INITIAL_REALISASI_DATA: RealisasiPembangunan[] = [];
 
 export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> = ({ currentUser }) => {
-  // Persistence state
+  const isKeplingRole = currentUser.role === 'kepling' || Boolean(currentUser.nomorLingkungan);
+  const keplingLingkStr = currentUser.nomorLingkungan ? String(currentUser.nomorLingkungan) : 'all';
+
+  // Filters & Pagination
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterJenis, setFilterJenis] = useState<string>('all');
+  const [filterLingkungan, setFilterLingkungan] = useState<string>(isKeplingRole ? keplingLingkStr : 'all');
+  const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<'card' | 'table'>('card');
+  const [fetchLimit, setFetchLimit] = useState<number | undefined>(() => (isKeplingRole ? undefined : 60));
+  const [visibleCount, setVisibleCount] = useState<number>(16);
+
+  // Persistence state (0ms instant metadata from localStorage, hydrated by IndexedDB & Firestore)
   const [items, setItems] = useState<RealisasiPembangunan[]>(() => {
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('sikepling_realisasi_pembangunan_v1');
       }
     } catch {}
-    const stored = safeGetLocalStorage<RealisasiPembangunan[]>(STORAGE_KEY, []);
+    const stored = getLocalPembangunanList(
+      isKeplingRole && currentUser.nomorLingkungan ? currentUser.nomorLingkungan : undefined
+    );
     return Array.isArray(stored) ? stored.filter((x) => !isDummyPembangunan(x)) : [];
   });
-
-  useEffect(() => {
-    const cleaned = items.filter((x) => !isDummyPembangunan(x));
-    safeSetLocalStorage(STORAGE_KEY, JSON.stringify(cleaned));
-  }, [items]);
 
   const [isCloudSynced, setIsCloudSynced] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  // Sync with Firestore & Server API on mount
+  // Reset UI page window when filters or view change
+  useEffect(() => {
+    setVisibleCount(16);
+  }, [searchQuery, filterJenis, filterLingkungan, filterStatus, viewMode]);
+
+  // IndexedDB hydration + Realtime Firestore indexed subscriber (single source, no double-fetch)
   useEffect(() => {
     let isMounted = true;
+    const scopedLingkungan =
+      isKeplingRole && currentUser.nomorLingkungan
+        ? currentUser.nomorLingkungan
+        : filterLingkungan !== 'all'
+        ? Number(filterLingkungan)
+        : undefined;
+
     setIsSyncing(true);
 
-    fetchPembangunanAll()
-      .then((cloudItems) => {
-        if (!isMounted) return;
-        setIsSyncing(false);
-        const cleaned = (cloudItems || []).filter((c) => !isDummyPembangunan(c));
+    getPembangunanFromIndexedDbAsync(scopedLingkungan)
+      .then((idbItems) => {
+        if (!isMounted || !Array.isArray(idbItems) || idbItems.length === 0) return;
+        const cleaned = idbItems.filter((c) => !isDummyPembangunan(c));
         if (cleaned.length > 0) {
-          setItems((prev) => {
-            const map = new Map<string, RealisasiPembangunan>();
-            cleaned.forEach((c) => map.set(c.id, c));
-            prev.filter((p) => !isDummyPembangunan(p)).forEach((p) => {
-              if (!map.has(p.id)) map.set(p.id, p);
-            });
-            return Array.from(map.values());
-          });
-          setIsCloudSynced(true);
-        } else {
-          setItems((prev) => prev.filter((p) => !isDummyPembangunan(p)));
+          setItems(
+            fetchLimit && fetchLimit > 0 ? cleaned.slice(0, fetchLimit) : cleaned
+          );
         }
       })
-      .catch((err) => {
+      .catch(() => {});
+
+    const unsubscribe = subscribeToPembangunan(
+      (fsItems) => {
         if (!isMounted) return;
         setIsSyncing(false);
-        console.warn('Initial fetch pembangunan notice:', err);
-      });
-
-    // Realtime Firestore subscriber
-    const unsubscribe = subscribeToPembangunan((fsItems) => {
-      if (!isMounted) return;
-      const cleaned = (fsItems || []).filter((c) => !isDummyPembangunan(c));
-      if (cleaned.length > 0) {
-        setItems((prev) => {
-          const map = new Map<string, RealisasiPembangunan>();
-          cleaned.forEach((c) => map.set(c.id, c));
-          prev.filter((p) => !isDummyPembangunan(p)).forEach((p) => {
-            if (!map.has(p.id)) map.set(p.id, p);
-          });
-          return Array.from(map.values());
-        });
+        const cleaned = (fsItems || []).filter((c) => !isDummyPembangunan(c));
+        setItems(cleaned);
         setIsCloudSynced(true);
+      },
+      {
+        lingkunganNomor: scopedLingkungan,
+        limitCount: fetchLimit,
       }
-    });
+    );
+
+    const stopSyncTimer = setTimeout(() => {
+      if (isMounted) setIsSyncing(false);
+    }, 5000);
 
     return () => {
       isMounted = false;
+      clearTimeout(stopSyncTimer);
       unsubscribe();
     };
-  }, []);
+  }, [isKeplingRole, currentUser.nomorLingkungan, filterLingkungan, fetchLimit]);
 
   // Manual Trigger to re-sync all current data to database
   const handleManualSync = async () => {
     setIsSyncing(true);
     try {
       const ok = await batchSyncPembangunan(items);
-      const latest = await fetchPembangunanAll();
-      if (Array.isArray(latest) && latest.length > 0) {
-        setItems(latest);
+      const scopedLingkungan =
+        isKeplingRole && currentUser.nomorLingkungan ? currentUser.nomorLingkungan : undefined;
+      const latest = await fetchPembangunanAll({ lingkunganNomor: scopedLingkungan });
+      if (Array.isArray(latest)) {
+        setItems(latest.filter((c) => !isDummyPembangunan(c)));
       }
       setIsCloudSynced(true);
       showToast(ok ? 'Sinkronisasi Database Firestore & Server Berhasil!' : 'Sinkronisasi selesai.');
@@ -290,16 +301,6 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
       setIsSyncing(false);
     }
   };
-
-  const isKeplingRole = currentUser.role === 'kepling' || Boolean(currentUser.nomorLingkungan);
-  const keplingLingkStr = currentUser.nomorLingkungan ? String(currentUser.nomorLingkungan) : 'all';
-
-  // Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterJenis, setFilterJenis] = useState<string>('all');
-  const [filterLingkungan, setFilterLingkungan] = useState<string>(isKeplingRole ? keplingLingkStr : 'all');
-  const [filterStatus, setFilterStatus] = useState<string>('all');
-  const [viewMode, setViewMode] = useState<'card' | 'table'>('card');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -346,7 +347,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
   const confirmClearAll = () => {
     setItems([]);
     setIsClearAllModalOpen(false);
-    safeSetLocalStorage(STORAGE_KEY, JSON.stringify([]));
+    setLocalPembangunanList([], { pruneIdbMissing: !isKeplingRole });
     showToast('Seluruh laporan pembangunan berhasil dikosongkan.');
   };
 
@@ -619,6 +620,12 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
       return true;
     });
   }, [items, filterLingkungan, filterJenis, filterStatus, searchQuery, isKeplingRole, currentUser.nomorLingkungan]);
+
+  // Visible window for fast UI rendering
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleCount),
+    [filteredItems, visibleCount]
+  );
 
   // Aggregate Stats
   const stats = useMemo(() => {
@@ -917,8 +924,39 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
     }
   };
 
-  const handleExportExcel = () => {
-    const excelRows = filteredItems.map((item, idx) => ({
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
+    let sourceItems = filteredItems;
+    if (!isKeplingRole && fetchLimit && items.length >= fetchLimit) {
+      try {
+        showToast('Mengambil seluruh data pembangunan dari cloud untuk ekspor Excel...');
+        const allCloud = await fetchPembangunanAll();
+        const cleanedAll = (allCloud || []).filter((x) => !isDummyPembangunan(x));
+        sourceItems = cleanedAll.filter((item) => {
+          if (filterLingkungan !== 'all' && item.lingkunganNomor !== Number(filterLingkungan)) {
+            return false;
+          }
+          if (filterJenis !== 'all' && item.jenisPembangunan !== filterJenis) {
+            return false;
+          }
+          if (filterStatus !== 'all' && item.statusRealisasi !== filterStatus) {
+            return false;
+          }
+          if (searchQuery.trim()) {
+            const q = searchQuery.toLowerCase();
+            const matchNama = item.namaProyek.toLowerCase().includes(q);
+            const matchLokasi = item.lokasiDetail.toLowerCase().includes(q);
+            const matchKepling = (item.createdByName || '').toLowerCase().includes(q);
+            if (!matchNama && !matchLokasi && !matchKepling) return false;
+          }
+          return true;
+        });
+      } catch {
+        // fallback ke filteredItems lokal
+      }
+    }
+
+    const excelRows = sourceItems.map((item, idx) => ({
       No: idx + 1,
       Lingkungan: `Lingkungan ${item.lingkunganNomor}`,
       'Jenis Pembangunan':
@@ -1408,7 +1446,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
       ) : viewMode === 'card' ? (
         /* GALLERY / CARD VIEW */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredItems.map((item) => (
+          {visibleItems.map((item) => (
             <div
               key={item.id}
               className="bg-white rounded-2xl border border-slate-200 shadow-2xs hover:shadow-md transition-all overflow-hidden flex flex-col justify-between"
@@ -1570,6 +1608,8 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
                                 <img
                                   src={sebelumPhotos[0]}
                                   alt="Foto Sebelum"
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                                 />
@@ -1614,6 +1654,8 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
                                 <img
                                   src={prosesPhotos[0]}
                                   alt="Foto Proses"
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                                 />
@@ -1658,6 +1700,8 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
                                 <img
                                   src={sesudahPhotos[0]}
                                   alt="Foto Sesudah"
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                                 />
@@ -1748,7 +1792,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs text-slate-800 font-medium">
-                {filteredItems.map((item, idx) => (
+                {visibleItems.map((item, idx) => (
                   <tr key={item.id} className="hover:bg-slate-50 transition-colors">
                     <td className="p-3 text-center font-bold text-slate-500">{idx + 1}</td>
                     <td className="p-3 font-extrabold text-blue-900 whitespace-nowrap">
@@ -1878,6 +1922,36 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* UI PAGINATION & CLOUD LOAD-MORE CONTROLS */}
+      {filteredItems.length > 0 && (visibleCount < filteredItems.length || (!isKeplingRole && fetchLimit !== undefined && items.length >= fetchLimit)) && (
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          {visibleCount < filteredItems.length && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + 16)}
+              className="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-sm transition-all cursor-pointer flex items-center gap-2"
+            >
+              <span>
+                Muat Proyek Lainnya (Tersisa {filteredItems.length - visibleCount} dari {filteredItems.length})
+              </span>
+            </button>
+          )}
+          {!isKeplingRole && fetchLimit !== undefined && items.length >= fetchLimit && (
+            <button
+              type="button"
+              onClick={() => {
+                setFetchLimit(undefined);
+                setVisibleCount((prev) => Math.max(prev, 60));
+              }}
+              className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold shadow-2xs transition-all cursor-pointer flex items-center gap-2"
+            >
+              <Database className="w-3.5 h-3.5 text-blue-600" />
+              <span>Muat Semua Data dari Cloud</span>
+            </button>
+          )}
         </div>
       )}
         </div>

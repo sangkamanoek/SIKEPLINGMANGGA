@@ -18,7 +18,6 @@ import {
   DEFAULT_TITIK_RUMAH,
   DEFAULT_RUAS_JALAN,
 } from '../data/defaultGeoData';
-import { safeSetLocalStorage } from './safeStorage';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
 
@@ -34,21 +33,16 @@ const COLLECTION_ROADS = 'webgis_roads';
 // 1. POLYGONS (BATAS LINGKUNGAN 1 - 24)
 // ==========================================
 
+let memoryPolygons: LingkunganPolygon[] = [];
+let memoryHouses: TitikRumahBangunan[] = [];
+let memoryRoads: RuasJalanLingkungan[] = [];
+
 export function getLocalPolygons(): LingkunganPolygon[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_POLYGONS);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch (e) {
-    console.warn('Gagal membaca polygon lokal:', e);
-  }
-  return DEFAULT_LINGKUNGAN_POLYGONS;
+  return memoryPolygons.length > 0 ? memoryPolygons : DEFAULT_LINGKUNGAN_POLYGONS;
 }
 
 export function saveLocalPolygons(polygons: LingkunganPolygon[]): void {
-  safeSetLocalStorage(STORAGE_KEY_POLYGONS, JSON.stringify(polygons));
+  memoryPolygons = Array.isArray(polygons) ? polygons : [];
 }
 
 export async function fetchAllPolygons(): Promise<LingkunganPolygon[]> {
@@ -116,30 +110,11 @@ export async function savePolygonToFirestore(polygon: LingkunganPolygon): Promis
 // ==========================================
 
 export function getLocalHouses(): TitikRumahBangunan[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_HOUSES);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].id === 'rumah_1') {
-        localStorage.removeItem(STORAGE_KEY_HOUSES);
-        return DEFAULT_TITIK_RUMAH;
-      }
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    }
-  } catch (e) {
-    console.warn('Gagal membaca titik rumah lokal:', e);
-  }
-  return DEFAULT_TITIK_RUMAH;
+  return memoryHouses.length > 0 ? memoryHouses : DEFAULT_TITIK_RUMAH;
 }
 
 export function saveLocalHouses(houses: TitikRumahBangunan[]): void {
-  try {
-    safeSetLocalStorage(STORAGE_KEY_HOUSES, JSON.stringify(houses));
-  } catch (e) {
-    console.warn('Gagal menyimpan titik rumah ke lokal:', e);
-  }
+  memoryHouses = Array.isArray(houses) ? houses : [];
 }
 
 export async function fetchAllHouses(): Promise<TitikRumahBangunan[]> {
@@ -337,28 +312,11 @@ export async function deleteAllHousesFromFirestore(): Promise<boolean> {
 // ==========================================
 
 export function getLocalRoads(): RuasJalanLingkungan[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_ROADS);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].id === 'jalan_1') {
-        localStorage.removeItem(STORAGE_KEY_ROADS);
-        return [];
-      }
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch (e) {
-    console.warn('Gagal membaca jalan lokal:', e);
-  }
-  return DEFAULT_RUAS_JALAN;
+  return memoryRoads.length > 0 ? memoryRoads : DEFAULT_RUAS_JALAN;
 }
 
 export function saveLocalRoads(roads: RuasJalanLingkungan[]): void {
-  try {
-    safeSetLocalStorage(STORAGE_KEY_ROADS, JSON.stringify(roads));
-  } catch (e) {
-    console.warn('Gagal menyimpan ruas jalan ke lokal:', e);
-  }
+  memoryRoads = Array.isArray(roads) ? roads : [];
 }
 
 export async function fetchAllRoads(): Promise<RuasJalanLingkungan[]> {

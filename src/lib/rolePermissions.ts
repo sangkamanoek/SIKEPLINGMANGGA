@@ -22,6 +22,10 @@ const SUPER_ADMIN_TABS: AppTabType[] = [
   'jadwal_posko',
   'kegiatan_lurah',
   'absensi_kepling',
+  'layanan_warga',
+  'musrenbang_2027',
+  'umkm_admin',
+  'galeri_kegiatan',
 ];
 
 const SEKRETARIS_TABS: AppTabType[] = [
@@ -31,6 +35,9 @@ const SEKRETARIS_TABS: AppTabType[] = [
   'agenda',
   'jadwal_posko',
   'absensi_kepling',
+  'layanan_warga',
+  'musrenbang_2027',
+  'umkm_admin',
   'capaian_admin',
   'capaian',
   'rekap_pbb',
@@ -43,6 +50,8 @@ const KASI_PEMERINTAHAN_TABS: AppTabType[] = [
   'hub',
   'dashboard_kasi',
   'absensi_kepling',
+  'layanan_warga',
+  'musrenbang_2027',
   'rekap_pbb',
   'riwayat',
 ];
@@ -51,6 +60,9 @@ const KASI_PEMBANGUNAN_TABS: AppTabType[] = [
   'hub',
   'dashboard_kasi',
   'realisasi_pembangunan',
+  'layanan_warga',
+  'musrenbang_2027',
+  'umkm_admin',
   'kunjungan',
   'riwayat',
 ];
@@ -59,6 +71,7 @@ const KASI_TRANTIBUM_TABS: AppTabType[] = [
   'hub',
   'dashboard_kasi',
   'jadwal_posko',
+  'layanan_warga',
   'riwayat',
 ];
 
@@ -73,6 +86,9 @@ const KEPLING_TABS: AppTabType[] = [
   'realisasi_pembangunan',
   'agenda',
   'jadwal_posko',
+  'layanan_warga',
+  'musrenbang_2027',
+  'umkm_admin',
   'capaian',
   'rekap_pbb',
   'kunjungan',
@@ -115,6 +131,9 @@ export function getAccessDeniedMessage(
 ): string {
   if (tab === 'kegiatan_lurah') {
     return 'Akses Dibatasi: Menu Kegiatan Lurah hanya dapat diakses oleh akun Super Admin.';
+  }
+  if (tab === 'galeri_kegiatan') {
+    return 'Akses Dibatasi: Menu Galeri Kegiatan hanya dapat diakses oleh akun Lurah (Super Admin).';
   }
   if (tab === 'absensi_kepling') {
     return 'Akses Dibatasi: Absensi Apel Pagi & Agenda Kepala Lingkungan hanya dapat diakses oleh Lurah (Superadmin), Seklur, dan Kasi Pemerintahan.';

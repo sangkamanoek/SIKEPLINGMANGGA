@@ -27,7 +27,6 @@ import {
   isKunjunganMatchingKepling,
   isReportMatchingKepling,
 } from './formatter';
-import { safeGetLocalStorage } from './safeStorage';
 
 export const SHIFT_LOKET_PAGI_WAKTU = 'Pukul 08.15 WIB s/d 12.30 WIB';
 export const SHIFT_LOKET_SIANG_WAKTU = 'Pukul 12.30 WIB s/d 16.30 WIB';
@@ -232,17 +231,11 @@ export function computeRekomendasiLoketAwalBulan(params: {
   const targetBulanLabel = formatYearMonthLabel(targetYearMonth);
   const tanggalAwalKerjaTarget = getFirstWorkdayOfMonthIso(targetYearMonth);
 
-  const rawReports =
-    params.reports && params.reports.length > 0
-      ? params.reports
-      : safeGetLocalStorage<LaporanHarianItem[]>('kepling_local_laporan_history_v2', []);
+  const rawReports = params.reports ?? [];
   const rawApelList = params.absensiApelList ?? getLocalAbsensiApelList();
   const rawAgendaList = params.absensiAgendaList ?? getLocalAbsensiAgendaList();
   const rawKunjungan = params.kunjunganList ?? getLocalKunjunganList();
-  const targetsMap =
-    params.targetsMap ??
-    safeGetLocalStorage<TargetsCapaianMap | null>('manggajuara_targets_capaian_v2', null) ??
-    getDefaultTargetsCapaianMap();
+  const targetsMap = params.targetsMap ?? getDefaultTargetsCapaianMap();
 
   const evalYear = parseInt(evalYearMonth.split('-')[0], 10) || DEFAULT_PBB_YEAR;
   const pbbOverview = getCachedPbbOverview(evalYear);

@@ -148,15 +148,18 @@
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#065f46" />
+    <meta name="theme-color" content="#0F766E" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SI-MANGGA" />
     <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="icon" type="image/svg+xml" href="/logo_pemko_medan.svg" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/logo-pemko-96.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/logo_192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/logo_512.png" />
@@ -164,23 +167,22 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
     <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
     <title>SI-MANGGA - Sistem Informasi & Administrasi Kelurahan Mangga</title>
-    <meta name="description" content="SI-MANGGA - Sistem Informasi & Administrasi Kelurahan Mangga Kecamatan Medan Tuntungan. Platform digital pemantauan Kepling, capaian target, dan dokumentasi foto lapangan." />
+    <meta name="description" content="SI-MANGGA - Sistem Informasi & Administrasi Kelurahan Mangga Kecamatan Medan Tuntungan. Layanan administrasi surat, pengaduan warga, dan Musrenbang." />
     <meta property="og:title" content="SI-MANGGA - Kelurahan Mangga" />
     <meta property="og:description" content="Sistem Informasi & Administrasi Kelurahan Mangga Kecamatan Medan Tuntungan. Terintegrasi 24 Lingkungan." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
   </head>
-  <body class="bg-slate-50 text-slate-800 antialiased selection:bg-emerald-500 selection:text-white">
+  <body class="bg-[#F8FAFC] text-[#0F172A] antialiased selection:bg-[#0F766E] selection:text-white">
     <div id="root">
       <!-- Instant First-Paint Splash Screen (Zero-JS) -->
-      <div style="min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, #064e3b 0%, #065f46 50%, #047857 100%); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: white; padding: 1.5rem; text-align: center;">
-        <div style="background: white; border-radius: 1.5rem; padding: 0.35rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.3); width: 88px; height: 88px; display: flex; align-items: center; justify-content: center; margin-bottom: 1.25rem; overflow: hidden;">
-          <img src="/logo_pemko_medan.svg" alt="Logo Pemko Medan" style="width: 80px; height: 80px; object-fit: contain;" />
+      <div style="min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, #115E59 0%, #0F766E 60%, #134E4A 100%); font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: white; padding: 1.5rem; text-align: center;">
+        <div style="background: white; border-radius: 1.25rem; padding: 0.45rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.25); width: 88px; height: 88px; display: flex; align-items: center; justify-content: center; margin-bottom: 1.25rem; overflow: hidden;">
+          <img src="/logo-pemko-96.png" width="76" height="76" alt="Logo Pemko Medan" style="width: 76px; height: 76px; object-fit: contain;" />
         </div>
-        <h1 style="font-size: 1.5rem; font-weight: 800; letter-spacing: 0.05em; margin: 0 0 0.25rem 0;">SI-MANGGA</h1>
-        <p style="font-size: 0.85rem; color: #a7f3d0; margin: 0 0 1.5rem 0; font-weight: 500; max-width: 320px; line-height: 1.4;">Sistem Informasi & Administrasi<br/>Kelurahan Mangga</p>
-        <div style="display: inline-flex; align-items: center; gap: 0.6rem; background: rgba(255,255,255,0.15); backdrop-filter: blur(8px); padding: 0.5rem 1.1rem; border-radius: 9999px; font-size: 0.8rem; color: #ecfdf5; border: 1px solid rgba(255,255,255,0.15);">
-          <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399;"></span>
+        <h1 style="font-family: 'Plus Jakarta Sans', sans-serif; font-size: 1.5rem; font-weight: 800; letter-spacing: 0.04em; margin: 0 0 0.25rem 0;">SI-MANGGA</h1>
+        <p style="font-size: 0.85rem; color: #CCFBF1; margin: 0 0 1.5rem 0; font-weight: 500; max-width: 320px; line-height: 1.4;">Sistem Informasi & Administrasi<br/>Kelurahan Mangga</p>
+        <div style="display: inline-flex; align-items: center; gap: 0.5rem; background: rgba(255,255,255,0.14); padding: 0.5rem 1.1rem; border-radius: 0.75rem; font-size: 0.8rem; color: #F0FDFA; border: 1px solid rgba(255,255,255,0.18);">
           <span>Memuat sistem...</span>
         </div>
       </div>

@@ -20,6 +20,7 @@ import {
 import { GoogleUser, SheetMetadata, UserAccount, isPkkRole } from '../types';
 import { CURRENT_APP_VERSION, hasUnseenAppUpdate } from '../lib/appVersionService';
 import { PKK_LOGO_BASE64 } from '../assets/logoPkkBase64';
+import { BrandLogo } from './BrandLogo';
 
 interface HeaderBannerProps {
   user: GoogleUser | null;
@@ -183,14 +184,11 @@ export const HeaderBanner: React.FC<HeaderBannerProps> = ({
       <div className={`max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5 border-b ${isPkk ? 'border-pkk-dark/40' : 'border-emerald-700/60'} text-xs`}>
         {/* Official Slogan Badge */}
         <div className="flex items-center gap-2.5">
-          <div className="inline-flex items-center rounded-md overflow-hidden shadow-xs text-[11px] font-black tracking-wider uppercase">
-            <span className="bg-[#991B1B] text-white px-2 py-0.5">
-              MEDAN
-            </span>
-            <span className="bg-[#1E3A8A] text-white px-2 py-0.5 tracking-normal font-bold">
-              UNTUK SEMUA
-            </span>
-          </div>
+          <img
+            src="/logo_medan_untuk_semua.png"
+            alt="Medan Untuk Semua"
+            className="h-5 sm:h-6 w-auto object-contain rounded shadow-xs shrink-0"
+          />
           <span className={`hidden sm:inline-block text-xs font-semibold ${isPkk ? 'text-tosca-100/90' : 'text-emerald-100/90'} tracking-wide`}>
             #MedanUntukSemua • #SemuaUntukMedan
           </span>
@@ -223,11 +221,7 @@ export const HeaderBanner: React.FC<HeaderBannerProps> = ({
         <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
           <div className="flex items-center gap-2.5">
             <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center p-1.5 shadow-xs shrink-0 border border-white/20 overflow-hidden">
-              <img
-                src="/logo_pemko_medan.svg"
-                alt="Logo Pemko Medan"
-                className="w-full h-full object-contain"
-              />
+              <BrandLogo size="sm" />
             </div>
             {isPkk && (
               <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center p-1 shadow-xs shrink-0 border border-white/30 overflow-hidden">
@@ -455,7 +449,7 @@ export const HeaderBanner: React.FC<HeaderBannerProps> = ({
                       className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer text-left"
                     >
                       <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>Pasang Aplikasi (APK)</span>
+                      <span>Pasang Aplikasi</span>
                     </button>
                   )}
                 </div>
@@ -669,7 +663,7 @@ export const HeaderBanner: React.FC<HeaderBannerProps> = ({
                       className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer text-left"
                     >
                       <Smartphone className="w-4 h-4 text-amber-400 shrink-0" />
-                      <span>Pasang Aplikasi (APK)</span>
+                      <span>Pasang Aplikasi</span>
                     </button>
                   )}
 

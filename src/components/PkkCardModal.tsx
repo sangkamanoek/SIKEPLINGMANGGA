@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import QRCode from 'react-qr-code';
 import { X, Printer, Download, CreditCard, Layers, CheckCircle2 } from 'lucide-react';
 import { printOfficialDocument, downloadPdfDocument } from '../utils/printHelper';
 import { generateSinglePkkCardHtml, generateBatchPkkCardHtml } from '../utils/pkkCardGenerator';
@@ -44,9 +45,7 @@ export const PkkCardModal: React.FC<PkkCardModalProps> = ({
   const kotaFormatted = customKota.toUpperCase();
   const provinsiFormatted = customProvinsi.toUpperCase();
 
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
-    `KTA-PKK|${namaFormatted}|${jabatanFormatted}|KELURAHAN_${kelurahanFormatted}`
-  )}`;
+  const qrPayload = `KTA-PKK|${namaFormatted}|${jabatanFormatted}|KELURAHAN_${kelurahanFormatted}`;
 
   const handlePrintSingle = () => {
     setIsPrinting(true);
@@ -443,11 +442,11 @@ export const PkkCardModal: React.FC<PkkCardModalProps> = ({
 
                   {/* Bottom Right QR Code */}
                   <div className="absolute right-2 bottom-1.5 sm:right-2.5 sm:bottom-2 flex flex-col items-center">
-                    <div className="w-[42px] h-[42px] sm:w-[54px] sm:h-[54px] p-0.5 bg-white rounded border border-slate-300 shadow-xs">
-                      <img
-                        src={qrUrl}
-                        alt="QR Verification"
-                        className="w-full h-full object-contain"
+                    <div className="w-[42px] h-[42px] sm:w-[54px] sm:h-[54px] p-0.5 bg-white rounded border border-slate-300 shadow-xs flex items-center justify-center">
+                      <QRCode
+                        value={qrPayload}
+                        size={48}
+                        style={{ height: '100%', width: '100%' }}
                       />
                     </div>
                     <span className="text-[4.5px] sm:text-[6px] font-black text-black mt-0.5 text-center leading-none tracking-tight opacity-80">

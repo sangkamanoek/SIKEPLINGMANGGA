@@ -1,6 +1,22 @@
 @import "tailwindcss";
 
 @theme {
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+
+  /* Modern Civic Minimalism Tokens */
+  --color-civic-primary: #0F766E;
+  --color-civic-primary-hover: #115E59;
+  --color-civic-accent: #D97706;
+  --color-civic-bg: #F8FAFC;
+  --color-civic-surface: #FFFFFF;
+  --color-civic-border: #E2E8F0;
+  --color-civic-text: #0F172A;
+  --color-civic-muted: #64748B;
+  --color-civic-info: #0284C7;
+  --color-civic-success: #16A34A;
+  --color-civic-danger: #DC2626;
+
   --color-tosca-50: #f0fdfa;
   --color-tosca-100: #ccfbf1;
   --color-tosca-200: #99f6e4;
@@ -13,7 +29,7 @@
   --color-tosca-900: #134e4a;
   --color-tosca-950: #042f2e;
   
-  /* Official PKK Brand Colors from user image */
+  /* Official PKK Brand Colors */
   --color-pkk-teal: #357266;
   --color-pkk-dark: #2d5a50;
   --color-pkk-light: #e6efed;
@@ -23,13 +39,26 @@
   html, body {
     overflow-x: clip;
     max-width: 100%;
+    font-family: var(--font-sans);
   }
 
   body {
-    color: #1e293b;
-    background-color: #f8fafc;
+    color: #0F172A;
+    background-color: #F8FAFC;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+
+  h1, h2, h3, h4, h5, h6, header, button {
+    font-family: var(--font-display);
+  }
+
+  input, select, textarea, table {
+    font-family: var(--font-sans);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -39,6 +68,32 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.sidebar-thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(203, 213, 225, 0.8) transparent;
+}
+
+.sidebar-thin-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar-thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-thin-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(203, 213, 225, 0.8);
+  border-radius: 9999px;
+}
+
+.sidebar-thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.9);
+}
+
+.pb-safe {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
 }
 
 /* Class CSS untuk modal/pop-up pratinjau */

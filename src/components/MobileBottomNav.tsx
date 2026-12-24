@@ -40,7 +40,11 @@ export type AppTabType =
   | 'agenda'
   | 'jadwal_posko'
   | 'kegiatan_lurah'
-  | 'absensi_kepling';
+  | 'absensi_kepling'
+  | 'layanan_warga'
+  | 'musrenbang_2027'
+  | 'umkm_admin'
+  | 'galeri_kegiatan';
 
 
 interface MobileBottomNavProps {

@@ -13,7 +13,6 @@ import {
   markFirestoreQuotaExhausted,
 } from './firebase';
 import { KegiatanLurahItem } from '../types';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientDeleteDoc, resilientSetDoc } from './firestoreWriteQueue';
 
@@ -21,10 +20,8 @@ export const KEGIATAN_LURAH_STORAGE_KEY = 'sikepling_kegiatan_lurah_v1';
 export const KEGIATAN_LURAH_DELETED_KEY = 'sikepling_kegiatan_lurah_deleted_v1';
 export const KEGIATAN_LURAH_COLLECTION = 'kegiatan_lurah';
 
-let deletedKegiatanLurahIdsCache: string[] = safeGetLocalStorage<string[]>(
-  KEGIATAN_LURAH_DELETED_KEY,
-  []
-);
+let memoryKegiatanLurahList: KegiatanLurahItem[] = [];
+let deletedKegiatanLurahIdsCache: string[] = [];
 
 const getDeletedKegiatanLurahIds = (): string[] => {
   if (!Array.isArray(deletedKegiatanLurahIdsCache)) deletedKegiatanLurahIdsCache = [];
@@ -35,23 +32,17 @@ const markKegiatanLurahDeleted = (id: string): void => {
   const current = getDeletedKegiatanLurahIds();
   if (!current.includes(id)) {
     current.push(id);
-    deletedKegiatanLurahIdsCache = current;
-    safeSetLocalStorage(KEGIATAN_LURAH_DELETED_KEY, JSON.stringify(current.slice(-200)));
+    deletedKegiatanLurahIdsCache = current.slice(-200);
   }
 };
 
 export const getLocalKegiatanLurahList = (): KegiatanLurahItem[] => {
   const deletedSet = new Set(getDeletedKegiatanLurahIds());
-  const local = safeGetLocalStorage<KegiatanLurahItem[]>(KEGIATAN_LURAH_STORAGE_KEY, []);
-  return Array.isArray(local)
-    ? local.filter((x) => x && x.id && !deletedSet.has(x.id))
-    : [];
+  return memoryKegiatanLurahList.filter((x) => x && x.id && !deletedSet.has(x.id));
 };
 
 export const saveLocalKegiatanLurahList = (items: KegiatanLurahItem[]): void => {
-  safeSetLocalStorage(KEGIATAN_LURAH_STORAGE_KEY, JSON.stringify(items), {
-    skipIdbMirror: true,
-  });
+  memoryKegiatanLurahList = Array.isArray(items) ? items : [];
 };
 
 export const fetchKegiatanLurahFromFirestore = async (): Promise<KegiatanLurahItem[]> => {

@@ -31,6 +31,7 @@ interface UseFeatureNotificationsProps {
   reports: LaporanHarianItem[];
   kunjunganList: any[];
   customEvents?: any[];
+  enabled?: boolean;
 }
 
 const STORAGE_PREFIX = 'sikepling_seen_items_v2';
@@ -89,6 +90,7 @@ export function useFeatureNotifications({
   reports,
   kunjunganList,
   customEvents = [],
+  enabled = true,
 }: UseFeatureNotificationsProps) {
   const userId = activeAccount.id || activeAccount.nama || 'user';
   const isPkk = isPkkRole(activeAccount.role);
@@ -96,6 +98,7 @@ export function useFeatureNotifications({
 
   // External feature items tracked in local state for live updates
   const [suratItems, setSuratItems] = useState<any[]>(() => {
+    if (!enabled) return [];
     try {
       return getLocalSuratList();
     } catch {
@@ -151,14 +154,28 @@ export function useFeatureNotifications({
   // Flag to check if we've initialized initial historical items
   const initializedFeaturesRef = useRef<Set<string>>(new Set());
 
-  // Listen to live subscriptions for secondary features
+  // Listen to live subscriptions for secondary features ONLY when authenticated
   useEffect(() => {
+    if (!enabled) {
+      setSuratItems([]);
+      setPembangunanItems([]);
+      setPkkKegiatanItems([]);
+      setPkkPosyanduItems([]);
+      setPkkKeuanganItems([]);
+      setPbbMoveNotifs([]);
+      return;
+    }
+
     const unsubSurat = subscribeSurat(
       (items) => setSuratItems(items),
       () => {}
     );
-    const unsubPembangunan = subscribeToPembangunan((items) =>
-      setPembangunanItems(items)
+    const unsubPembangunan = subscribeToPembangunan(
+      (items) => setPembangunanItems(items),
+      {
+        lingkunganNomor: isKepling ? activeAccount.nomorLingkungan : undefined,
+        limitCount: isKepling ? 30 : 40,
+      }
     );
     const unsubPbbMove = subscribePbbPindahNotifs((items) =>
       setPbbMoveNotifs(items)
@@ -182,7 +199,7 @@ export function useFeatureNotifications({
       unsubPkkPosyandu();
       unsubPkkKeuangan();
     };
-  }, [isPkk]);
+  }, [isPkk, isKepling, activeAccount.nomorLingkungan, enabled]);
 
   // Map of all items per feature, tailored to role
   const featureItemsMap = useMemo<Record<string, any[]>>(() => {

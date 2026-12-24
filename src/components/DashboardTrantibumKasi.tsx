@@ -33,7 +33,7 @@ import {
   Info,
   ZoomIn,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+
 import { LaporanHarianItem, UserAccount } from '../types';
 import { KEPLING_ACCOUNTS } from '../data/keplingList';
 import { isReportMatchingKepling } from '../lib/formatter';
@@ -429,7 +429,8 @@ export const DashboardTrantibumKasi: React.FC<DashboardTrantibumKasiProps> = ({
   }, [keplingTrantibData, searchQuery]);
 
   // 5. Export to Excel (.xlsx)
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const excelData = keplingTrantibData.map((item, idx) => ({
       'No': idx + 1,
       'Lingkungan': item.kepling.lingkungan,

@@ -1,0 +1,1607 @@
+/**
+ * UmkmInternalPanel.tsx
+ * Panel Pengelolaan & Verifikasi Portal UMKM Kelurahan Mangga (Dashboard Petugas).
+ * - Tab "Menunggu Verifikasi" (badge antrean pending) & "Sudah Tayang" (approved / data lama).
+ * - Formulir Tambah/Edit multi-produk (hingga 5 produk) dengan kompresi Canvas 500px / JPEG 0.6.
+ * - Verifikasi khusus akun Lurah (`super_admin`): hanya Lurah yang dapat melihat/mengklik
+ *   "Setujui & Tayangkan" dan "Tolak / Hapus", serta input Lurah langsung berstatus `approved`.
+ * - Akun petugas selain Lurah (Seklur, Kasi, 24 Kepling, TP PKK): input tersimpan `pending`
+ *   dengan lencana "Menunggu Verifikasi Lurah" dan tombol Setujui/Tolak disembunyikan.
+ */
+
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Store,
+  Plus,
+  Edit2,
+  Trash2,
+  Eye,
+  EyeOff,
+  Upload,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  X,
+  MessageCircle,
+  ExternalLink,
+  Image as ImageIcon,
+  Search,
+  Clock,
+  Check,
+  Copy,
+  GitMerge,
+  RefreshCw,
+  AlertTriangle,
+} from 'lucide-react';
+import { JenisProdukUmkm, UmkmItem, UserAccount } from '../types';
+import {
+  JENIS_PRODUK_OPTIONS,
+  MAX_UMKM_PRODUCTS,
+  compressUmkmPhotoFile,
+  deleteUmkmItemServer,
+  findMatchingApprovedStore,
+  formatHargaProduk,
+  getUmkmCoverPhoto,
+  getUmkmDisplayPrice,
+  getUmkmProducts,
+  getUmkmTotalProductCount,
+  isFoodOrHerbalCategory,
+  isUmkmApprovedTab,
+  isUmkmHidden,
+  isUmkmPending,
+  mergePendingProductsToExistingStore,
+  normalizeJenisProdukLabel,
+  normalizeStatusHalal,
+  normalizeWhatsAppNumber,
+  parseStoreLink,
+  replaceExistingStoreWithPending,
+  saveUmkmItemServer,
+  subscribeUmkmItems,
+  updateUmkmStatusServer,
+} from '../lib/umkmService';
+import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
+import { StoreLinkIcon } from './StoreLinkIcon';
+
+interface UmkmInternalPanelProps {
+  currentUser: UserAccount;
+  onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+interface ProductDraft {
+  key: string;
+  nama: string;
+  harga: string;
+  fotoUrl: string;
+  fotoSizeKb: number;
+  isCompressing: boolean;
+}
+
+function createEmptyProduct(): ProductDraft {
+  return {
+    key: `prod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    nama: '',
+    harga: '',
+    fotoUrl: '',
+    fotoSizeKb: 0,
+    isCompressing: false,
+  };
+}
+
+export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
+  currentUser,
+  onShowToast,
+}) => {
+  const isLurah = currentUser.role === 'super_admin';
+
+  const [items, setItems] = useState<UmkmItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [activeSubTab, setActiveSubTab] = useState<'pending' | 'approved' | 'hidden'>(
+    isLurah ? 'pending' : 'approved'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterLingkungan, setFilterLingkungan] = useState('all');
+
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<UmkmItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; isReject: boolean } | null>(null);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+
+  // Form State — Blok 1 Profil Usaha
+  const [namaUmkm, setNamaUmkm] = useState('');
+  const [namaPemilik, setNamaPemilik] = useState('');
+  const [jenisProduk, setJenisProduk] = useState<JenisProdukUmkm | ''>('');
+  const [halalChoice, setHalalChoice] = useState<'halal' | 'non_halal' | 'tidak_berlaku' | ''>('');
+  const [lingkungan, setLingkungan] = useState('');
+  const [alamatLengkap, setAlamatLengkap] = useState('');
+  const [nomorWhatsApp, setNomorWhatsApp] = useState('');
+  const [tautanTokoOnline, setTautanTokoOnline] = useState('');
+  const [fotoToko, setFotoToko] = useState('');
+  const [fotoTokoSizeKb, setFotoTokoSizeKb] = useState(0);
+  const [isCompressingToko, setIsCompressingToko] = useState(false);
+
+  // Form State — Blok 2 Multi-Produk
+  const [produkDrafts, setProdukDrafts] = useState<ProductDraft[]>([createEmptyProduct()]);
+  const [isConsentChecked, setIsConsentChecked] = useState(true);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    const unsub = subscribeUmkmItems(
+      (fetched) => {
+        setItems(fetched);
+        setIsLoading(false);
+      },
+      (err) => {
+        setIsLoading(false);
+        const code = err?.code ? ` [${err.code}]` : '';
+        onShowToast(
+          `Gagal memuat data UMKM dari Firestore${code}: ${err?.message || ''}`,
+          'error'
+        );
+      }
+    );
+    return () => unsub();
+  }, [onShowToast]);
+
+  const pendingItems = useMemo(() => items.filter(isUmkmPending), [items]);
+  const approvedItems = useMemo(() => items.filter(isUmkmApprovedTab), [items]);
+  const hiddenItems = useMemo(() => items.filter(isUmkmHidden), [items]);
+
+  const displayedItems = useMemo(() => {
+    const base =
+      activeSubTab === 'pending'
+        ? pendingItems
+        : activeSubTab === 'hidden'
+        ? hiddenItems
+        : approvedItems;
+    const q = searchQuery.trim().toLowerCase();
+    return base.filter((item) => {
+      if (filterLingkungan !== 'all' && item.lingkungan !== filterLingkungan) return false;
+      if (q) {
+        const prodNames = getUmkmProducts(item)
+          .map((p) => p.nama)
+          .join(' ');
+        const haystack = [
+          item.namaUmkm,
+          item.namaPemilik,
+          item.namaProduk,
+          prodNames,
+          item.jenisProduk,
+          ...(item.kategoriList || []),
+          item.lingkungan,
+          item.alamatLengkap,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [activeSubTab, pendingItems, approvedItems, hiddenItems, searchQuery, filterLingkungan]);
+
+  const handleOpenAddModal = () => {
+    setEditingItem(null);
+    setNamaUmkm('');
+    setNamaPemilik('');
+    setJenisProduk('');
+    setHalalChoice('');
+    setLingkungan('');
+    setAlamatLengkap('');
+    setNomorWhatsApp('');
+    setTautanTokoOnline('');
+    setFotoToko('');
+    setFotoTokoSizeKb(0);
+    setProdukDrafts([createEmptyProduct()]);
+    setIsConsentChecked(true);
+    setErrorMsg('');
+    setIsModalOpen(true);
+  };
+
+  const handleJenisProdukChange = (nextJenis: JenisProdukUmkm | '') => {
+    setJenisProduk(nextJenis);
+    if (!nextJenis) {
+      setHalalChoice('');
+    } else if (isFoodOrHerbalCategory(nextJenis)) {
+      setHalalChoice((prev) => (prev === 'tidak_berlaku' ? '' : prev));
+    } else {
+      setHalalChoice('tidak_berlaku');
+    }
+  };
+
+  const handleOpenEditModal = (item: UmkmItem) => {
+    setEditingItem(item);
+    setNamaUmkm(item.namaUmkm);
+    setNamaPemilik(item.namaPemilik);
+    const normalizedCat =
+      (normalizeJenisProdukLabel(item.jenisProduk) as JenisProdukUmkm) || JENIS_PRODUK_OPTIONS[0];
+    setJenisProduk(normalizedCat);
+    const existingHalal = normalizeStatusHalal(item.statusHalal);
+    if (existingHalal === 'halal' || existingHalal === 'non_halal') {
+      setHalalChoice(existingHalal);
+    } else if (isFoodOrHerbalCategory(normalizedCat)) {
+      setHalalChoice('');
+    } else {
+      setHalalChoice('tidak_berlaku');
+    }
+    setLingkungan(item.lingkungan || 'Lingkungan I');
+    setAlamatLengkap(item.alamatLengkap || '');
+    setNomorWhatsApp(item.nomorWhatsApp || '');
+    setTautanTokoOnline(item.tautanTokoOnline || '');
+    setFotoToko(item.fotoToko || '');
+    setFotoTokoSizeKb(0);
+
+    const existingProds = getUmkmProducts(item);
+    setProdukDrafts(
+      existingProds.length > 0
+        ? existingProds.slice(0, MAX_UMKM_PRODUCTS).map((p, idx) => ({
+            key: `edit_${item.id}_${idx}_${Date.now()}`,
+            nama: p.nama,
+            harga: p.harga || '',
+            fotoUrl: p.fotoUrl || '',
+            fotoSizeKb: 0,
+            isCompressing: false,
+          }))
+        : [createEmptyProduct()]
+    );
+
+    setIsConsentChecked(true);
+    setErrorMsg('');
+    setIsModalOpen(true);
+  };
+
+  const handleUploadFotoToko = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setIsCompressingToko(true);
+    try {
+      const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
+        maxWidth: 500,
+        quality: 0.6,
+        targetMaxKb: 120,
+      });
+      setFotoToko(dataUrl);
+      setFotoTokoSizeKb(sizeKb);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Gagal memproses foto toko.');
+    } finally {
+      setIsCompressingToko(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleProductFieldChange = (
+    key: string,
+    field: 'nama' | 'harga',
+    value: string
+  ) => {
+    setProdukDrafts((prev) =>
+      prev.map((p) => (p.key === key ? { ...p, [field]: value } : p))
+    );
+  };
+
+  const handleUploadProductPhoto = async (
+    key: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setProdukDrafts((prev) =>
+      prev.map((p) => (p.key === key ? { ...p, isCompressing: true } : p))
+    );
+    try {
+      const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
+        maxWidth: 500,
+        quality: 0.6,
+        targetMaxKb: 120,
+      });
+      setProdukDrafts((prev) =>
+        prev.map((p) =>
+          p.key === key
+            ? { ...p, fotoUrl: dataUrl, fotoSizeKb: sizeKb, isCompressing: false }
+            : p
+        )
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Gagal memproses foto produk.');
+      setProdukDrafts((prev) =>
+        prev.map((p) => (p.key === key ? { ...p, isCompressing: false } : p))
+      );
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleAddProduct = () => {
+    if (produkDrafts.length >= MAX_UMKM_PRODUCTS) return;
+    setProdukDrafts((prev) => [...prev, createEmptyProduct()]);
+  };
+
+  const handleRemoveProduct = (key: string) => {
+    if (produkDrafts.length <= 1) return;
+    setProdukDrafts((prev) => prev.filter((p) => p.key !== key));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (!namaUmkm.trim() || !namaPemilik.trim() || !nomorWhatsApp.trim()) {
+      setErrorMsg('Mohon lengkapi Nama UMKM, Nama Pemilik, dan Nomor WhatsApp.');
+      return;
+    }
+    if (!jenisProduk) {
+      setErrorMsg('Jenis Produk wajib dipilih.');
+      return;
+    }
+    if (
+      isFoodOrHerbalCategory(jenisProduk) &&
+      halalChoice !== 'halal' &&
+      halalChoice !== 'non_halal'
+    ) {
+      setErrorMsg(
+        'Status Kehalalan wajib dipilih (Halal atau Non-Halal) untuk kategori Kuliner atau Ramuan Tradisional.'
+      );
+      return;
+    }
+    if (!lingkungan) {
+      setErrorMsg('Lingkungan wajib dipilih.');
+      return;
+    }
+
+    for (let i = 0; i < produkDrafts.length; i++) {
+      if (!produkDrafts[i].nama.trim()) {
+        setErrorMsg(`Nama Produk #${i + 1} wajib diisi.`);
+        return;
+      }
+    }
+
+    if (!isConsentChecked && !editingItem) {
+      setErrorMsg('Anda wajib mencentang persetujuan publikasi data pelaku UMKM.');
+      return;
+    }
+
+    const produkList = produkDrafts.map((p) => ({
+      nama: p.nama.trim(),
+      harga: p.harga.trim(),
+      fotoUrl: p.fotoUrl || '',
+    }));
+    const firstProd = produkList[0];
+    const nowIso = new Date().toISOString();
+
+    // Tentukan status berdasarkan peran akun:
+    // - Input baru oleh Lurah (super_admin) -> langsung `approved`
+    // - Input baru oleh petugas lain -> wajib `pending` menunggu verifikasi Lurah
+    // - Saat edit: pertahankan status lama agar petugas non-Lurah tidak bisa menyetujui sendiri
+    const nextStatus = editingItem
+      ? editingItem.status || 'approved'
+      : isLurah
+      ? 'approved'
+      : 'pending';
+
+    const nextVisible = editingItem
+      ? editingItem.status === 'pending' || editingItem.status === 'hidden'
+        ? false
+        : editingItem.isVisible !== false
+      : nextStatus === 'approved';
+
+    const oldBaseCount = editingItem
+      ? editingItem.produkList && editingItem.produkList.length > 0
+        ? editingItem.produkList.length
+        : editingItem.namaProduk
+        ? 1
+        : 0
+      : 0;
+    const oldExtraCount = editingItem
+      ? Math.max(0, (editingItem.jumlahProduk || oldBaseCount) - oldBaseCount)
+      : 0;
+    const mergedKategoriList = Array.from(
+      new Set([
+        jenisProduk,
+        ...(editingItem?.kategoriList || []).filter((k) => Boolean(k && k.trim())),
+      ])
+    );
+
+    const item: UmkmItem = {
+      id: editingItem
+        ? editingItem.id
+        : `umkm_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      namaUmkm: namaUmkm.trim(),
+      namaPemilik: namaPemilik.trim(),
+      jenisProduk,
+      kategoriList: mergedKategoriList,
+      jumlahProduk: produkList.length + oldExtraCount,
+      statusHalal:
+        halalChoice === 'halal'
+          ? 'halal'
+          : halalChoice === 'non_halal'
+          ? 'non_halal'
+          : '',
+      namaProduk: firstProd.nama,
+      harga: firstProd.harga || '',
+      lingkungan,
+      alamatLengkap: alamatLengkap.trim(),
+      nomorWhatsApp: normalizeWhatsAppNumber(nomorWhatsApp),
+      tautanTokoOnline: tautanTokoOnline.trim() || '',
+      fotoToko: fotoToko || '',
+      fotoUrl: firstProd.fotoUrl || '',
+      fotoFlyerUrl: fotoToko || firstProd.fotoUrl || '',
+      produkList,
+      status: nextStatus,
+      sumber: editingItem?.sumber || (isLurah ? 'dashboard_lurah' : 'input_petugas'),
+      persetujuanPublikasi: true,
+      approvedBy:
+        !editingItem && isLurah ? currentUser.nama || 'Lurah Kelurahan Mangga' : editingItem?.approvedBy || '',
+      approvedAt: !editingItem && isLurah ? nowIso : editingItem?.approvedAt || '',
+      isVisible: nextVisible,
+      createdAt: editingItem ? editingItem.createdAt : nowIso,
+      updatedAt: nowIso,
+    };
+
+    setIsSubmitting(true);
+    const res = await saveUmkmItemServer(item, !editingItem);
+    setIsSubmitting(false);
+
+    if (res.success) {
+      if (!editingItem && !isLurah) {
+        onShowToast(
+          'Berhasil tersimpan ke Firestore (umkm_mangga) — Menunggu Verifikasi Lurah',
+          'success'
+        );
+        setActiveSubTab('pending');
+      } else {
+        onShowToast('Berhasil tersimpan ke Firestore (umkm_mangga)', 'success');
+      }
+      setIsModalOpen(false);
+    } else {
+      const code = res.error?.code || 'firestore-error';
+      const msg = res.error?.message || 'Gagal menyimpan data ke Firestore.';
+      const fullErr = `Gagal menyimpan ke Firestore [${code}]: ${msg}`;
+      setErrorMsg(fullErr);
+      onShowToast(fullErr, 'error');
+    }
+  };
+
+  const handleApproveAndPublish = async (item: UmkmItem) => {
+    if (!isLurah) return;
+    setBusyActionId(item.id);
+    const res = await updateUmkmStatusServer(
+      item.id,
+      'approved',
+      currentUser.nama || 'Lurah Kelurahan Mangga'
+    );
+    setBusyActionId(null);
+
+    if (res.success) {
+      onShowToast(`UMKM "${item.namaUmkm}" disetujui & langsung tayang di /umkm.`, 'success');
+    } else {
+      const code = res.error?.code || 'firestore-error';
+      const msg = res.error?.message || 'Gagal menyetujui UMKM.';
+      onShowToast(`Gagal menyetujui UMKM [${code}]: ${msg}`, 'error');
+    }
+  };
+
+  const handleMergeToExisting = async (pendingItem: UmkmItem, targetStore: UmkmItem) => {
+    if (!isLurah) return;
+    setBusyActionId(pendingItem.id);
+    const res = await mergePendingProductsToExistingStore(pendingItem, targetStore);
+    setBusyActionId(null);
+
+    if (res.success) {
+      const addedCount = getUmkmProducts(pendingItem).length;
+      onShowToast(
+        `${addedCount} produk dari "${pendingItem.namaUmkm}" berhasil digabungkan ke toko "${targetStore.namaUmkm}" dan antrean pending dihapus.`,
+        'success'
+      );
+    } else {
+      const code = res.error?.code || 'firestore-error';
+      const msg = res.error?.message || 'Gagal menggabungkan produk.';
+      onShowToast(`Gagal menggabungkan produk [${code}]: ${msg}`, 'error');
+    }
+  };
+
+  const handleReplaceExisting = async (pendingItem: UmkmItem, targetStore: UmkmItem) => {
+    if (!isLurah) return;
+    setBusyActionId(pendingItem.id);
+    const res = await replaceExistingStoreWithPending(
+      pendingItem,
+      targetStore,
+      currentUser.nama || 'Lurah Kelurahan Mangga'
+    );
+    setBusyActionId(null);
+
+    if (res.success) {
+      onShowToast(
+        `Data toko "${targetStore.namaUmkm}" berhasil diperbarui dengan data terbaru (status tetap tayang).`,
+        'success'
+      );
+    } else {
+      const code = res.error?.code || 'firestore-error';
+      const msg = res.error?.message || 'Gagal mengganti data toko lama.';
+      onShowToast(`Gagal mengganti data toko [${code}]: ${msg}`, 'error');
+    }
+  };
+
+  const handleHideStore = async (item: UmkmItem) => {
+    if (!isLurah) return;
+    setBusyActionId(item.id);
+    const res = await updateUmkmStatusServer(item.id, 'hidden');
+    setBusyActionId(null);
+    if (res.success) {
+      onShowToast(`UMKM "${item.namaUmkm}" disembunyikan dari /umkm.`, 'success');
+    } else {
+      const code = res.error?.code || 'firestore-error';
+      const msg = res.error?.message || 'Gagal menyembunyikan UMKM.';
+      onShowToast(`Gagal menyembunyikan UMKM [${code}]: ${msg}`, 'error');
+    }
+  };
+
+  const handleRepublishStore = async (item: UmkmItem) => {
+    if (!isLurah) return;
+    setBusyActionId(item.id);
+    const res = await updateUmkmStatusServer(
+      item.id,
+      'approved',
+      currentUser.nama || 'Lurah Kelurahan Mangga'
+    );
+    setBusyActionId(null);
+    if (res.success) {
+      onShowToast(`UMKM "${item.namaUmkm}" ditayangkan kembali di /umkm.`, 'success');
+    } else {
+      const code = res.error?.code || 'firestore-error';
+      const msg = res.error?.message || 'Gagal menayangkan kembali UMKM.';
+      onShowToast(`Gagal menayangkan kembali [${code}]: ${msg}`, 'error');
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || !isLurah) return;
+    setBusyActionId(deleteTarget.id);
+    const res = await deleteUmkmItemServer(deleteTarget.id);
+    setBusyActionId(null);
+
+    if (res.success) {
+      onShowToast(
+        deleteTarget.isReject
+          ? `Pengajuan "${deleteTarget.name}" ditolak dan dihapus dari Firestore.`
+          : `UMKM "${deleteTarget.name}" berhasil dihapus dari Firestore (umkm_mangga).`,
+        'success'
+      );
+      setDeleteTarget(null);
+    } else {
+      const code = res.error?.code || 'firestore-error';
+      const msg = res.error?.message || 'Gagal menghapus UMKM.';
+      onShowToast(`Gagal menghapus UMKM [${code}]: ${msg}`, 'error');
+    }
+  };
+
+  const anyCompressing =
+    isCompressingToko || produkDrafts.some((p) => p.isCompressing);
+
+  return (
+    <div className="space-y-5 animate-in fade-in duration-300">
+      {/* Panel Header */}
+      <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5">
+            <span className="p-2 rounded-xl bg-teal-50 text-[#0F766E]">
+              <Store className="w-5 h-5" />
+            </span>
+            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A]">
+              Kelola Portal UMKM Kelurahan Mangga
+            </h2>
+          </div>
+          <p className="text-xs sm:text-sm text-[#64748B]">
+            {isLurah
+              ? 'Verifikasi pendaftaran warga, kelola etalase multi-produk, dan tayangkan langsung ke /umkm.'
+              : 'Bantu input dan perbarui data UMKM warga. Persetujuan tayang dilakukan oleh akun Lurah.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={async () => {
+              const url = `${window.location.origin}/daftar-umkm`;
+              try {
+                await navigator.clipboard.writeText(url);
+                onShowToast(`Link pendaftaran disalin: ${url}`, 'success');
+              } catch {
+                onShowToast(`Link pendaftaran: ${url}`, 'info');
+              }
+            }}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Copy className="w-4 h-4 text-[#0F766E] shrink-0" />
+            <span>Salin Link Daftar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              window.history.pushState({}, '', '/daftar-umkm');
+              window.dispatchEvent(new PopStateEvent('popstate'));
+              window.scrollTo(0, 0);
+            }}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#0F766E] border border-teal-200 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ExternalLink className="w-4 h-4 shrink-0" />
+            <span>Buka Form Daftar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenAddModal}
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Tambah UMKM Baru</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Tabs + Pencarian */}
+      <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Interactive Segmented Filter Tabs */}
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('pending')}
+              className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeSubTab === 'pending'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Menunggu Verifikasi</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${
+                  pendingItems.length > 0
+                    ? 'bg-amber-100 text-amber-900'
+                    : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {pendingItems.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('approved')}
+              className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeSubTab === 'approved'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+              <span>Sudah Tayang</span>
+              <span className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums bg-slate-200/80 text-slate-700">
+                {approvedItems.length}
+              </span>
+            </button>
+
+            {isLurah && (
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('hidden')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  activeSubTab === 'hidden'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <EyeOff className="w-4 h-4 text-slate-500 shrink-0" />
+                <span>Disembunyikan</span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums bg-slate-200/80 text-slate-700">
+                  {hiddenItems.length}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Search & Lingkungan Filter */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full lg:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari toko atau produk..."
+                className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+              />
+            </div>
+
+            <select
+              value={filterLingkungan}
+              onChange={(e) => setFilterLingkungan(e.target.value)}
+              className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+            >
+              <option value="all">Semua Lingkungan</option>
+              {LINGKUNGAN_ROMAWI_LIST.map((lk) => (
+                <option key={lk} value={lk}>
+                  {lk}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Daftar UMKM */}
+      {isLoading ? (
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-12 text-center text-slate-500 text-xs sm:text-sm">
+          <Loader2 className="w-6 h-6 animate-spin text-[#0F766E] mx-auto mb-2" />
+          Memuat data UMKM dari Firestore...
+        </div>
+      ) : displayedItems.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-12 text-center space-y-2">
+          <Store className="w-10 h-10 text-slate-300 mx-auto" />
+          <h3 className="text-base font-bold text-slate-800">
+            {activeSubTab === 'pending'
+              ? 'Tidak Ada Pendaftaran Menunggu Verifikasi'
+              : activeSubTab === 'hidden'
+              ? 'Tidak Ada UMKM Disembunyikan'
+              : 'Belum Ada UMKM Tayang'}
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-500">
+            {activeSubTab === 'pending'
+              ? 'Semua pengajuan pendaftaran warga sudah diverifikasi.'
+              : activeSubTab === 'hidden'
+              ? 'UMKM yang disembunyikan dari katalog publik akan tampil di sini.'
+              : 'Klik "Tambah UMKM Baru" atau setujui pengajuan dari tab Menunggu Verifikasi.'}
+          </p>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="bg-slate-50 border-b border-[#E2E8F0] text-slate-600 font-semibold">
+                  <th className="p-4">Toko &amp; Produk</th>
+                  <th className="p-4">Pemilik &amp; Kontak</th>
+                  <th className="p-4">Lokasi</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E8F0] text-[#0F172A]">
+                {displayedItems.map((item) => {
+                  const coverPhoto = getUmkmCoverPhoto(item);
+                  const prods = getUmkmProducts(item);
+                  const totalProdCount = getUmkmTotalProductCount(item);
+                  const priceLabel = getUmkmDisplayPrice(item);
+                  const pending = isUmkmPending(item);
+                  const hidden = isUmkmHidden(item);
+                  const isBusy = busyActionId === item.id;
+                  const duplicateMatch =
+                    isLurah && pending ? findMatchingApprovedStore(item, approvedItems) : null;
+                  const categoryDisplay =
+                    item.kategoriList && item.kategoriList.length > 1
+                      ? item.kategoriList.join(', ')
+                      : normalizeJenisProdukLabel(item.jenisProduk);
+
+                  return (
+                    <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="p-4">
+                        <div className="flex items-start gap-3">
+                          <div className="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
+                            {coverPhoto ? (
+                              <img
+                                src={coverPhoto}
+                                alt={item.namaUmkm}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-[#0F766E]">
+                                <Store className="w-5 h-5" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 space-y-1">
+                            <span className="font-bold text-slate-900 block">
+                              {item.namaUmkm}
+                            </span>
+                            {duplicateMatch && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
+                                <AlertTriangle className="w-3 h-3 text-amber-700 shrink-0" />
+                                <span>
+                                  Mirip toko sudah tayang: {duplicateMatch.store.namaUmkm}
+                                </span>
+                              </span>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                              <span className="text-[#0F766E] font-medium">
+                                {categoryDisplay}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums font-medium text-slate-700">
+                                {totalProdCount} Produk
+                              </span>
+                              {item.statusHalal === 'halal' && (
+                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
+                                  <Check className="w-3 h-3 shrink-0" />
+                                  <span>Halal</span>
+                                </span>
+                              )}
+                              {item.statusHalal === 'non_halal' && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-bold">
+                                  Non-Halal
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600 truncate max-w-xs">
+                              {prods.map((p) => p.nama).filter(Boolean).join(', ')}
+                            </p>
+                            {priceLabel && (
+                              <span className="text-xs font-bold text-[#0F766E] tabular-nums block">
+                                {priceLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="p-4 space-y-0.5 align-top">
+                        <span className="font-semibold block text-slate-800">
+                          {item.namaPemilik}
+                        </span>
+                        <span className="text-xs font-mono text-slate-500 flex items-center gap-1 tabular-nums">
+                          <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>{item.nomorWhatsApp}</span>
+                        </span>
+                      </td>
+
+                      <td className="p-4 align-top">
+                        <span className="font-semibold text-slate-800 block">
+                          {item.lingkungan}
+                        </span>
+                        <span className="text-xs text-slate-500 block max-w-[220px] truncate">
+                          {item.alamatLengkap}
+                        </span>
+                      </td>
+
+                      <td className="p-4 align-top">
+                        {pending ? (
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span>Menunggu Verifikasi Lurah</span>
+                            </span>
+                            {item.sumber && (
+                              <span className="block text-[11px] text-slate-500">
+                                Sumber:{' '}
+                                {item.sumber === 'pendaftaran_warga'
+                                  ? 'Pendaftaran Warga'
+                                  : 'Input Petugas'}
+                              </span>
+                            )}
+                          </div>
+                        ) : hidden ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                            <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                            <span>Disembunyikan</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs font-semibold text-[#0F766E]">
+                            Tayang di /umkm
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="p-4 text-right align-top">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {/* Tombol Verifikasi KHUSUS LURAH (super_admin) pada tab Menunggu Verifikasi */}
+                          {isLurah && pending && duplicateMatch ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleMergeToExisting(item, duplicateMatch.store)
+                                }
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <GitMerge className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span>Gabungkan Produk ke Toko Lama</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleReplaceExisting(item, duplicateMatch.store)
+                                }
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 disabled:opacity-60 text-amber-900 border border-amber-300 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                <span>Ganti Data Toko Lama</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleApproveAndPublish(item)}
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-teal-50 disabled:opacity-60 text-[#0F766E] border border-[#0F766E] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              >
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                <span>Tayangkan Terpisah</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    id: item.id,
+                                    name: item.namaUmkm,
+                                    isReject: true,
+                                  })
+                                }
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                Tolak / Hapus
+                              </button>
+                            </>
+                          ) : isLurah && pending ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleApproveAndPublish(item)}
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" />
+                                )}
+                                <span>Setujui &amp; Tayangkan</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    id: item.id,
+                                    name: item.namaUmkm,
+                                    isReject: true,
+                                  })
+                                }
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                Tolak / Hapus
+                              </button>
+                            </>
+                          ) : null}
+
+                          {/* Tombol pada tab Sudah Tayang khusus Lurah: Sembunyikan */}
+                          {isLurah && !pending && !hidden && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleHideStore(item)}
+                              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              title="Sembunyikan dari katalog publik"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>Sembunyikan</span>
+                            </button>
+                          )}
+
+                          {/* Tombol pada tab Disembunyikan khusus Lurah: Tayangkan Kembali & Hapus Permanen */}
+                          {isLurah && hidden && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleRepublishStore(item)}
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span>Tayangkan Kembali</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    id: item.id,
+                                    name: item.namaUmkm,
+                                    isReject: false,
+                                  })
+                                }
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Hapus Permanen</span>
+                              </button>
+                            </>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(item)}
+                            className="p-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#0F766E] cursor-pointer"
+                            title="Edit data UMKM"
+                            aria-label="Edit UMKM"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+
+                          {isLurah && !pending && !hidden && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  id: item.id,
+                                  name: item.namaUmkm,
+                                  isReject: false,
+                                })
+                              }
+                              className="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                              title="Hapus UMKM"
+                              aria-label="Hapus UMKM"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Form Tambah / Edit Multi-Produk UMKM */}
+      {isModalOpen && (
+        <div
+          onClick={() => setIsModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-7 shadow-2xl space-y-5 my-8 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="space-y-0.5">
+                <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+                  {editingItem ? 'Edit Data UMKM' : 'Tambah UMKM Baru'}
+                </h3>
+                {!editingItem && !isLurah && (
+                  <p className="text-xs text-amber-700 font-medium">
+                    Data akan disimpan sebagai Menunggu Verifikasi Lurah sebelum tayang di /umkm.
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+                aria-label="Tutup modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-6 text-xs sm:text-sm">
+              {/* BLOK 1 — PROFIL USAHA */}
+              <div className="space-y-4">
+                <h4 className="font-display text-sm font-bold text-slate-900 pb-1.5 border-b border-slate-100">
+                  01. Profil Usaha
+                </h4>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Nama Usaha UMKM <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={namaUmkm}
+                      onChange={(e) => setNamaUmkm(e.target.value)}
+                      placeholder="Contoh: Dapur Kue Mak Itam"
+                      required
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Nama Pemilik <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={namaPemilik}
+                      onChange={(e) => setNamaPemilik(e.target.value)}
+                      placeholder="Contoh: Ibu Siti Aminah"
+                      required
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Jenis Produk / Kategori <span className="text-rose-600">*</span>
+                    </label>
+                    <select
+                      value={jenisProduk}
+                      onChange={(e) =>
+                        handleJenisProdukChange(e.target.value as JenisProdukUmkm | '')
+                      }
+                      required
+                      className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E] ${
+                        jenisProduk ? 'text-slate-900' : 'text-slate-400'
+                      }`}
+                    >
+                      <option value="">-- Pilih Jenis Produk --</option>
+                      {JENIS_PRODUK_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt} className="text-slate-900">
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Status Kehalalan */}
+                  {(() => {
+                    const requiresHalal = jenisProduk ? isFoodOrHerbalCategory(jenisProduk) : false;
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-baseline justify-between gap-1">
+                          <label className="block font-semibold text-slate-700">
+                            Status Kehalalan{' '}
+                            {requiresHalal && <span className="text-rose-600">*</span>}
+                          </label>
+                          <span className="text-[11px] text-slate-500">
+                            {requiresHalal
+                              ? 'Wajib pilih Halal atau Non-Halal'
+                              : jenisProduk
+                              ? 'Otomatis Tidak Berlaku untuk non-makanan'
+                              : 'Pilih Jenis Produk terlebih dahulu'}
+                          </span>
+                        </div>
+                        <div
+                          role="radiogroup"
+                          aria-label="Status Kehalalan"
+                          className="grid grid-cols-3 gap-2"
+                        >
+                          {(
+                            [
+                              {
+                                value: 'halal',
+                                label: 'Halal',
+                                activeClass:
+                                  'bg-emerald-600 text-white border-emerald-600 shadow-xs',
+                                inactiveClass:
+                                  'bg-white text-slate-700 border-slate-300 hover:border-emerald-500 hover:text-emerald-700',
+                              },
+                              {
+                                value: 'non_halal',
+                                label: 'Non-Halal',
+                                activeClass:
+                                  'bg-rose-600 text-white border-rose-600 shadow-xs',
+                                inactiveClass:
+                                  'bg-white text-slate-700 border-slate-300 hover:border-rose-500 hover:text-rose-700',
+                              },
+                              {
+                                value: 'tidak_berlaku',
+                                label: 'Tidak Berlaku',
+                                activeClass:
+                                  'bg-slate-700 text-white border-slate-700 shadow-xs',
+                                inactiveClass:
+                                  'bg-white text-slate-700 border-slate-300 hover:border-slate-500',
+                              },
+                            ] as const
+                          ).map((opt) => {
+                            const isSelected = halalChoice === opt.value;
+                            const isDisabled =
+                              (requiresHalal && opt.value === 'tidak_berlaku') ||
+                              (Boolean(jenisProduk) &&
+                                !requiresHalal &&
+                                opt.value !== 'tidak_berlaku');
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={isSelected}
+                                disabled={isDisabled}
+                                onClick={() => setHalalChoice(opt.value)}
+                                className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                                  isSelected ? opt.activeClass : opt.inactiveClass
+                                } ${
+                                  isDisabled
+                                    ? 'opacity-45 cursor-not-allowed'
+                                    : 'cursor-pointer'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Lingkungan <span className="text-rose-600">*</span>
+                    </label>
+                    <select
+                      value={lingkungan}
+                      onChange={(e) => setLingkungan(e.target.value)}
+                      required
+                      className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E] ${
+                        lingkungan ? 'text-slate-900' : 'text-slate-400'
+                      }`}
+                    >
+                      <option value="">-- Pilih Lingkungan --</option>
+                      {LINGKUNGAN_ROMAWI_LIST.map((lk) => (
+                        <option key={lk} value={lk} className="text-slate-900">
+                          {lk}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Alamat Lengkap Usaha <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={alamatLengkap}
+                    onChange={(e) => setAlamatLengkap(e.target.value)}
+                    placeholder="Contoh: Jl. Tembakau Raya No. 42"
+                    required
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Nomor WhatsApp Aktif <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={nomorWhatsApp}
+                      onChange={(e) => setNomorWhatsApp(e.target.value)}
+                      onBlur={() => {
+                        if (nomorWhatsApp.trim()) {
+                          setNomorWhatsApp(normalizeWhatsAppNumber(nomorWhatsApp));
+                        }
+                      }}
+                      placeholder="0812xxxxxxxx"
+                      required
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      IG / Tautan Toko Online{' '}
+                      <span className="font-normal text-slate-400">(Opsional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={tautanTokoOnline}
+                      onChange={(e) => setTautanTokoOnline(e.target.value)}
+                      placeholder="@toko atau link marketplace"
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    />
+                  </div>
+                </div>
+
+                {tautanTokoOnline.trim() && (() => {
+                  const parsed = parseStoreLink(tautanTokoOnline);
+                  return (
+                    <div className="flex items-center gap-2 text-xs text-slate-600">
+                      <span>Pratinjau:</span>
+                      <a
+                        href={parsed.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold hover:underline"
+                        style={{ color: parsed.color }}
+                      >
+                        <StoreLinkIcon iconType={parsed.iconType} className="w-4 h-4 shrink-0" />
+                        <span>{parsed.label}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    </div>
+                  );
+                })()}
+
+                {/* Foto Toko Opsional */}
+                <div className="space-y-1.5">
+                  <label className="block font-semibold text-slate-700">
+                    Foto / Flyer Toko <span className="font-normal text-slate-400">(Opsional)</span>
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <div className="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                      {fotoToko ? (
+                        <img
+                          src={fotoToko}
+                          alt="Foto toko"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Store className="w-5 h-5 text-slate-400" />
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        id="staff-foto-toko"
+                        onChange={handleUploadFotoToko}
+                        className="sr-only"
+                      />
+                      <label
+                        htmlFor="staff-foto-toko"
+                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        {isCompressingToko ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5 text-[#0F766E]" />
+                        )}
+                        <span>{fotoToko ? 'Ganti Foto Toko' : 'Unggah Foto Toko'}</span>
+                      </label>
+                      {fotoToko && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFotoToko('');
+                            setFotoTokoSizeKb(0);
+                          }}
+                          className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                      {fotoTokoSizeKb > 0 && (
+                        <span className="text-[11px] text-slate-500 tabular-nums">
+                          {fotoTokoSizeKb} KB
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* BLOK 2 — MULTI-PRODUK (HINGGA 5) */}
+              <div className="space-y-3 pt-2 border-t border-slate-200">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-display text-sm font-bold text-slate-900">
+                    02. Daftar Produk ({produkDrafts.length} / {MAX_UMKM_PRODUCTS})
+                  </h4>
+                </div>
+
+                <div className="divide-y divide-slate-200/80">
+                  {produkDrafts.map((prod, idx) => (
+                    <div key={prod.key} className="py-3.5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-800">
+                          Produk #{idx + 1}
+                        </span>
+                        {produkDrafts.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveProduct(prod.key)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={prod.nama}
+                          onChange={(e) =>
+                            handleProductFieldChange(prod.key, 'nama', e.target.value)
+                          }
+                          placeholder="Nama produk (wajib)"
+                          required
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                        />
+                        <input
+                          type="text"
+                          value={prod.harga}
+                          onChange={(e) =>
+                            handleProductFieldChange(prod.key, 'harga', e.target.value)
+                          }
+                          placeholder="Harga (opsional, mis. 15000)"
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                          {prod.fotoUrl ? (
+                            <img
+                              src={prod.fotoUrl}
+                              alt={prod.nama || `Produk ${idx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImageIcon className="w-4 h-4 text-slate-400" />
+                          )}
+                        </div>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          id={`staff-foto-prod-${prod.key}`}
+                          onChange={(e) => handleUploadProductPhoto(prod.key, e)}
+                          className="sr-only"
+                        />
+                        <label
+                          htmlFor={`staff-foto-prod-${prod.key}`}
+                          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-dashed border-[#0F766E] bg-teal-50/40 hover:bg-teal-50 text-xs font-semibold text-[#0F766E] cursor-pointer"
+                        >
+                          {prod.isCompressing ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {prod.isCompressing
+                              ? 'Mengompres...'
+                              : prod.fotoUrl
+                              ? 'Ganti Foto'
+                              : 'Unggah Foto Produk'}
+                          </span>
+                        </label>
+                        {prod.fotoSizeKb > 0 && (
+                          <span className="text-[11px] text-slate-500 tabular-nums">
+                            {prod.fotoSizeKb} KB
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {produkDrafts.length < MAX_UMKM_PRODUCTS && (
+                  <button
+                    type="button"
+                    onClick={handleAddProduct}
+                    className="w-full min-h-[40px] px-4 py-2 rounded-xl border border-dashed border-slate-300 hover:border-[#0F766E] text-xs font-semibold text-slate-700 hover:text-[#0F766E] cursor-pointer"
+                  >
+                    + Tambah Produk Lain
+                  </button>
+                )}
+              </div>
+
+              {!editingItem && (
+                <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={isConsentChecked}
+                    onChange={(e) => setIsConsentChecked(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 accent-[#0F766E] shrink-0"
+                    required
+                  />
+                  <span className="text-xs text-slate-600 leading-relaxed">
+                    Data pelaku dan produk UMKM ini benar serta telah disetujui pemilik untuk
+                    dipublikasikan di Portal UMKM Kelurahan Mangga.
+                  </span>
+                </label>
+              )}
+
+              {errorMsg && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-medium text-rose-800 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="break-words">{errorMsg}</span>
+                </div>
+              )}
+
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting || anyCompressing}
+                  className="min-h-[42px] px-6 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white font-semibold text-xs inline-flex items-center gap-2 cursor-pointer shadow-xs"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>{isSubmitting ? 'Menyimpan...' : 'Simpan Data UMKM'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Tolak / Hapus (Khusus Lurah) */}
+      {deleteTarget && isLurah && (
+        <div
+          onClick={() => setDeleteTarget(null)}
+          className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center"
+          >
+            <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-display font-bold text-slate-900 text-base">
+                {deleteTarget.isReject ? 'Tolak & Hapus Pendaftaran?' : 'Hapus Data UMKM?'}
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Data <strong>{deleteTarget.name}</strong> akan dihapus permanen dari Firestore (
+                <code>umkm_mangga</code>).
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busyActionId === deleteTarget.id}
+                onClick={handleConfirmDelete}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+              >
+                {busyActionId === deleteTarget.id && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
+                <span>{deleteTarget.isReject ? 'Ya, Tolak & Hapus' : 'Ya, Hapus'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -6,8 +6,11 @@ import { getLocalPkkKegiatanList, PKK_KEGIATAN_COLLECTION, hasMissingKegiatanPho
 import { getLocalDasaWismaList, PKK_DASA_WISMA_COLLECTION } from './pkkDasaWismaService';
 import { getLocalPosyanduReports, hasMissingPosyanduPhotoUrls } from './pkkPosyanduService';
 import { getPosyanduFromIndexedDB, getPkkKegiatanFromIndexedDB } from './indexedDbStorage';
-import { safeGetLocalStorage } from './safeStorage';
-import { PkkBuku1Anggota, PkkBuku4Notulen, PkkBuku5Inventaris } from './pkkBukuService';
+import {
+  getLocalBuku1List,
+  getLocalBuku4List,
+  getLocalBuku5List,
+} from './pkkBukuService';
 
 export const syncPkkDeviceDataToLiveFirestore = async (
   onProgress: (msg: string) => void
@@ -63,21 +66,21 @@ export const syncPkkDeviceDataToLiveFirestore = async (
 
     // Buku 1, 4, 5
     onProgress('Menyinkronkan Buku Administrasi...');
-    const b1 = safeGetLocalStorage<PkkBuku1Anggota[]>('sikepling_pkk_buku_1_v1', []);
+    const b1 = getLocalBuku1List();
     stats.buku1.total = b1.length;
     for (const item of b1) {
       await setDoc(doc(db, 'pkk_buku_1_anggota', item.id), cleanFirestoreData(item), { merge: true });
       stats.buku1.synced++;
     }
 
-    const b4 = safeGetLocalStorage<PkkBuku4Notulen[]>('sikepling_pkk_buku_4_v1', []);
+    const b4 = getLocalBuku4List();
     stats.buku4.total = b4.length;
     for (const item of b4) {
       await setDoc(doc(db, 'pkk_buku_4_notulen', item.id), cleanFirestoreData(item), { merge: true });
       stats.buku4.synced++;
     }
 
-    const b5 = safeGetLocalStorage<PkkBuku5Inventaris[]>('sikepling_pkk_buku_5_v1', []);
+    const b5 = getLocalBuku5List();
     stats.buku5.total = b5.length;
     for (const item of b5) {
       await setDoc(doc(db, 'pkk_buku_5_inventaris', item.id), cleanFirestoreData(item), { merge: true });
@@ -115,8 +118,8 @@ export const getPkkDeviceDataSnapshot = async () => {
     pkkKeuangan: getLocalTransaksiPkk(),
     pkkKegiatan: Array.isArray(idbKegiatan) && idbKegiatan.length > 0 ? idbKegiatan : getLocalPkkKegiatanList(),
     posyandu: Array.isArray(idbPosyandu) && idbPosyandu.length > 0 ? idbPosyandu : getLocalPosyanduReports(),
-    buku1: safeGetLocalStorage<PkkBuku1Anggota[]>('sikepling_pkk_buku_1_v1', []),
-    buku4: safeGetLocalStorage<PkkBuku4Notulen[]>('sikepling_pkk_buku_4_v1', []),
-    buku5: safeGetLocalStorage<PkkBuku5Inventaris[]>('sikepling_pkk_buku_5_v1', []),
+    buku1: getLocalBuku1List(),
+    buku4: getLocalBuku4List(),
+    buku5: getLocalBuku5List(),
   };
 };

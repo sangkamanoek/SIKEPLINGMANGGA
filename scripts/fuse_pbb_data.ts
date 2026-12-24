@@ -12,7 +12,10 @@ import * as path from 'path';
 import config from '../firebase-applet-config.json';
 
 const app = initializeApp(config);
-const db = getFirestore(app, config.firestoreDatabaseId);
+const db = getFirestore(
+  app,
+  'ai-studio-remixlaporankegi-ffd5ab59-6cbc-4b0f-aaed-d527ab34bb85'
+);
 
 interface RawSpptItem {
   id: string;

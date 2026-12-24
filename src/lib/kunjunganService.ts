@@ -14,7 +14,6 @@ import {
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc, resilientDeleteDoc, isDocQueuedForWrite } from './firestoreWriteQueue';
 import { ensureCompactDataUrl } from './imageCompressor';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import {
   getVisitsFromIndexedDB,
   saveVisitsToIndexedDB,
@@ -66,7 +65,7 @@ export interface KunjunganWargaData {
 }
 
 let memoryKunjungan: KunjunganWargaData[] = [];
-let deletedKunjunganIdsCache: string[] = safeGetLocalStorage<string[]>(KUNJUNGAN_DELETED_KEY, []);
+let deletedKunjunganIdsCache: string[] = [];
 const visitPhotoCache = new Map<string, string>();
 const recentlySavedVisitIds = new Set<string>();
 
@@ -177,23 +176,12 @@ export const markKunjunganDeleted = (id: string): void => {
   if (!current.includes(id)) {
     current.push(id);
     deletedKunjunganIdsCache = current;
-    safeSetLocalStorage(KUNJUNGAN_DELETED_KEY, JSON.stringify(current));
   }
 };
 
 export const getLocalKunjunganList = (): KunjunganWargaData[] => {
   const deletedSet = new Set(getDeletedKunjunganIds());
-  const memValid = memoryKunjungan.filter((x) => x && x.id && !deletedSet.has(x.id));
-  const stored = safeGetLocalStorage<KunjunganWargaData[]>(KUNJUNGAN_STORAGE_KEY, []);
-  if (Array.isArray(stored) && stored.length > 0) {
-    const cleaned = stored.filter((x) => x && x.id && !deletedSet.has(x.id));
-    // safeSetLocalStorage strips base64 fotoUrl when payload > 250KB; always preserve full photos from memoryKunjungan
-    const merged = mergeVisitListPreservingPhotos(cleaned, memValid);
-    memoryKunjungan = merged;
-    return merged;
-  }
-  if (memValid.length > 0) return memValid;
-  return [];
+  return memoryKunjungan.filter((x) => x && x.id && !deletedSet.has(x.id));
 };
 
 function stripKunjunganMediaForBroadcast(items: KunjunganWargaData[]): KunjunganWargaData[] {
@@ -212,7 +200,6 @@ export const setLocalKunjunganList = (items: KunjunganWargaData[]): void => {
   const cleaned = items.filter((x) => x && x.id && !deletedSet.has(x.id));
   const preserved = mergeVisitListPreservingPhotos(cleaned, memoryKunjungan);
   memoryKunjungan = preserved;
-  safeSetLocalStorage(KUNJUNGAN_STORAGE_KEY, JSON.stringify(preserved), { skipIdbMirror: true });
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('kunjungan-data-updated'));
   }
@@ -507,29 +494,12 @@ export const syncKunjunganToLaporanHarian = async (
     );
   }
 
-  const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
-
   if (dayVisits.length > 0) {
-    let existingReport = localReports.find((r) => r?.id === reportId);
-    const existingHasValid = Boolean(
-      existingReport?.dokumentasiFoto?.some((f) => f && hasValidVisitPhoto(f.url))
-    );
-    if (!existingHasValid) {
-      try {
-        const idbReport = await getSingleReportFromIndexedDB(reportId);
-        if (idbReport) {
-          existingReport = existingReport
-            ? {
-                ...existingReport,
-                dokumentasiFoto: mergeFotoArraysPreservingUrls(
-                  idbReport.dokumentasiFoto,
-                  existingReport.dokumentasiFoto
-                ),
-              }
-            : idbReport;
-        }
-      } catch {}
-    }
+    let existingReport: LaporanHarianItem | undefined;
+    try {
+      const idbReport = await getSingleReportFromIndexedDB(reportId);
+      if (idbReport) existingReport = idbReport;
+    } catch {}
 
     const { reportItem, signature } = computeKunjunganDailyReport(
       resolved,
@@ -538,17 +508,6 @@ export const syncKunjunganToLaporanHarian = async (
       existingReport
     );
     lastReconciledKunjunganSignatures.set(reportId, signature);
-
-    try {
-      const idx = localReports.findIndex((r) => r?.id === reportId);
-      const updatedLocal =
-        idx >= 0
-          ? localReports.map((r) => (r?.id === reportId ? reportItem : r))
-          : [reportItem, ...localReports];
-      safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(updatedLocal), {
-        skipIdbMirror: true,
-      });
-    } catch {}
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
@@ -561,34 +520,6 @@ export const syncKunjunganToLaporanHarian = async (
     await persistReportRemoteAndIdb(reportItem);
   } else {
     lastReconciledKunjunganSignatures.delete(reportId);
-    try {
-      const cleanedLocal = localReports
-        .filter((r) => r && r.id && r.id !== reportId)
-        .map((r) => {
-          const matchesTarget =
-            r.keplingId === resolved.resolvedKeplingId &&
-            (r.tanggal === tanggalIso || r.tanggalLaporan === tanggalIso);
-          if (matchesTarget && r.kinerja?.kegiatanLainnya?.includes(KUNJUNGAN_LAPORAN_PREFIX)) {
-            const filteredLines = r.kinerja.kegiatanLainnya
-              .split('\n')
-              .filter((line) => !line.includes(KUNJUNGAN_LAPORAN_PREFIX))
-              .map((line) => line.replace(/^•\s*/, '').trim())
-              .filter(Boolean);
-            return {
-              ...r,
-              kinerja: {
-                ...r.kinerja,
-                kegiatanLainnya: filteredLines.join('\n• '),
-              },
-            };
-          }
-          return r;
-        });
-
-      safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(cleanedLocal), {
-        skipIdbMirror: true,
-      });
-    } catch {}
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
@@ -768,15 +699,7 @@ export const syncAllKunjunganToLaporanHarian = async (
 
     if (toUpsert.length === 0) return 0;
 
-    // 1. Update LocalStorage & UI state atomically in one dispatch (0ms)
-    try {
-      const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
-      const upsertMap = new Map<string, LaporanHarianItem>(toUpsert.map((r) => [r.id, r]));
-      const nextLocal = localReports.filter((r) => r && r.id && !upsertMap.has(r.id));
-      safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify([...toUpsert, ...nextLocal]), {
-        skipIdbMirror: true,
-      });
-    } catch {}
+    // 1. Update UI state via event dispatch (no localStorage mirror)
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(

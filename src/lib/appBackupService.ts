@@ -1,5 +1,5 @@
-import { db } from './firebase';
-import { collection, doc, setDoc, getDocs } from 'firebase/firestore';
+import { db, isFirestoreQuotaCooldownActive, isQuotaExhaustedError, markFirestoreQuotaExhausted } from './firebase';
+import { doc, setDoc } from 'firebase/firestore';
 import { fetchReportsFromFirestore, saveReportToFirestore, saveSyncAuditLog } from './firestoreService';
 import { fetchPbbSpptFromFirestore, DEFAULT_PBB_YEAR, getLocalSpptForYear, savePbbSpptToFirestore } from './pbbService';
 import { fetchPkkKeuanganFromServer, fetchPkkKegiatanFromServer, saveTransaksiPkk } from './pkkKeuanganService';
@@ -58,8 +58,16 @@ export async function createFullApplicationBackup(googleAccessToken?: string): P
   backupPayload: FullAppBackupPayload;
   driveLink?: string;
 }> {
-  const timestampIso = '2026-10-03T23:00:00+07:00';
-  const timestampFormatted = '3 Oktober 2026 Pukul 23.00 WIB';
+  const now = new Date();
+  const timestampIso = now.toISOString();
+  const timestampFormatted = now.toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }) + ' WIB';
+  const fileStamp = now.toISOString().replace(/[:.]/g, '-').slice(0, 19);
 
   // 1. Gather all collections
   const [reports, pbbList, pkkKeuangan, pkkKegiatan, suratList] = await Promise.all([
@@ -73,7 +81,7 @@ export async function createFullApplicationBackup(googleAccessToken?: string): P
   const backupPayload: FullAppBackupPayload = {
     timestamp: timestampIso,
     timestampFormatted,
-    version: '1.0.0-PROD',
+    version: '2.0.0-PROD',
     appTitle: 'SI-MANGGA (Sistem Informasi & Administrasi Kelurahan Mangga)',
     kelurahan: 'Kelurahan Mangga',
     summary: {
@@ -94,37 +102,45 @@ export async function createFullApplicationBackup(googleAccessToken?: string): P
     },
   };
 
-  // 2. Save Backup to Firestore
-  const backupDocId = 'backup_20261003_230000';
+  // 2. Save Backup to Firestore (chunked to stay far below 1 MiB document limit)
+  const backupDocId = `backup_${fileStamp}`;
   try {
-    if (db) {
+    if (db && !isFirestoreQuotaCooldownActive()) {
+      const jsonChunks = chunkJsonSafely(sanitizeForFirestore(backupPayload));
       await setDoc(doc(db, BACKUP_COLLECTION, backupDocId), {
-        ...backupPayload,
-        createdAt: new Date().toISOString(),
+        backupId: backupDocId,
+        timestamp: timestampIso,
+        timestampFormatted,
+        version: '2.0.0-CHUNKED',
+        summary: backupPayload.summary,
+        chunkCount: jsonChunks.length,
+        createdAt: timestampIso,
         createdByName: 'Sistem Pencadangan Otomatis',
       });
+      for (let i = 0; i < jsonChunks.length; i++) {
+        await setDoc(doc(db, BACKUP_COLLECTION, backupDocId, 'chunks', String(i).padStart(4, '0')), {
+          index: i,
+          data: jsonChunks[i],
+          createdAt: timestampIso,
+        });
+      }
     }
   } catch (err) {
+    if (isQuotaExhaustedError(err)) markFirestoreQuotaExhausted(err);
     console.warn('Firestore backup note:', err);
   }
 
-  // 3. Save Backup to Local Storage / IndexedDB
+  // 3. Save compact metadata to Local Storage
   try {
-    safeSetLocalStorage('sikepling_full_backup_20261003_2300', JSON.stringify(backupPayload));
+    safeSetLocalStorage(
+      'sikepling_last_full_backup_meta',
+      JSON.stringify({ backupDocId, timestampIso, timestampFormatted, summary: backupPayload.summary })
+    );
   } catch {}
 
   // 4. Download local JSON backup file
   try {
-    const jsonStr = JSON.stringify(backupPayload, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `CADANGAN_SISTEM_SI_MANGGA_3_OKTOBER_2026_2300WIB.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    triggerJsonDownload(backupPayload, `CADANGAN_SISTEM_SI_MANGGA_${fileStamp}.json`);
   } catch (e) {
     console.warn('Auto download note:', e);
   }
@@ -136,7 +152,7 @@ export async function createFullApplicationBackup(googleAccessToken?: string): P
       const driveRes = await uploadBackupToGoogleDrive(
         googleAccessToken,
         backupPayload,
-        `CADANGAN_SISTEM_SI_MANGGA_3_OKTOBER_2026_2300WIB.json`
+        `CADANGAN_SISTEM_SI_MANGGA_${fileStamp}.json`
       );
       driveLink = driveRes.webViewLink;
     } catch (driveErr) {
@@ -146,8 +162,8 @@ export async function createFullApplicationBackup(googleAccessToken?: string): P
 
   return {
     success: true,
-    message: `Cadangan data lengkap tanggal 3 Oktober 2026 Pukul 23.00 WIB berhasil dibuat di Cloud Firestore, Penyimpanan Lokal, dan ${
-      driveLink ? 'Google Drive' : 'Berkas Unduhan Sistem'
+    message: `Cadangan data lengkap (${timestampFormatted}) berhasil dibuat di ${
+      driveLink ? 'Google Drive & Cloud Firestore' : 'Berkas Unduhan Sistem & Cloud Firestore'
     }!`,
     backupPayload,
     driveLink,
@@ -277,84 +293,212 @@ function getOrInitDeviceId(): string {
   return dId;
 }
 
-export async function saveSuperAdminDeviceDataToFirestore(createdByName: string = 'Super Admin'): Promise<{
+const MAX_FIRESTORE_CHUNK_CHARS = 300_000;
+
+function sanitizeForFirestore(value: any): any {
+  if (value === undefined) return null;
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    if (typeof value === 'number' && !Number.isFinite(value)) return 0;
+    return value;
+  }
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeForFirestore(item));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        out[k] = sanitizeForFirestore(v);
+      }
+    }
+    return out;
+  }
+  return String(value);
+}
+
+function chunkJsonSafely(payload: any, maxChars: number = MAX_FIRESTORE_CHUNK_CHARS): string[] {
+  const serialized = JSON.stringify(payload);
+  if (serialized.length <= maxChars) return [serialized];
+  const chunks: string[] = [];
+  for (let i = 0; i < serialized.length; i += maxChars) {
+    chunks.push(serialized.slice(i, i + maxChars));
+  }
+  return chunks;
+}
+
+function triggerJsonDownload(payload: any, filename: string): void {
+  const jsonStr = JSON.stringify(payload, null, 2);
+  const blob = new Blob([jsonStr], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadDeviceSnapshotJson(): Promise<{
+  success: boolean;
+  message: string;
+  filename: string;
+}> {
+  const snapshot = await getSuperAdminDeviceDataSnapshot();
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const filename = `SNAPSHOT_SI_MANGGA_${stamp}.json`;
+  triggerJsonDownload(snapshot, filename);
+  await saveSyncAuditLog({
+    timestamp: new Date().toISOString(),
+    actor: 'Super Admin',
+    action: 'BACKUP_JSON_DOWNLOAD',
+    status: 'success',
+    details: snapshot.summary,
+    summary: JSON.stringify(snapshot.summary),
+    deviceInfo: JSON.stringify(snapshot.deviceInfo),
+  });
+  return {
+    success: true,
+    filename,
+    message: `File cadangan lokal "${filename}" berhasil diunduh.`,
+  };
+}
+
+export async function saveSuperAdminDeviceDataToFirestore(
+  createdByName: string = 'Super Admin',
+  onProgress?: (msg: string) => void
+): Promise<{
   success: boolean;
   message: string;
   backupId: string;
+  chunkCount?: number;
+  quotaExceeded?: boolean;
   summary: DeviceBackupPayload['summary'];
 }> {
+  const emptySummary: DeviceBackupPayload['summary'] = {
+    reportsCount: 0,
+    familyCount: 0,
+    pbbCount: 0,
+    visitsCount: 0,
+    historyCount: 0,
+    pkkKeuanganCount: 0,
+    pkkKegiatanCount: 0,
+    pkkDasaWismaCount: 0,
+    suratCount: 0,
+    polygonsCount: 0,
+    housesCount: 0,
+    roadsCount: 0,
+  };
+
   try {
+    onProgress?.('Membaca & membersihkan data lokal perangkat...');
     const dataSnapshot = await getSuperAdminDeviceDataSnapshot();
+    const sanitizedData = sanitizeForFirestore(dataSnapshot.data);
+    const jsonChunks = chunkJsonSafely(sanitizedData);
+    const totalBytesApprox = jsonChunks.reduce((acc, c) => acc + c.length, 0);
     const backupId = `dev_backup_${Date.now()}`;
+    const deviceId = getOrInitDeviceId();
 
     if (!db) {
-      throw new Error('Database Firestore tidak terhubung');
+      throw new Error('Koneksi database Firestore tidak tersedia.');
     }
 
+    if (isFirestoreQuotaCooldownActive()) {
+      await saveSyncAuditLog({
+        timestamp: new Date().toISOString(),
+        actor: createdByName,
+        action: 'BACKUP_SAVE_SKIPPED_QUOTA',
+        status: 'failed',
+        errorMessage: 'Kuota harian Firestore sedang penuh (mode hemat aktif). Gunakan Unduh File JSON.',
+        deviceInfo: JSON.stringify(dataSnapshot.deviceInfo),
+      });
+      return {
+        success: false,
+        quotaExceeded: true,
+        backupId: '',
+        summary: dataSnapshot.summary,
+        message:
+          'Kuota harian Firestore sedang tercapai sehingga snapshot cloud dijeda sementara. Klik "Unduh File JSON" untuk menyimpan cadangan lengkap secara lokal.',
+      };
+    }
+
+    // 1. Write compact manifest document (always well below 1 MiB)
+    onProgress?.(`Menyimpan manifes cadangan (${jsonChunks.length} paket data)...`);
     const backupDocRef = doc(db, 'superadmin_device_backups', backupId);
     await setDoc(backupDocRef, {
-      ...dataSnapshot,
       backupId,
+      deviceId,
+      version: '2.0.0-CHUNKED',
+      deviceInfo: sanitizeForFirestore(dataSnapshot.deviceInfo),
+      summary: sanitizeForFirestore(dataSnapshot.summary),
+      chunkCount: jsonChunks.length,
+      totalBytesApprox,
       createdAt: new Date().toISOString(),
       createdByName,
     });
 
-    // Save simple sync audit log
-    const dId = getOrInitDeviceId();
+    // 2. Write chunk documents sequentially so each doc stays safely under 350 KB
+    for (let i = 0; i < jsonChunks.length; i++) {
+      onProgress?.(`Menyimpan paket snapshot ${i + 1} dari ${jsonChunks.length}...`);
+      const chunkRef = doc(db, 'superadmin_device_backups', backupId, 'chunks', String(i).padStart(4, '0'));
+      await setDoc(chunkRef, {
+        backupId,
+        index: i,
+        totalChunks: jsonChunks.length,
+        payload: jsonChunks[i],
+        createdAt: new Date().toISOString(),
+      });
+    }
+
     await saveSyncAuditLog({
       timestamp: new Date().toISOString(),
       actor: createdByName,
-      action: 'BACKUP_SAVE',
+      action: 'BACKUP_SAVE_CHUNKED',
       status: 'success',
-      details: dataSnapshot.summary,
-      summary: JSON.stringify(dataSnapshot.summary),
+      details: { ...dataSnapshot.summary, chunkCount: jsonChunks.length },
+      summary: `${jsonChunks.length} paket · ${Math.max(1, Math.round(totalBytesApprox / 1024))} KB`,
       deviceInfo: JSON.stringify(dataSnapshot.deviceInfo),
     });
 
     return {
       success: true,
-      message: `Cadangan data perangkat HP/Laptop berhasil disimpan di Firestore dengan ID "${backupId}"!`,
+      message: `Snapshot cadangan berhasil disimpan aman ke Firestore dalam ${jsonChunks.length} paket data (ID: ${backupId}, ~${Math.max(1, Math.round(totalBytesApprox / 1024))} KB).`,
       backupId,
+      chunkCount: jsonChunks.length,
       summary: dataSnapshot.summary,
     };
   } catch (error: any) {
-    console.error('Error saving device backup to Firestore:', error);
-    try {
-      const dId = getOrInitDeviceId();
-      await saveSyncAuditLog({
-        timestamp: new Date().toISOString(),
-        actor: createdByName,
-        action: 'BACKUP_SAVE_FAILED',
-        status: 'failed',
-        deviceInfo: JSON.stringify({
-          userAgent: navigator.userAgent,
-          platform: (navigator as any).platform || 'Unknown',
-          screenResolution: `${window.screen.width}x${window.screen.height}`,
-          language: navigator.language,
-        }),
-      });
-    } catch (e) {
-      console.error('Failed to log failure audit:', e);
+    console.error('Error saving chunked device backup to Firestore:', error);
+    const quotaHit = isQuotaExhaustedError(error);
+    if (quotaHit) {
+      markFirestoreQuotaExhausted(error);
     }
+    const readableMsg = quotaHit
+      ? 'Kuota harian tulis Firestore telah tercapai. Gunakan tombol "Unduh File JSON" untuk mengamankan cadangan lokal.'
+      : `Gagal menyimpan snapshot ke Firestore: ${error?.message || String(error)}`;
+
+    await saveSyncAuditLog({
+      timestamp: new Date().toISOString(),
+      actor: createdByName,
+      action: 'BACKUP_SAVE_FAILED',
+      status: 'failed',
+      errorMessage: readableMsg,
+      summary: readableMsg,
+      deviceInfo: JSON.stringify({
+        userAgent: navigator.userAgent,
+        platform: (navigator as any).platform || 'Unknown',
+        screenResolution: `${window.screen.width}x${window.screen.height}`,
+        language: navigator.language,
+      }),
+    }).catch(() => {});
 
     return {
       success: false,
-      message: `Gagal menyimpan data ke Firestore: ${error.message || error}`,
+      quotaExceeded: quotaHit,
+      message: readableMsg,
       backupId: '',
-      summary: {
-        reportsCount: 0,
-        familyCount: 0,
-        pbbCount: 0,
-        visitsCount: 0,
-        historyCount: 0,
-        pkkKeuanganCount: 0,
-        pkkKegiatanCount: 0,
-        pkkDasaWismaCount: 0,
-        suratCount: 0,
-        polygonsCount: 0,
-        housesCount: 0,
-        roadsCount: 0,
-      },
+      summary: emptySummary,
     };
   }
 }
@@ -393,6 +537,14 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
   };
 
   try {
+    if (isFirestoreQuotaCooldownActive()) {
+      return {
+        success: false,
+        message: 'Kuota harian Firestore sedang penuh sehingga penyelarasan live dijeda sementara. Gunakan tombol "Unduh File JSON" untuk cadangan lokal.',
+        stats,
+      };
+    }
+
     onProgress?.('Membaca data dari penyimpanan lokal perangkat...');
     const snapshot = await getSuperAdminDeviceDataSnapshot();
 

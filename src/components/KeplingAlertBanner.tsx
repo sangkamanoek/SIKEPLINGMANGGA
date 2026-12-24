@@ -8,6 +8,8 @@ import {
   ArrowRightLeft,
   Radio,
   ShieldAlert,
+  FileText,
+  AlertCircle,
 } from 'lucide-react';
 import { AlertNotificationItem } from '../hooks/useAgendaTugasRealtimeAlert';
 
@@ -28,14 +30,24 @@ export const KeplingAlertBanner: React.FC<KeplingAlertBannerProps> = ({
 
   const isPbbPindah = alert.type === 'pbb_pindah';
   const isPosko = alert.type === 'posko';
+  const isLayananSurat = alert.type === 'layanan_warga_surat';
+  const isLayananAduan = alert.type === 'layanan_warga_aduan';
 
-  const containerClasses = isPosko
+  const containerClasses = isLayananSurat
+    ? 'bg-blue-600/95 text-white border-blue-400 shadow-blue-600/30 ring-4 ring-blue-500/20'
+    : isLayananAduan
+    ? 'bg-rose-600/95 text-white border-rose-400 shadow-rose-600/30 ring-4 ring-rose-500/20'
+    : isPosko
     ? 'bg-amber-600/95 text-white border-amber-300 shadow-amber-600/30 ring-4 ring-amber-500/20'
     : isPbbPindah
     ? 'bg-indigo-600/95 text-white border-indigo-400 shadow-indigo-600/30 ring-4 ring-indigo-500/20'
     : 'bg-emerald-600/95 text-white border-emerald-400 shadow-emerald-600/30 ring-4 ring-emerald-500/20';
 
-  const iconBoxClasses = isPosko
+  const iconBoxClasses = isLayananSurat
+    ? 'bg-white text-blue-700'
+    : isLayananAduan
+    ? 'bg-white text-rose-700'
+    : isPosko
     ? 'bg-white text-amber-700'
     : isPbbPindah
     ? 'bg-white text-indigo-700'
@@ -43,26 +55,53 @@ export const KeplingAlertBanner: React.FC<KeplingAlertBannerProps> = ({
 
   const titlePillClasses = 'bg-white/20 text-white backdrop-blur-xs';
 
-  const subPillClasses = isPosko
+  const subPillClasses = isLayananSurat
+    ? 'bg-blue-700/50 text-blue-100'
+    : isLayananAduan
+    ? 'bg-rose-700/50 text-rose-100'
+    : isPosko
     ? 'bg-amber-700/50 text-amber-100'
     : isPbbPindah
     ? 'bg-indigo-700/50 text-indigo-100'
     : 'bg-emerald-700/50 text-emerald-100';
 
-  const primaryCtaClasses = isPosko
+  const primaryCtaClasses = isLayananSurat
+    ? 'bg-white hover:bg-slate-100 text-blue-900'
+    : isLayananAduan
+    ? 'bg-white hover:bg-slate-100 text-rose-900'
+    : isPosko
     ? 'bg-white hover:bg-slate-100 text-amber-900'
     : isPbbPindah
     ? 'bg-white hover:bg-slate-100 text-indigo-800'
     : 'bg-white hover:bg-slate-100 text-emerald-800';
 
-  const soundBtnClasses = isPosko
+  const soundBtnClasses = isLayananSurat
+    ? 'bg-blue-700/40 hover:bg-blue-700/60 text-white'
+    : isLayananAduan
+    ? 'bg-rose-700/40 hover:bg-rose-700/60 text-white'
+    : isPosko
     ? 'bg-amber-700/40 hover:bg-amber-700/60 text-white'
     : isPbbPindah
     ? 'bg-indigo-700/40 hover:bg-indigo-700/60 text-white'
     : 'bg-emerald-700/40 hover:bg-emerald-700/60 text-white';
 
-  const targetTab = isPbbPindah ? 'rekap_pbb' : 'agenda';
-  const targetLabel = isPosko ? 'Buka Jadwal Posko' : isPbbPindah ? 'Buka Data PBB' : 'Buka Agenda';
+  const targetTab = (isLayananSurat || isLayananAduan)
+    ? 'layanan_warga'
+    : isPbbPindah
+    ? 'rekap_pbb'
+    : isPosko
+    ? 'jadwal_posko'
+    : 'agenda';
+
+  const targetLabel = isLayananSurat
+    ? 'Periksa Berkas Surat'
+    : isLayananAduan
+    ? 'Tindak Lanjuti Aduan'
+    : isPosko
+    ? 'Buka Jadwal Posko'
+    : isPbbPindah
+    ? 'Buka Data PBB'
+    : 'Buka Agenda';
 
   return (
     <aside
@@ -78,7 +117,11 @@ export const KeplingAlertBanner: React.FC<KeplingAlertBannerProps> = ({
             <div
               className={`w-11 h-11 rounded-xl flex items-center justify-center shadow-md ${iconBoxClasses}`}
             >
-              {isPosko ? (
+              {isLayananSurat ? (
+                <FileText className="w-6 h-6 animate-pulse" />
+              ) : isLayananAduan ? (
+                <AlertCircle className="w-6 h-6 animate-pulse" />
+              ) : isPosko ? (
                 <ShieldAlert className="w-6 h-6 animate-pulse" />
               ) : isPbbPindah ? (
                 <ArrowRightLeft className="w-6 h-6 animate-pulse" />

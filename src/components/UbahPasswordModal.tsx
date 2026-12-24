@@ -87,8 +87,8 @@ export const UbahPasswordModal: React.FC<UbahPasswordModalProps> = ({
       return;
     }
 
-    if (newPassword.length < 4) {
-      setErrorMessage('Password baru minimal harus 4 karakter.');
+    if (newPassword.length < 8) {
+      setErrorMessage('Password baru minimal harus 8 karakter.');
       return;
     }
 
@@ -251,14 +251,14 @@ export const UbahPasswordModal: React.FC<UbahPasswordModalProps> = ({
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
                 <span>Kata Sandi Baru</span>
-                <span className="text-[10px] text-slate-400 font-normal">Min. 4 karakter</span>
+                <span className="text-[10px] text-slate-400 font-normal">Min. 8 karakter</span>
               </label>
               <div className="relative">
                 <input
                   type={showNew ? 'text' : 'password'}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Ketik password baru yang diinginkan..."
+                  placeholder="Minimal 8 karakter..."
                   className="w-full pl-3 pr-10 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl bg-white text-slate-900 focus:outline-emerald-600 focus:ring-1 focus:ring-emerald-600"
                   required
                 />

@@ -33,10 +33,34 @@
       ]
     },
     {
+      "collectionGroup": "reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "lingkungan", "order": "ASCENDING" },
+        { "fieldPath": "tanggalLaporan", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "kunjungan_warga",
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "lingkungan", "order": "ASCENDING" },
+        { "fieldPath": "tanggal", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "kunjungan_warga",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "nomorLingkungan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "kunjungan_warga",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "keplingId", "order": "ASCENDING" },
         { "fieldPath": "tanggal", "order": "DESCENDING" }
       ]
     },
@@ -53,6 +77,203 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "pokja", "order": "ASCENDING" },
+        { "fieldPath": "tanggal", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "pkk_keuangan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "jenis", "order": "ASCENDING" },
+        { "fieldPath": "tanggal", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "pkk_keuangan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "posAnggaran", "order": "ASCENDING" },
+        { "fieldPath": "tanggal", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "realisasi_pembangunan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "lingkunganNomor", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "realisasi_pembangunan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "lingkunganNomor", "order": "ASCENDING" },
+        { "fieldPath": "updatedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "realisasi_pembangunan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "lingkunganNomor", "order": "ASCENDING" },
+        { "fieldPath": "statusRealisasi", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "realisasi_pembangunan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "lingkunganNomor", "order": "ASCENDING" },
+        { "fieldPath": "jenisPembangunan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "realisasi_pembangunan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "statusRealisasi", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "realisasi_pembangunan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "jenisPembangunan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "nomorLingkungan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "nomorLingkungan", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "nikPemohon", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "aduan_warga",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "nomorLingkungan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "aduan_warga",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "aduan_warga",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "nomorLingkungan", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "usulan_musrenbang_2027",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "lingkungan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "usulan_musrenbang_2027",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tingkatUrgensi", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "usulan_musrenbang_2027",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "bidangUsulan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "usulan_musrenbang_2027",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "lingkungan", "order": "ASCENDING" },
+        { "fieldPath": "tingkatUrgensi", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "pbb_pindah_notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "keLingkungan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "pbb_pindah_notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "dariLingkungan", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "surat_kedinasan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "jenisSurat", "order": "ASCENDING" },
+        { "fieldPath": "tanggalSurat", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "agenda_kelurahan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "statusSelesai", "order": "ASCENDING" },
+        { "fieldPath": "tanggalKegiatan", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "jadwal_posko_kelurahan",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "jenisPosko", "order": "ASCENDING" },
         { "fieldPath": "tanggal", "order": "DESCENDING" }
       ]
     }
@@ -74,6 +295,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "pkk_kegiatan",
+      "fieldPath": "dokumentasiFoto",
+      "indexes": []
+    },
+    {
       "collectionGroup": "kunjungan_warga",
       "fieldPath": "fotoUrl",
       "indexes": []
@@ -90,6 +316,11 @@
     },
     {
       "collectionGroup": "realisasi_pembangunan",
+      "fieldPath": "fotoSebelumList",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "realisasi_pembangunan",
       "fieldPath": "fotoProsesUrl",
       "indexes": []
     },
@@ -101,6 +332,51 @@
     {
       "collectionGroup": "realisasi_pembangunan",
       "fieldPath": "fotoSesudahUrl",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "realisasi_pembangunan",
+      "fieldPath": "fotoSesudahList",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "fieldPath": "fotoKK",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "fieldPath": "fotoKTP",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "fieldPath": "fotoPengantar",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "fieldPath": "fotoPBB",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "permohonan_surat",
+      "fieldPath": "fotoPernyataan",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "aduan_warga",
+      "fieldPath": "fotoAwal",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "aduan_warga",
+      "fieldPath": "fotoTindakLanjut",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "usulan_musrenbang_2027",
+      "fieldPath": "fotoKondisi",
       "indexes": []
     }
   ]

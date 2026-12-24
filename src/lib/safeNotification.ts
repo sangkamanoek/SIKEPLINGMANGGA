@@ -25,7 +25,7 @@ export const showSafeNotification = (title: string = 'SI-MANGGA', options?: Noti
   if (Notification.permission === 'granted') {
     try {
       new Notification(title, {
-        icon: '/logo_pemko_medan.png',
+        icon: '/logo-pemko-96.png',
         badge: '/icon-192.png',
         ...options,
       });
@@ -37,7 +37,7 @@ export const showSafeNotification = (title: string = 'SI-MANGGA', options?: Noti
       if (permission === 'granted') {
         try {
           new Notification(title, {
-            icon: '/logo_pemko_medan.png',
+            icon: '/logo-pemko-96.png',
             badge: '/icon-192.png',
             ...options,
           });

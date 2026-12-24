@@ -36,7 +36,7 @@ import {
   Coins,
 } from 'lucide-react';
 import { compressImageFile, ensureCompactDataUrl } from '../lib/imageCompressor';
-import * as XLSX from 'xlsx';
+
 import JSZip from 'jszip';
 import {
   ResponsiveContainer,
@@ -466,8 +466,9 @@ export const KunjunganHarianView: React.FC<KunjunganHarianViewProps> = ({
     if (onShowToast) onShowToast('Rekap Kunjungan WA berhasil disalin!', 'success');
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
+      const XLSX = await import('xlsx');
       const rows = filteredVisits.map((v, idx) => ({
         No: idx + 1,
         Tanggal: v.tanggal,
@@ -541,6 +542,7 @@ export const KunjunganHarianView: React.FC<KunjunganHarianViewProps> = ({
   const handleDownloadZip = async () => {
     try {
       if (onShowToast) onShowToast('Menyiapkan paket ZIP berkas dan foto...', 'info');
+      const XLSX = await import('xlsx');
       const zip = new JSZip();
 
       // 1. Add Excel file to ZIP

@@ -31,7 +31,7 @@ import {
   Bell,
   Lock,
 } from 'lucide-react';
-import pptxgen from 'pptxgenjs';
+import type pptxgenType from 'pptxgenjs';
 import { CURRENT_APP_VERSION, CURRENT_RELEASE_DATE } from '../lib/appVersionService';
 
 interface PanduanPPTModalProps {
@@ -680,6 +680,7 @@ export const PanduanPPTModal: React.FC<PanduanPPTModalProps> = ({ isOpen, onClos
 
       const bannerBase64 = await getImageBase64(BANNER_IMAGE_PATH);
 
+      const { default: pptxgen } = await import('pptxgenjs');
       const pptx = new pptxgen();
       pptx.author = 'Kelurahan Mangga, Kota Medan';
       pptx.company = 'Pemerintah Kota Medan';
@@ -690,7 +691,7 @@ export const PanduanPPTModal: React.FC<PanduanPPTModalProps> = ({ isOpen, onClos
       pptx.layout = 'WIDESCREEN';
 
       const addStandardSlideHeader = (
-        slide: pptxgen.Slide,
+        slide: pptxgenType.Slide,
         slideNumber: string,
         title: string,
         subtitle: string,

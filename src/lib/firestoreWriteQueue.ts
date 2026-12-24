@@ -12,10 +12,7 @@ import {
   deleteWriteQueueItemIDB,
 } from './indexedDbStorage';
 
-const QUEUE_LOCAL_KEY = 'sikepling_firestore_write_queue_v1';
-const DEFAULT_WRITE_TIMEOUT_MS = 8500;
-const MAX_LOCAL_QUEUE_ITEM_CHARS = 120_000;
-const MAX_QUEUE_LENGTH = 500;
+const DEFAULT_WRITE_TIMEOUT_MS = 10000;
 
 let isFlushingQueue = false;
 let memoryPendingCount = 0;
@@ -30,45 +27,24 @@ function stripUndefinedDeep(data: any): any {
   if (typeof data !== 'object') return data;
   const cleaned: any = {};
   for (const key of Object.keys(data)) {
-    if (data[key] !== undefined) {
-      cleaned[key] = typeof data[key] === 'object' ? stripUndefinedDeep(data[key]) : data[key];
+    const val = data[key];
+    if (val === undefined) {
+      cleaned[key] = '';
+    } else if (typeof val === 'object' && val !== null) {
+      cleaned[key] = stripUndefinedDeep(val);
+    } else {
+      cleaned[key] = val;
     }
   }
   return cleaned;
 }
 
-function readLocalQueue(): QueuedWriteRecord[] {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(QUEUE_LOCAL_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeLocalQueue(records: QueuedWriteRecord[]): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    // Keep only lightweight entries in localStorage; heavy entries (>120KB) live safely in IndexedDB
-    const lightRecords = records.slice(0, MAX_QUEUE_LENGTH).map((rec) => {
-      if (!rec.payload) return rec;
-      try {
-        const str = JSON.stringify(rec.payload);
-        if (str.length > MAX_LOCAL_QUEUE_ITEM_CHARS) {
-          return { ...rec, payload: undefined, storedInIdbOnly: true } as QueuedWriteRecord;
-        }
-      } catch {
-        return { ...rec, payload: undefined, storedInIdbOnly: true } as QueuedWriteRecord;
-      }
-      return rec;
-    });
-    localStorage.setItem(QUEUE_LOCAL_KEY, JSON.stringify(lightRecords));
-  } catch {
-    // Ignore localStorage quota failures; IndexedDB holds full queue
-  }
+function formatFirestoreWriteError(err: any, fallback: string): Error {
+  const code = err?.code ? `[${err.code}] ` : '';
+  const msg = err?.message || fallback;
+  const wrapped = new Error(`${code}${msg}`);
+  if (err?.code) (wrapped as any).code = err.code;
+  return wrapped;
 }
 
 function emitQueueUpdated(pendingCount: number): void {
@@ -87,53 +63,39 @@ function emitQueueUpdated(pendingCount: number): void {
 export async function refreshPendingSyncCount(): Promise<number> {
   try {
     const idbItems = await getAllWriteQueueItemsIDB();
-    const localItems = readLocalQueue();
     const keySet = new Set<string>();
     idbItems.forEach((x) => x?.key && keySet.add(x.key));
-    localItems.forEach((x) => x?.key && !x.storedInIdbOnly && keySet.add(x.key));
     emitQueueUpdated(keySet.size);
     return keySet.size;
   } catch {
-    const count = readLocalQueue().length;
-    emitQueueUpdated(count);
-    return count;
+    emitQueueUpdated(0);
+    return 0;
   }
 }
 
 export function getPendingSyncCount(): number {
-  if (memoryPendingCount > 0) return memoryPendingCount;
-  return readLocalQueue().length;
+  return memoryPendingCount;
 }
 
-export function isDocQueuedForWrite(colName: string, docId: string): boolean {
-  if (!colName || !docId) return false;
-  const targetKey = `${colName}::${docId}`;
-  return readLocalQueue().some((rec) => rec && rec.key === targetKey && rec.op === 'set');
+export function isDocQueuedForWrite(_colName: string, _docId: string): boolean {
+  return false;
 }
 
 async function enqueueWrite(record: QueuedWriteRecord): Promise<void> {
   try {
     await putWriteQueueItemIDB(record).catch(() => {});
-    const current = readLocalQueue().filter((x) => x && x.key !== record.key);
-    current.unshift(record);
-    writeLocalQueue(current);
     await refreshPendingSyncCount();
   } catch {
-    // Fallback
+    // ignore
   }
 }
 
 async function removeQueuedWrite(key: string): Promise<void> {
   try {
     await deleteWriteQueueItemIDB(key).catch(() => {});
-    const current = readLocalQueue();
-    const filtered = current.filter((x) => x && x.key !== key);
-    if (filtered.length !== current.length) {
-      writeLocalQueue(filtered);
-    }
     await refreshPendingSyncCount();
   } catch {
-    // Fallback
+    // ignore
   }
 }
 
@@ -144,9 +106,9 @@ export interface ResilientWriteResult {
 }
 
 /**
- * Reliable Firestore setDoc with weak-signal timeout guard, quota-cooldown protection,
- * and automatic persistent retry queue (IndexedDB + LocalStorage).
- * Never hangs the UI indefinitely on poor 2G/3G connections and never silently loses user edits.
+ * Direct Firestore setDoc wrapper.
+ * Sanitizes payloads (zero `undefined`), never stores app data in localStorage,
+ * and throws real Firebase error code + message whenever Firestore rejects a write.
  */
 export async function resilientSetDoc(
   colName: string,
@@ -155,7 +117,7 @@ export async function resilientSetDoc(
   options?: { merge?: boolean; timeoutMs?: number }
 ): Promise<ResilientWriteResult> {
   if (!colName || !docId) {
-    return { synced: false, queued: false, reason: 'invalid-ref' };
+    throw new Error('[invalid-argument] Referensi koleksi atau ID dokumen tidak valid.');
   }
 
   const key = `${colName}::${docId}`;
@@ -163,42 +125,27 @@ export async function resilientSetDoc(
   const timeoutMs = options?.timeoutMs ?? DEFAULT_WRITE_TIMEOUT_MS;
   const sanitized = stripUndefinedDeep(data);
 
-  const record: QueuedWriteRecord = {
-    key,
-    op: 'set',
-    colName,
-    docId,
-    payload: sanitized,
-    merge,
-    enqueuedAt: Date.now(),
-    attempts: 0,
-  };
-
   if (!db) {
-    await enqueueWrite(record);
-    return { synced: false, queued: true, reason: 'db-unavailable' };
+    throw new Error('[firestore-unavailable] Koneksi Cloud Firestore belum tersedia.');
   }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    await enqueueWrite(record);
-    return { synced: false, queued: true, reason: 'offline' };
+    throw new Error('[unavailable] Perangkat sedang offline. Sambungkan internet untuk menyimpan ke Firestore.');
   }
 
   if (isFirestoreQuotaCooldownActive()) {
-    await enqueueWrite(record);
-    return { synced: false, queued: true, reason: 'quota-cooldown' };
+    throw new Error('[resource-exhausted] Kuota harian Firestore sedang jeda. Coba lagi beberapa saat.');
   }
 
   let settled = false;
   const docRef = doc(db, colName, docId);
   const writePromise = setDoc(docRef, sanitized, { merge });
 
-  return new Promise<ResilientWriteResult>((resolve) => {
-    const timer = setTimeout(async () => {
+  return new Promise<ResilientWriteResult>((resolve, reject) => {
+    const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      await enqueueWrite(record);
-      resolve({ synced: false, queued: true, reason: 'weak-signal-timeout' });
+      reject(new Error(`[deadline-exceeded] Koneksi ke Firestore timeout saat menyimpan ke ${colName}/${docId}.`));
     }, timeoutMs);
 
     writePromise
@@ -210,29 +157,22 @@ export async function resilientSetDoc(
           resolve({ synced: true, queued: false });
         }
       })
-      .catch(async (err: any) => {
+      .catch((err: any) => {
         clearTimeout(timer);
         if (isQuotaExhaustedError(err)) {
           markFirestoreQuotaExhausted(err);
         }
-        await enqueueWrite({
-          ...record,
-          lastError: err?.message || String(err),
-        });
         if (!settled) {
           settled = true;
-          resolve({
-            synced: false,
-            queued: true,
-            reason: err?.message || 'write-error',
-          });
+          reject(formatFirestoreWriteError(err, `Gagal menyimpan dokumen ke ${colName}/${docId}.`));
         }
       });
   });
 }
 
 /**
- * Reliable Firestore deleteDoc with weak-signal timeout guard and persistent retry queue.
+ * Direct Firestore deleteDoc wrapper.
+ * Never stores tombstones in localStorage and throws real Firebase errors on failure.
  */
 export async function resilientDeleteDoc(
   colName: string,
@@ -240,45 +180,33 @@ export async function resilientDeleteDoc(
   options?: { timeoutMs?: number }
 ): Promise<ResilientWriteResult> {
   if (!colName || !docId) {
-    return { synced: false, queued: false, reason: 'invalid-ref' };
+    throw new Error('[invalid-argument] Referensi koleksi atau ID dokumen tidak valid.');
   }
 
   const key = `${colName}::${docId}`;
   const timeoutMs = options?.timeoutMs ?? DEFAULT_WRITE_TIMEOUT_MS;
-  const record: QueuedWriteRecord = {
-    key,
-    op: 'delete',
-    colName,
-    docId,
-    enqueuedAt: Date.now(),
-    attempts: 0,
-  };
 
   if (!db) {
-    await enqueueWrite(record);
-    return { synced: false, queued: true, reason: 'db-unavailable' };
+    throw new Error('[firestore-unavailable] Koneksi Cloud Firestore belum tersedia.');
   }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    await enqueueWrite(record);
-    return { synced: false, queued: true, reason: 'offline' };
+    throw new Error('[unavailable] Perangkat sedang offline. Sambungkan internet untuk menghapus data di Firestore.');
   }
 
   if (isFirestoreQuotaCooldownActive()) {
-    await enqueueWrite(record);
-    return { synced: false, queued: true, reason: 'quota-cooldown' };
+    throw new Error('[resource-exhausted] Kuota harian Firestore sedang jeda. Coba lagi beberapa saat.');
   }
 
   let settled = false;
   const docRef = doc(db, colName, docId);
   const deletePromise = deleteDoc(docRef);
 
-  return new Promise<ResilientWriteResult>((resolve) => {
-    const timer = setTimeout(async () => {
+  return new Promise<ResilientWriteResult>((resolve, reject) => {
+    const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      await enqueueWrite(record);
-      resolve({ synced: false, queued: true, reason: 'weak-signal-timeout' });
+      reject(new Error(`[deadline-exceeded] Koneksi ke Firestore timeout saat menghapus ${colName}/${docId}.`));
     }, timeoutMs);
 
     deletePromise
@@ -290,22 +218,14 @@ export async function resilientDeleteDoc(
           resolve({ synced: true, queued: false });
         }
       })
-      .catch(async (err: any) => {
+      .catch((err: any) => {
         clearTimeout(timer);
         if (isQuotaExhaustedError(err)) {
           markFirestoreQuotaExhausted(err);
         }
-        await enqueueWrite({
-          ...record,
-          lastError: err?.message || String(err),
-        });
         if (!settled) {
           settled = true;
-          resolve({
-            synced: false,
-            queued: true,
-            reason: err?.message || 'delete-error',
-          });
+          reject(formatFirestoreWriteError(err, `Gagal menghapus dokumen ${colName}/${docId}.`));
         }
       });
   });
@@ -333,14 +253,8 @@ export async function flushFirestoreWriteQueue(): Promise<{
 
   try {
     const idbRecords = await getAllWriteQueueItemsIDB();
-    const localRecords = readLocalQueue();
     const mergedMap = new Map<string, QueuedWriteRecord>();
 
-    localRecords.forEach((rec) => {
-      if (rec && rec.key && !rec.storedInIdbOnly) {
-        mergedMap.set(rec.key, rec);
-      }
-    });
     idbRecords.forEach((rec) => {
       if (rec && rec.key) {
         mergedMap.set(rec.key, rec);

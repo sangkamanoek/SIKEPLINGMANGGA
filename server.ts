@@ -9,7 +9,7 @@ const PORT = isProd && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 // Performance-Optimized Cache Headers: Cache hashed static assets, keep API and HTML fresh
 app.use((req, res, next) => {
-  if (req.path.startsWith('/assets/') || req.path.match(/\.(png|jpg|jpeg|svg|ico|webp|woff2?)$/i)) {
+  if ((req.path.startsWith('/assets/') || req.path.match(/\.(png|jpg|jpeg|svg|ico|webp|woff2?)$/i)) && !req.path.includes('logo_pemko_medan')) {
     res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
   } else {
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');
@@ -2089,6 +2089,308 @@ Kembalikan HANYA teks hasil perbaikan tanpa penjelasan tambahan atau tanda kutip
   } catch (err: any) {
     console.error('Error in /api/gemini/formalize-pkk:', err);
     return res.status(500).json({ success: false, message: 'Gagal memproses teks dengan AI.' });
+  }
+});
+
+// =========================================================================
+// USULAN MUSRENBANG KELURAHAN MANGGA 2027 API (SERVER PERSISTENCE + WEBHOOK)
+// =========================================================================
+const MUSRENBANG_FILE = path.join(DATA_DIR, 'musrenbang_2027.json');
+const MUSRENBANG_CONFIG_FILE = path.join(DATA_DIR, 'musrenbang_config.json');
+
+const loadMusrenbangItems = (): any[] => {
+  try {
+    if (fs.existsSync(MUSRENBANG_FILE)) {
+      const content = fs.readFileSync(MUSRENBANG_FILE, 'utf-8');
+      const parsed = JSON.parse(content);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (err) {
+    console.error('Error reading musrenbang_2027.json:', err);
+  }
+  return [];
+};
+
+const saveMusrenbangItemsToDisk = (items: any[]) => {
+  try {
+    fs.writeFileSync(MUSRENBANG_FILE, JSON.stringify(items, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Error saving musrenbang_2027.json:', err);
+  }
+};
+
+interface MusrenbangServerConfig {
+  webhookUrl: string;
+  spreadsheetUrl?: string;
+  isLocked?: boolean;
+  lockedAt?: string;
+  lockedBy?: string;
+  lockMessage?: string;
+  updatedAt?: string;
+}
+
+const loadMusrenbangConfig = (): MusrenbangServerConfig => {
+  try {
+    if (fs.existsSync(MUSRENBANG_CONFIG_FILE)) {
+      const content = fs.readFileSync(MUSRENBANG_CONFIG_FILE, 'utf-8');
+      const parsed = JSON.parse(content);
+      return {
+        webhookUrl: typeof parsed?.webhookUrl === 'string' ? parsed.webhookUrl : '',
+        spreadsheetUrl: typeof parsed?.spreadsheetUrl === 'string' ? parsed.spreadsheetUrl : '',
+        isLocked: Boolean(parsed?.isLocked),
+        lockedAt: typeof parsed?.lockedAt === 'string' ? parsed.lockedAt : undefined,
+        lockedBy: typeof parsed?.lockedBy === 'string' ? parsed.lockedBy : undefined,
+        lockMessage: typeof parsed?.lockMessage === 'string' ? parsed.lockMessage : undefined,
+        updatedAt: parsed?.updatedAt,
+      };
+    }
+  } catch (err) {
+    console.error('Error reading musrenbang_config.json:', err);
+  }
+  return { webhookUrl: '', spreadsheetUrl: '', isLocked: false };
+};
+
+const saveMusrenbangConfigToDisk = (config: MusrenbangServerConfig) => {
+  try {
+    fs.writeFileSync(MUSRENBANG_CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Error saving musrenbang_config.json:', err);
+  }
+};
+
+let musrenbangCache = loadMusrenbangItems();
+let musrenbangConfigCache = loadMusrenbangConfig();
+
+async function forwardMusrenbangToWebhookServer(webhookUrl: string, item: any): Promise<{ ok: boolean; message: string }> {
+  const target = String(webhookUrl || '').trim();
+  if (!target) return { ok: false, message: 'URL Webhook belum diatur.' };
+
+  const unsurLengkap =
+    item.unsurPengusul === 'Lainnya' && item.unsurLainnyaDetail
+      ? `Lainnya (${item.unsurLainnyaDetail})`
+      : item.unsurPengusul;
+  const coords = String(item.koordinatGps || '').trim();
+  const mapsLink = coords ? (/^https?:\/\//i.test(coords) ? coords : `https://www.google.com/maps?q=${encodeURIComponent(coords)}`) : '';
+
+  const payload = {
+    sumber: 'SI-MANGGA_MUSRENBANG_2027',
+    nomorTiket: item.id,
+    tanggalPengajuan: item.createdAt,
+    namaPengusul: item.namaPengusul,
+    alamatDomisili: item.alamatDomisili,
+    lingkungan: item.lingkungan,
+    unsurPengusul: unsurLengkap,
+    bidangUsulan: item.bidangUsulan,
+    judulUsulan: item.judulUsulan,
+    permasalahan: item.permasalahan,
+    lokasiSpesifik: item.lokasiSpesifik,
+    koordinatGps: coords,
+    tautanGoogleMaps: mapsLink,
+    volumeKegiatan: item.volumeKegiatan,
+    penerimaManfaat: item.penerimaManfaat,
+    tingkatUrgensi: item.tingkatUrgensi,
+    perkiraanAnggaran: item.perkiraanAnggaran || '-',
+    jumlahFoto: Array.isArray(item.fotoKondisi) ? item.fotoKondisi.length : 0,
+    catatanTambahan: item.catatanTambahan || '-',
+  };
+
+  try {
+    const resp = await fetch(target, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12000),
+    });
+    if (resp.ok) {
+      return { ok: true, message: 'Terkirim otomatis ke Google Sheets.' };
+    }
+    return { ok: false, message: `Google Apps Script merespons status ${resp.status}.` };
+  } catch (err: any) {
+    return { ok: false, message: err?.message || 'Gagal menghubungi Webhook Google Apps Script.' };
+  }
+}
+
+app.get('/api/musrenbang', (_req, res) => {
+  res.json({ success: true, items: musrenbangCache });
+});
+
+app.get('/api/musrenbang/status', (_req, res) => {
+  res.json({
+    success: true,
+    status: {
+      isLocked: Boolean(musrenbangConfigCache.isLocked),
+      lockedAt: musrenbangConfigCache.lockedAt || null,
+      lockedBy: musrenbangConfigCache.lockedBy || null,
+      lockMessage:
+        musrenbangConfigCache.lockMessage ||
+        'Pelaksanaan Musrenbang Kelurahan Mangga Tahun 2027 telah selesai dan penerimaan usulan baru resmi dikunci oleh Admin.',
+      updatedAt: musrenbangConfigCache.updatedAt || null,
+    },
+  });
+});
+
+app.post('/api/musrenbang/lock', (req, res) => {
+  try {
+    const { isLocked = false, lockMessage, lockedBy } = req.body || {};
+    const nextLocked = Boolean(isLocked);
+    const nowIso = new Date().toISOString();
+    musrenbangConfigCache = {
+      ...musrenbangConfigCache,
+      isLocked: nextLocked,
+      lockedAt: nextLocked ? nowIso : undefined,
+      lockedBy: nextLocked ? String(lockedBy || 'Super Admin').trim() : undefined,
+      lockMessage:
+        typeof lockMessage === 'string' && lockMessage.trim()
+          ? lockMessage.trim()
+          : musrenbangConfigCache.lockMessage ||
+            'Pelaksanaan Musrenbang Kelurahan Mangga Tahun 2027 telah selesai dan penerimaan usulan baru resmi dikunci oleh Admin.',
+      updatedAt: nowIso,
+    };
+    saveMusrenbangConfigToDisk(musrenbangConfigCache);
+    return res.json({
+      success: true,
+      status: {
+        isLocked: Boolean(musrenbangConfigCache.isLocked),
+        lockedAt: musrenbangConfigCache.lockedAt || null,
+        lockedBy: musrenbangConfigCache.lockedBy || null,
+        lockMessage: musrenbangConfigCache.lockMessage,
+        updatedAt: musrenbangConfigCache.updatedAt,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err?.message || 'Gagal memperbarui status penguncian Musrenbang.' });
+  }
+});
+
+app.post('/api/musrenbang', async (req, res) => {
+  try {
+    if (musrenbangConfigCache.isLocked) {
+      return res.status(423).json({
+        success: false,
+        code: 'MUSRENBANG_LOCKED',
+        message:
+          musrenbangConfigCache.lockMessage ||
+          'Penerimaan Usulan Musrenbang Tahun 2027 telah dikunci oleh Admin karena pelaksanaan Musrenbang telah selesai.',
+      });
+    }
+
+    const incoming = req.body || {};
+    let maxSeq = 0;
+    for (const entry of musrenbangCache) {
+      const m = /^MRB-2027-(\d+)$/i.exec(String(entry?.id || ''));
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (!Number.isNaN(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+    const ticketId = `MRB-2027-${String(maxSeq + 1).padStart(3, '0')}`;
+    const nowIso = incoming.createdAt || new Date().toISOString();
+
+    let newItem: any = {
+      ...incoming,
+      id: ticketId,
+      createdAt: nowIso,
+      sheetsSyncStatus: 'lokal',
+    };
+
+    if (musrenbangConfigCache.webhookUrl) {
+      const syncRes = await forwardMusrenbangToWebhookServer(musrenbangConfigCache.webhookUrl, newItem);
+      newItem = {
+        ...newItem,
+        sheetsSyncStatus: syncRes.ok ? 'terkirim' : 'gagal',
+        sheetsSyncMessage: syncRes.message,
+      };
+    }
+
+    musrenbangCache = [newItem, ...musrenbangCache.filter((i) => i && i.id !== ticketId)];
+    saveMusrenbangItemsToDisk(musrenbangCache);
+    return res.json({ success: true, item: newItem });
+  } catch (err: any) {
+    console.error('Error POST /api/musrenbang:', err);
+    return res.status(500).json({ success: false, message: err?.message || 'Gagal menyimpan usulan.' });
+  }
+});
+
+app.patch('/api/musrenbang/:id', (req, res) => {
+  try {
+    const { id } = req.params;
+    const updates = req.body || {};
+    const idx = musrenbangCache.findIndex((i) => i && i.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ success: false, message: 'Usulan tidak ditemukan.' });
+    }
+    musrenbangCache[idx] = { ...musrenbangCache[idx], ...updates, id };
+    saveMusrenbangItemsToDisk(musrenbangCache);
+    return res.json({ success: true, item: musrenbangCache[idx] });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err?.message || 'Gagal memperbarui usulan.' });
+  }
+});
+
+app.delete('/api/musrenbang/:id', (req, res) => {
+  try {
+    const { id } = req.params;
+    musrenbangCache = musrenbangCache.filter((i) => i && i.id !== id);
+    saveMusrenbangItemsToDisk(musrenbangCache);
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err?.message || 'Gagal menghapus usulan.' });
+  }
+});
+
+app.get('/api/musrenbang/config', (_req, res) => {
+  res.json({ success: true, config: musrenbangConfigCache });
+});
+
+app.post('/api/musrenbang/config', (req, res) => {
+  try {
+    const { webhookUrl = '', spreadsheetUrl = '' } = req.body || {};
+    musrenbangConfigCache = {
+      ...musrenbangConfigCache,
+      webhookUrl: String(webhookUrl).trim(),
+      spreadsheetUrl: String(spreadsheetUrl).trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    saveMusrenbangConfigToDisk(musrenbangConfigCache);
+    return res.json({ success: true, config: musrenbangConfigCache });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err?.message || 'Gagal menyimpan konfigurasi.' });
+  }
+});
+
+app.delete('/api/musrenbang/config', (_req, res) => {
+  musrenbangConfigCache = {
+    ...musrenbangConfigCache,
+    webhookUrl: '',
+    spreadsheetUrl: '',
+    updatedAt: new Date().toISOString(),
+  };
+  saveMusrenbangConfigToDisk(musrenbangConfigCache);
+  return res.json({ success: true, config: musrenbangConfigCache });
+});
+
+app.post('/api/musrenbang/:id/sync-sheets', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const item = musrenbangCache.find((i) => i && i.id === id);
+    if (!item) {
+      return res.status(404).json({ success: false, message: 'Usulan tidak ditemukan.' });
+    }
+    if (!musrenbangConfigCache.webhookUrl) {
+      return res.status(400).json({ success: false, message: 'URL Webhook belum diatur.' });
+    }
+    const syncRes = await forwardMusrenbangToWebhookServer(musrenbangConfigCache.webhookUrl, item);
+    const updated = {
+      ...item,
+      sheetsSyncStatus: syncRes.ok ? 'terkirim' : 'gagal',
+      sheetsSyncMessage: syncRes.message,
+    };
+    musrenbangCache = musrenbangCache.map((i) => (i && i.id === id ? updated : i));
+    saveMusrenbangItemsToDisk(musrenbangCache);
+    return res.json({ success: syncRes.ok, item: updated, message: syncRes.message });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err?.message || 'Gagal mengirim ke Google Sheets.' });
   }
 });
 

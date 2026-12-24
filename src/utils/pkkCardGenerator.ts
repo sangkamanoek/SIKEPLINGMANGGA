@@ -1,6 +1,7 @@
 import { printOfficialDocument } from './printHelper';
 import { PKK_LOGO_BASE64 } from '../assets/logoPkkBase64';
 import { formatDateToIndonesianFull } from './dateFormatter';
+import { generateLocalQrDataUrl } from '../lib/localQr';
 
 /**
  * Standard ID Card Dimensions (CR80 Specification):
@@ -30,9 +31,10 @@ export const generateSinglePkkCardHtml = (item: any, options?: { regNo?: string;
   const kotaFormatted = (options?.kota || item.kota || 'KOTA MEDAN').toUpperCase();
   const provinsiFormatted = (options?.provinsi || item.provinsi || 'SUMATERA UTARA').toUpperCase();
 
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
-    `KTA-PKK|${namaFormatted}|${jabatanFormatted}|KELURAHAN_${kelurahanFormatted}`
-  )}`;
+  const qrUrl = generateLocalQrDataUrl(
+    `KTA-PKK|${namaFormatted}|${jabatanFormatted}|KELURAHAN_${kelurahanFormatted}`,
+    150
+  );
 
   return `
     <div class="kta-card-root" style="

@@ -18,9 +18,8 @@ export const KopSuratResmi: React.FC<{ className?: string; compact?: boolean }> 
     }}
   >
     <img
-      src="/logo_pemko_medan.png"
+      src="/logo-pemko-128.png"
       alt="Logo Pemko Medan"
-      crossOrigin="anonymous"
       className="shrink-0"
       style={{
         width: compact ? '70px' : '110px',
@@ -32,8 +31,11 @@ export const KopSuratResmi: React.FC<{ className?: string; compact?: boolean }> 
         marginLeft: compact ? '4px' : '10px',
       }}
       onError={(e) => {
-        (e.target as HTMLImageElement).src =
-          'https://upload.wikimedia.org/wikipedia/commons/e/eb/Lambang_Kota_Medan.png';
+        const img = e.target as HTMLImageElement;
+        if (!img.dataset.fallbackApplied) {
+          img.dataset.fallbackApplied = '1';
+          img.src = '/logo_192.png';
+        }
       }}
     />
     <div

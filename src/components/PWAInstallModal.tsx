@@ -1,42 +1,40 @@
 import React, { useState } from 'react';
+import QRCode from 'react-qr-code';
 import {
   Smartphone,
   Download,
   CheckCircle2,
   Share2,
   X,
-  ExternalLink,
-  ShieldCheck,
-  Sparkles,
   Info,
-  ArrowRight,
   TabletSmartphone,
   Copy,
   Check,
   QrCode,
+  ExternalLink,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { BrandLogo } from './BrandLogo';
 
 interface PWAInstallModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const DEFAULT_SHARED_APP_URL = 'https://ais-pre-ylr7rcnshlcw5yeq7pcvq6-920053872736.asia-southeast1.run.app';
+const FALLBACK_PUBLIC_URL = 'https://ais-pre-ylr7rcnshlcw5yeq7pcvq6-920053872736.asia-southeast1.run.app';
 
 export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({ isOpen, onClose }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [installSuccess, setInstallSuccess] = useState(false);
   const [installGuideVisible, setInstallGuideVisible] = useState(false);
+  const [platformTab, setPlatformTab] = useState<'android' | 'ios'>(() => (isIOS ? 'ios' : 'android'));
   const [isCopied, setIsCopied] = useState(false);
-  const [isCopiedWa, setIsCopiedWa] = useState(false);
-  const [shareUrl, setShareUrl] = useState(() => {
-    if (typeof window !== 'undefined') {
-      if (window.location.origin.includes('ais-pre') || window.location.origin.includes('run.app')) {
-        return window.location.origin;
-      }
+
+  const [shareUrl] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.origin) {
+      return window.location.origin;
     }
-    return DEFAULT_SHARED_APP_URL;
+    return FALLBACK_PUBLIC_URL;
   });
 
   if (!isOpen) return null;
@@ -48,73 +46,61 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({ isOpen, onClos
         setInstallSuccess(true);
         setTimeout(() => {
           onClose();
-        }, 2000);
+        }, 1800);
       }
     } else {
       setInstallGuideVisible(true);
     }
   };
 
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(shareUrl)}`;
-  const pwaBuilderUrl = `https://www.pwabuilder.com?url=${encodeURIComponent(shareUrl)}`;
-
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(shareUrl);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
-  };
-
-  const handleCopyWaText = () => {
-    const waText = `🟩 *APLIKASI SI-MANGGA (Sistem Informasi & Administrasi Kelurahan Mangga)*
-Kelurahan Mangga - Kecamatan Medan Tuntungan
-
-Kepada Yth. Bapak/Ibu Kepala Lingkungan I s/d XXIV:
-Silakan buka dan pasang aplikasi resmi *SI-MANGGA* (Sistem Informasi & Administrasi Kelurahan Mangga) melalui tautan resmi berikut di browser HP Android/iPhone Anda:
-👉 ${shareUrl}
-
-*Petunjuk Pemasangan di HP (SI-MANGGA):*
-1. Buka link di atas di browser Google Chrome pada HP Anda.
-2. Masukkan Username resmi Anda (misal: kepling_1) dan kata sandi resmi.
-3. Ketuk menu titik tiga (⋮) di pojok kanan atas browser, lalu pilih *"Tambahkan ke Layar Utama"* / *"Instal Aplikasi"*.
-4. Ikon aplikasi SI-MANGGA (Logo Pemko Medan) akan otomatis terpasang di layar utama HP layaknya aplikasi APK.
-5. Gunakan fitur *Dashboard Capaian* untuk memantau akumulasi PBB, Perlinsos, IKD, dan BPJS TK Anda.
-
-#SIKEPLINGMANGGA #KelurahanMangga #PemkoMedan`;
-
-    navigator.clipboard.writeText(waText);
-    setIsCopiedWa(true);
-    setTimeout(() => setIsCopiedWa(false), 2500);
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      // Fallback copy
+      const el = document.createElement('textarea');
+      el.value = shareUrl;
+      el.style.position = 'fixed';
+      el.style.left = '-9999px';
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+    >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="px-5 py-4 bg-emerald-800 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-white p-1 flex items-center justify-center shrink-0 shadow-md ring-2 ring-white/30">
-              <img
-                src="/logo_pemko_medan.png"
-                alt="Logo Pemko Medan"
-                className="w-full h-full object-contain filter drop-shadow-xs"
-              />
+        <div className="px-5 py-4 bg-[#0F766E] text-white flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-sm">
+              <BrandLogo size="sm" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <span>Pasang Aplikasi SI-MANGGA (WebAPK)</span>
-                <span className="text-[10px] bg-emerald-700 text-emerald-100 px-2 py-0.5 rounded-full font-medium">
-                  Resmi Android & iOS
-                </span>
+            <div className="min-w-0">
+              <h3 className="font-display text-base font-bold text-white leading-tight truncate">
+                Pasang Aplikasi SI-MANGGA
               </h3>
-              <p className="text-xs text-emerald-100">
-                Aplikasi Kinerja Harian Kepling & Super Admin Kelurahan Mangga
+              <p className="text-xs text-teal-100 truncate">
+                Layanan Publik Kelurahan Mangga • Kota Medan
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            aria-label="Tutup jendela pasang aplikasi"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-teal-100 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -122,36 +108,30 @@ Silakan buka dan pasang aplikasi resmi *SI-MANGGA* (Sistem Informasi & Administr
 
         {/* Content Body */}
         <div className="p-5 overflow-y-auto space-y-4">
-          {/* Main Install Action Banner */}
           {isInstalled ? (
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3">
-              <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-6 h-6 text-[#16A34A] shrink-0" />
               <div>
-                <h4 className="text-xs font-bold text-emerald-900">
-                  Aplikasi Sudah Terpasang di HP Ini!
+                <h4 className="text-xs font-bold text-slate-900">
+                  Aplikasi Sudah Terpasang di Perangkat Ini
                 </h4>
-                <p className="text-[11px] text-emerald-700 mt-0.5">
-                  Anda sedang menjalankan aplikasi dalam mode mandiri (Standalone App). Ikon aplikasi sudah ada di layar utama HP Anda.
+                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                  Anda sedang menjalankan SI-MANGGA dalam mode aplikasi mandiri langsung dari layar utama ponsel.
                 </p>
               </div>
             </div>
           ) : (
-            <div className="bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200 rounded-2xl p-4">
+            <div className="bg-teal-50/70 border border-teal-200 rounded-2xl p-4">
               <div className="flex items-start gap-3.5">
-                <div className="w-14 h-14 rounded-2xl bg-white border border-emerald-200 p-1 flex items-center justify-center shrink-0 shadow-md ring-2 ring-emerald-500/20">
-                  <img
-                    src="/logo_pemko_medan.png"
-                    alt="Logo Pemko Medan"
-                    className="w-full h-full object-contain filter drop-shadow-xs"
-                  />
+                <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 p-1.5 flex items-center justify-center shrink-0 shadow-sm">
+                  <BrandLogo size="sm" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                    <span>Pasang ke Layar Utama HP</span>
-                    <Sparkles className="w-4 h-4 text-amber-500" />
+                  <h4 className="font-display text-sm font-bold text-slate-900">
+                    Akses Cepat dari Layar Utama HP
                   </h4>
                   <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Aplikasi akan terpasang di HP dengan logo Pemko Medan, layar penuh (tanpa bar URL browser), cepat, dan bisa diakses langsung kapan saja.
+                    Pasang SI-MANGGA untuk mengurus permohonan surat, menyampaikan pengaduan, atau memantau tiket layanan langsung tanpa membuka browser.
                   </p>
                 </div>
               </div>
@@ -160,188 +140,171 @@ Silakan buka dan pasang aplikasi resmi *SI-MANGGA* (Sistem Informasi & Administr
                 id="btn-trigger-pwa-install"
                 type="button"
                 onClick={handleInstallClick}
-                className="mt-3.5 w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+                className="mt-3.5 w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>{installSuccess ? 'Aplikasi Sedang Dipasang...' : 'Pasang Aplikasi Sekarang (1-Klik)'}</span>
+                <span>{installSuccess ? 'Aplikasi Sedang Dipasang...' : 'Pasang Aplikasi Sekarang'}</span>
               </button>
 
               {installGuideVisible && (
-                <div className="mt-3 bg-white border border-amber-300 rounded-xl p-3 text-xs text-slate-700 space-y-1.5 shadow-xs">
+                <div className="mt-3 bg-white border border-amber-200 rounded-xl p-3 text-xs text-slate-700 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="font-bold text-amber-900 flex items-center gap-1.5">
-                      <Info className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>Petunjuk Pemasangan Manual di Browser Anda</span>
+                    <p className="font-semibold text-amber-800 flex items-center gap-1.5">
+                      <Info className="w-4 h-4 text-[#D97706] shrink-0" />
+                      <span>Gunakan Menu Browser Anda</span>
                     </p>
                     <button
                       type="button"
                       onClick={() => setInstallGuideVisible(false)}
-                      className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                       aria-label="Tutup petunjuk"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
-                  <p className="text-[11px] leading-relaxed text-slate-600">
-                    Jika jendela instalasi otomatis belum muncul (umum terjadi di mode pratinjau/iOS), buka tautan di Google Chrome / Safari lalu ketuk menu <strong>⋮</strong> (atau <strong>Bagikan</strong>) dan pilih <strong>&quot;Instal Aplikasi&quot;</strong> / <strong>&quot;Tambahkan ke Layar Utama&quot;</strong>.
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    Jika dialog otomatis tidak muncul, ikuti panduan pemasangan <strong>Android Chrome</strong> atau <strong>iOS Safari</strong> di bawah ini.
                   </p>
                 </div>
               )}
             </div>
           )}
 
-          {/* Android Step-by-Step Instructions */}
-          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-2 mb-2">
-              <TabletSmartphone className="w-4 h-4 text-emerald-600" />
-              <span>Cara Pasang di HP Android (Chrome):</span>
-            </h4>
-            <ol className="space-y-2 text-xs text-slate-600 list-decimal pl-4 leading-relaxed">
-              <li>
-                Buka tautan aplikasi ini di browser <strong>Google Chrome</strong> di HP Anda.
-              </li>
-              <li>
-                Ketuk tombol <strong>menu titik tiga (⋮)</strong> di pojok kanan atas browser.
-              </li>
-              <li>
-                Pilih menu <strong>"Tambahkan ke Layar Utama" (Add to Home screen)</strong> atau <strong>"Instal Aplikasi"</strong>.
-              </li>
-              <li>
-                Ketuk <strong>Instal</strong>. Aplikasi akan muncul di menu aplikasi & layar utama seperti APK biasa!
-              </li>
-            </ol>
+          {/* Platform Tabbed Instructions: Android Chrome & iOS Safari */}
+          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+            <div className="grid grid-cols-2 bg-slate-100 p-1 border-b border-slate-200">
+              <button
+                type="button"
+                onClick={() => setPlatformTab('android')}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  platformTab === 'android'
+                    ? 'bg-white text-[#0F766E] shadow-xs border border-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <TabletSmartphone className="w-3.5 h-3.5" />
+                <span>Android (Chrome)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlatformTab('ios')}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  platformTab === 'ios'
+                    ? 'bg-white text-[#0F766E] shadow-xs border border-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>iPhone / iPad (Safari)</span>
+              </button>
+            </div>
+
+            <div className="p-4 bg-slate-50/60">
+              {platformTab === 'android' ? (
+                <ol className="space-y-2 text-xs text-slate-700 list-decimal pl-4 leading-relaxed">
+                  <li>
+                    Buka situs resmi SI-MANGGA menggunakan browser <strong>Google Chrome</strong> di HP Android.
+                  </li>
+                  <li>
+                    Ketuk ikon <strong>menu titik tiga (⋮)</strong> di pojok kanan atas layar.
+                  </li>
+                  <li>
+                    Pilih <strong>&quot;Instal Aplikasi&quot;</strong> atau <strong>&quot;Tambahkan ke Layar Utama&quot;</strong>.
+                  </li>
+                  <li>
+                    Ketuk <strong>Instal</strong> untuk menambahkan ikon SI-MANGGA ke layar utama HP.
+                  </li>
+                </ol>
+              ) : (
+                <ol className="space-y-2 text-xs text-slate-700 list-decimal pl-4 leading-relaxed">
+                  <li>
+                    Buka situs resmi SI-MANGGA menggunakan browser <strong>Safari</strong> di iPhone atau iPad.
+                  </li>
+                  <li>
+                    Ketuk <strong>Tombol Bagikan (Share)</strong> di bilah bawah layar (ikon kotak dengan panah ke atas).
+                  </li>
+                  <li>
+                    Gulir ke bawah lalu pilih menu <strong>&quot;Tambah ke Layar Utama&quot; (Add to Home Screen)</strong>.
+                  </li>
+                  <li>
+                    Ketuk <strong>Tambah</strong> di pojok kanan atas untuk menyelesaikan pemasangan.
+                  </li>
+                </ol>
+              )}
+            </div>
           </div>
 
-          {/* iOS Safari Instructions */}
-          {isIOS && (
-            <div className="border border-amber-200 rounded-xl p-4 bg-amber-50/60">
-              <h4 className="text-xs font-bold text-amber-900 flex items-center gap-2 mb-2">
-                <Share2 className="w-4 h-4 text-amber-700" />
-                <span>Cara Pasang di iPhone / iPad (Safari):</span>
-              </h4>
-              <ol className="space-y-1.5 text-xs text-amber-800 list-decimal pl-4 leading-relaxed">
-                <li>Buka di browser <strong>Safari</strong>.</li>
-                <li>Ketuk ikon <strong>Bagikan (Share)</strong> di bagian bawah layar (kotak dengan panah ke atas).</li>
-                <li>Gulir ke bawah lalu pilih <strong>"Tambahkan ke Layar Utama" (Add to Home Screen)</strong>.</li>
-                <li>Ketuk <strong>Tambah</strong> di pojok kanan atas.</li>
-              </ol>
-            </div>
-          )}
-
-          {/* Standalone APK Generation via PWABuilder */}
+          {/* Local Client-Side QR Code & Share Link */}
           <div className="border border-slate-200 rounded-xl p-4 bg-white space-y-3">
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-              <div>
-                <h4 className="text-xs font-bold text-slate-900">
-                  Link & Unduh Berkas .APK untuk Android
-                </h4>
-                <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                  Aplikasi ini sudah berstandar PWA resmi dengan skor penuh. Anda dapat langsung membuka link aplikasi di Google Chrome HP atau membuat berkas paket <strong>.apk</strong> (Trusted Web Activity) secara instan melalui <strong>PWABuilder</strong>:
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
+              <div className="w-28 h-28 bg-white p-2.5 rounded-xl border border-slate-200 shrink-0 shadow-xs flex items-center justify-center">
+                <QRCode
+                  value={shareUrl}
+                  size={92}
+                  level="M"
+                  fgColor="#0F172A"
+                  bgColor="#FFFFFF"
+                />
+              </div>
+              <div className="space-y-1.5 min-w-0">
+                <p className="text-xs font-bold text-slate-900 flex items-center justify-center sm:justify-start gap-1.5">
+                  <QrCode className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  <span>Pindai QR Code dari Kamera HP</span>
+                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Arahkan kamera HP atau pemindai QR ke kode ini untuk membuka portal layanan warga SI-MANGGA secara instan.
                 </p>
               </div>
             </div>
 
-            {/* URL Display, Edit & Copy Button */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl">
-                <input
-                  type="text"
-                  value={shareUrl}
-                  onChange={(e) => setShareUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="flex-1 bg-transparent text-[11px] font-mono text-slate-800 focus:outline-none px-1"
-                />
-                <button
-                  type="button"
-                  onClick={handleCopyLink}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                >
-                  {isCopied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Tersalin!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Salin Link</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
+            <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl">
+              <input
+                type="text"
+                readOnly
+                value={shareUrl}
+                aria-label="Tautan aplikasi SI-MANGGA"
+                className="flex-1 min-w-0 bg-transparent text-xs text-slate-700 focus:outline-none px-1.5 truncate"
+              />
               <button
                 type="button"
-                onClick={handleCopyWaText}
-                className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                onClick={handleCopyLink}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                {isCopiedWa ? (
+                {isCopied ? (
                   <>
-                    <Check className="w-4 h-4 text-emerald-200" />
-                    <span>Format WhatsApp 24 Kepling Berhasil Disalin!</span>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Tersalin</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-4 h-4 text-emerald-200" />
-                    <span>Salin Format Undangan WhatsApp untuk 24 Kepling</span>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Salin Tautan</span>
                   </>
                 )}
               </button>
             </div>
 
-            {/* QR Code Scan Section */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
-              <div className="w-28 h-28 bg-white p-2 rounded-lg border border-slate-200 shrink-0 shadow-xs flex items-center justify-center">
-                <img
-                  src={qrCodeUrl}
-                  alt="QR Code Aplikasi Android"
-                  className="w-full h-full object-contain"
-                  loading="lazy"
-                />
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs font-bold text-slate-800 flex items-center justify-center sm:justify-start gap-1.5">
-                  <QrCode className="w-4 h-4 text-emerald-700" />
-                  <span>Scan QR Code dari HP Android</span>
-                </p>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Buka kamera HP atau Google Lens Anda lalu arahkan ke QR Code di samping untuk langsung membuka aplikasi di Android.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2 pt-1">
-              <a
-                href={pwaBuilderUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer text-center"
-              >
-                <Download className="w-4 h-4" />
-                <span>Buat File .APK di PWABuilder</span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-              </a>
-
+            <div className="flex justify-end">
               <a
                 href={shareUrl}
                 target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-all border border-slate-200 cursor-pointer text-center"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] hover:text-[#115E59]"
               >
-                <Smartphone className="w-4 h-4 text-emerald-700" />
+                <Smartphone className="w-3.5 h-3.5" />
                 <span>Buka di Tab Baru</span>
+                <ExternalLink className="w-3 h-3" />
               </a>
             </div>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer"
+            className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-100 cursor-pointer transition-colors"
           >
             Tutup
           </button>

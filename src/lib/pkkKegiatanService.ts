@@ -18,8 +18,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
-import * as XLSX from 'xlsx';
+
 import { syncPkkPhotosToDrive } from './driveSync';
 import { ensureCompactDataUrl } from './imageCompressor';
 import {
@@ -46,7 +45,7 @@ export const POKJA_LABELS: Record<PokjaPkkType, string> = {
 const INITIAL_PKK_KEGIATAN: LaporanKegiatanPkk[] = [];
 
 let memoryKegiatan: LaporanKegiatanPkk[] = [];
-let deletedPkkIdsCache: string[] = safeGetLocalStorage<string[]>(PKK_DELETED_STORAGE_KEY, []);
+let deletedPkkIdsCache: string[] = [];
 
 const extractFotoUrl = (f: any): string => {
   if (!f || typeof f !== 'object') return '';
@@ -121,25 +120,11 @@ export const markPkkDeleted = (id: string): void => {
   if (!current.includes(id)) {
     current.push(id);
     deletedPkkIdsCache = current;
-    safeSetLocalStorage(PKK_DELETED_STORAGE_KEY, JSON.stringify(current));
   }
 };
 
 export const getLocalPkkKegiatanList = (): LaporanKegiatanPkk[] => {
   const deletedSet = new Set(getDeletedPkkIds());
-  const stored = safeGetLocalStorage<LaporanKegiatanPkk[]>(PKK_KEGIATAN_STORAGE_KEY, []);
-  const memMap = new Map<string, LaporanKegiatanPkk>();
-  memoryKegiatan.forEach((m) => {
-    if (m && m.id) memMap.set(m.id, m);
-  });
-
-  if (stored && Array.isArray(stored) && stored.length > 0) {
-    const cleaned = stored
-      .filter((x) => x && x.id && !deletedSet.has(x.id))
-      .map((x) => mergeKegiatanPhotos(x, memMap.get(x.id)));
-    memoryKegiatan = cleaned;
-    return cleaned;
-  }
   if (memoryKegiatan.length > 0) {
     const cleaned = memoryKegiatan.filter((x) => x && x.id && !deletedSet.has(x.id));
     memoryKegiatan = cleaned;
@@ -170,7 +155,6 @@ export const setLocalPkkKegiatanList = (
   if (!options?.skipIdbFullSync) {
     savePkkKegiatanToIndexedDB(items).catch(() => {});
   }
-  safeSetLocalStorage(PKK_KEGIATAN_STORAGE_KEY, JSON.stringify(items), { skipIdbMirror: true });
   try {
     if (typeof BroadcastChannel !== 'undefined') {
       const bc = new BroadcastChannel(PKK_KEGIATAN_CHANNEL);
@@ -497,11 +481,6 @@ export const savePkkKegiatan = async (
     }
   }
 
-  const filtered = currentFull.filter((x) => x.id !== itemToSave.id);
-  const updated = sortPkkKegiatanDesc([itemToSave, ...filtered]);
-  await saveSinglePkkKegiatanToIndexedDB(itemToSave).catch(() => {});
-  setLocalPkkKegiatanList(updated, { skipIdbFullSync: true });
-
   const cleaned = cleanFirestoreData(itemToSave);
   if (Array.isArray(cleaned.fotoDokumentasi) && hasMissingKegiatanPhotoUrls(itemToSave)) {
     const validOnly = cleaned.fotoDokumentasi.filter((f: any) => extractFotoUrl(f).length > 20);
@@ -511,34 +490,28 @@ export const savePkkKegiatan = async (
       cleaned.fotoDokumentasi = validOnly;
     }
   }
-  const writeRes = await resilientSetDoc(PKK_KEGIATAN_COLLECTION, itemToSave.id, cleaned, { merge: true });
-  if (!writeRes.synced && !writeRes.queued && Array.isArray(itemToSave.fotoDokumentasi)) {
-    const compactedFotos = await Promise.all(
-      itemToSave.fotoDokumentasi.map(async (f) =>
-        f?.url?.startsWith('data:image/')
-          ? { ...f, url: await ensureCompactDataUrl(f.url, 420, 0.28) }
-          : f
-      )
-    );
-    const cleanedSafe = cleanFirestoreData({ ...itemToSave, fotoDokumentasi: compactedFotos });
-    await resilientSetDoc(PKK_KEGIATAN_COLLECTION, itemToSave.id, cleanedSafe, { merge: true });
-  }
+  await resilientSetDoc(PKK_KEGIATAN_COLLECTION, itemToSave.id, cleaned, { merge: true });
+
+  const filtered = currentFull.filter((x) => x.id !== itemToSave.id);
+  const updated = sortPkkKegiatanDesc([itemToSave, ...filtered]);
+  await saveSinglePkkKegiatanToIndexedDB(itemToSave).catch(() => {});
+  setLocalPkkKegiatanList(updated, { skipIdbFullSync: true });
 };
 
 export const deletePkkKegiatan = async (id: string): Promise<void> => {
+  await resilientDeleteDoc(PKK_KEGIATAN_COLLECTION, id);
   markPkkDeleted(id);
   const current = getLocalPkkKegiatanList();
   const updated = current.filter((x) => x.id !== id);
   await deletePkkKegiatanFromIndexedDB(id).catch(() => {});
   setLocalPkkKegiatanList(updated, { skipIdbFullSync: true });
-
-  await resilientDeleteDoc(PKK_KEGIATAN_COLLECTION, id);
 };
 
-export const exportPkkKegiatanToExcel = (
+export const exportPkkKegiatanToExcel = async (
   items: LaporanKegiatanPkk[],
   filterTitle: string = 'Seluruh Kegiatan PKK'
-): void => {
+): Promise<void> => {
+  const XLSX = await import('xlsx');
   const headers = [
     'No',
     'Tanggal',

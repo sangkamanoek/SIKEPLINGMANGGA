@@ -26,7 +26,7 @@ import {
   Bell,
   ArrowRightLeft,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+
 import { LaporanHarianItem, TargetsCapaianMap, UserAccount } from '../types';
 import { KEPLING_ACCOUNTS } from '../data/keplingList';
 import { isReportMatchingKepling } from '../lib/formatter';
@@ -360,7 +360,8 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
   }, [sortedIkdLeaderboard, searchQuery]);
 
   // 6. Export to Excel (.xlsx)
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const periodLabel =
       period === 'today'
         ? 'Hari Ini'

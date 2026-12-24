@@ -29,7 +29,7 @@ import {
   AlertCircle,
   MapPin,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+
 import {
   TitikRumahBangunan,
   RuasJalanLingkungan,
@@ -560,8 +560,9 @@ export const TabulasiWilayahView: React.FC<TabulasiWilayahViewProps> = ({
   }, [streetRows, filterLingkungan, searchQuery]);
 
   // Export Full Tabulation Matrix to Multi-Sheet Excel
-  const handleExportFullExcel = () => {
+  const handleExportFullExcel = async () => {
     try {
+      const XLSX = await import('xlsx');
       const wb = XLSX.utils.book_new();
 
       // Sheet 1: Rekapitulasi Kelurahan Mangga

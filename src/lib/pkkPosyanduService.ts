@@ -16,7 +16,6 @@ import {
 } from './firebase';
 import { cleanFirestoreData } from './firestoreService';
 import { FotoDokumentasi, PosyanduReport } from '../types';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import { ensureCompactDataUrl } from './imageCompressor';
 import {
   savePosyanduToIndexedDB,
@@ -110,18 +109,7 @@ function sortPosyanduDesc(items: PosyanduReport[]): PosyanduReport[] {
 }
 
 export const getLocalPosyanduReports = (): PosyanduReport[] => {
-  const lsItems = safeGetLocalStorage<PosyanduReport[]>(POSYANDU_STORAGE_KEY, []);
-  if (!Array.isArray(lsItems) || lsItems.length === 0) {
-    return memoryPosyanduCache;
-  }
-  if (memoryPosyanduCache.length === 0) {
-    return lsItems;
-  }
-  const memMap = new Map<string, PosyanduReport>();
-  memoryPosyanduCache.forEach((m) => {
-    if (m && m.id) memMap.set(m.id, m);
-  });
-  return lsItems.map((it) => mergeSinglePosyanduPhotos(it, memMap.get(it.id)));
+  return memoryPosyanduCache;
 };
 
 function resolveAuthoritativePosyandu(
@@ -184,7 +172,6 @@ export const fetchPosyanduReports = async (): Promise<PosyanduReport[]> => {
       ]);
       memoryPosyanduCache = resolved;
       savePosyanduToIndexedDB(resolved).catch(() => {});
-      safeSetLocalStorage(POSYANDU_STORAGE_KEY, JSON.stringify(resolved), { skipIdbMirror: true });
       return resolved;
     }
   } catch (err) {
@@ -263,8 +250,6 @@ export const fetchSinglePosyanduReport = async (
           ...memoryPosyanduCache.filter((x) => x.id !== id),
         ];
         await saveSinglePosyanduToIndexedDB(resolved).catch(() => {});
-        const updatedList = [resolved, ...localList.filter((x) => x.id !== id)];
-        safeSetLocalStorage(POSYANDU_STORAGE_KEY, JSON.stringify(updatedList), { skipIdbMirror: true });
         return resolved;
       }
     } catch (e) {
@@ -334,7 +319,6 @@ export const subscribePosyanduReports = (onUpdate: (items: PosyanduReport[]) => 
         if (isActive) {
           memoryPosyanduCache = resolved;
           savePosyanduToIndexedDB(resolved).catch(() => {});
-          safeSetLocalStorage(POSYANDU_STORAGE_KEY, JSON.stringify(resolved), { skipIdbMirror: true });
           onUpdate(resolved);
         }
       } else if (serverItems.length > 0 && !hasLiveFirestore) {
@@ -425,18 +409,6 @@ export const savePosyanduReport = async (item: PosyanduReport) => {
     updatedAt: new Date().toISOString(),
   };
 
-  const idx = currentFull.findIndex((x) => x.id === item.id);
-  const updated =
-    idx >= 0
-      ? currentFull.map((x) => (x.id === item.id ? payload : x))
-      : [payload, ...currentFull];
-
-  memoryPosyanduCache = sortPosyanduDesc(updated);
-
-  // Persist unstripped payload to IndexedDB first, then safeSetLocalStorage (no duplicate full IDB rewrite)
-  await saveSinglePosyanduToIndexedDB(payload).catch(() => {});
-  safeSetLocalStorage(POSYANDU_STORAGE_KEY, JSON.stringify(updated), { skipIdbMirror: true });
-
   const cleaned = cleanFirestoreData(payload);
   // Avoid overwriting existing non-empty Firestore photos if payload still contains stripped empty-url placeholders
   if (Array.isArray(cleaned.dokumentasiFoto) && hasMissingPosyanduPhotoUrls(payload)) {
@@ -450,14 +422,18 @@ export const savePosyanduReport = async (item: PosyanduReport) => {
     }
   }
   await resilientSetDoc(COLLECTION_NAME, item.id, cleaned, { merge: true });
+
+  const idx = currentFull.findIndex((x) => x.id === item.id);
+  const updated =
+    idx >= 0
+      ? currentFull.map((x) => (x.id === item.id ? payload : x))
+      : [payload, ...currentFull];
+  memoryPosyanduCache = sortPosyanduDesc(updated);
+  saveSinglePosyanduToIndexedDB(payload).catch(() => {});
 };
 
 export const deletePosyanduReport = async (id: string) => {
-  const current = getLocalPosyanduReports();
-  const updated = current.filter((x) => x.id !== id);
+  await resilientDeleteDoc(COLLECTION_NAME, id);
   memoryPosyanduCache = memoryPosyanduCache.filter((x) => x.id !== id);
   await deletePosyanduFromIndexedDB(id).catch(() => {});
-  safeSetLocalStorage(POSYANDU_STORAGE_KEY, JSON.stringify(updated), { skipIdbMirror: true });
-
-  await resilientDeleteDoc(COLLECTION_NAME, id);
 };

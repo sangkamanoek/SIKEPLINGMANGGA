@@ -1,10 +1,11 @@
 import {
   FotoDokumentasi,
+  JenisPembangunanType,
   LaporanHarianItem,
   RealisasiPembangunan,
+  StatusRealisasiType,
   UserAccount,
 } from '../types';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import {
   db,
   isFirestoreQuotaCooldownActive,
@@ -13,15 +14,26 @@ import {
 } from './firebase';
 import {
   collection,
-  onSnapshot,
+  doc,
+  getDoc,
   getDocs,
   getDocsFromServer,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  QueryConstraint,
+  where,
 } from 'firebase/firestore';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
 import {
   deleteReportFromIndexedDB,
+  deleteSinglePembangunanFromIndexedDB,
+  getPembangunanFromIndexedDB,
   getSingleReportFromIndexedDB,
+  savePembangunanToIndexedDB,
+  saveSinglePembangunanToIndexedDB,
   saveSingleReportToIndexedDB,
 } from './indexedDbStorage';
 import { mergeFotoArraysPreservingUrls } from './reportConsolidator';
@@ -33,32 +45,63 @@ import {
 import { getNamaHariIndonesia, getTodayLocalIso } from './formatter';
 
 export const PEMBANGUNAN_COLLECTION = 'realisasi_pembangunan';
+export const PEMBANGUNAN_SUMMARY_COLLECTION = 'pembangunan_summary';
 export const PEMBANGUNAN_STORAGE_KEY = 'sikepling_pembangunan_data_v1';
+export const PEMBANGUNAN_SUMMARY_KEY = 'sikepling_pembangunan_summary_v1';
 export const PEMBANGUNAN_CHANNEL = 'sikepling_pembangunan_channel';
 const LAPORAN_STORAGE_KEY = 'kepling_local_laporan_history_v2';
 const REALISASI_LAPORAN_PREFIX = '[Realisasi Fisik]';
 
-export const getLocalPembangunanList = (): RealisasiPembangunan[] => {
-  const stored = safeGetLocalStorage<RealisasiPembangunan[]>(PEMBANGUNAN_STORAGE_KEY, []);
-  if (Array.isArray(stored)) {
-    return stored;
-  }
-  return [];
-};
+export interface PembangunanQueryOptions {
+  lingkunganNomor?: number;
+  statusRealisasi?: StatusRealisasiType;
+  jenisPembangunan?: JenisPembangunanType;
+  limitCount?: number;
+}
 
-export const setLocalPembangunanList = (items: RealisasiPembangunan[]): void => {
-  safeSetLocalStorage(PEMBANGUNAN_STORAGE_KEY, JSON.stringify(items), { skipIdbMirror: true });
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('pembangunan-data-updated'));
-  }
-  try {
-    if (typeof BroadcastChannel !== 'undefined') {
-      const bc = new BroadcastChannel(PEMBANGUNAN_CHANNEL);
-      bc.postMessage({ type: 'SYNC_PEMBANGUNAN', count: items.length });
-      bc.close();
-    }
-  } catch (e) {}
-};
+export interface PembangunanLingkunganStats {
+  total: number;
+  selesai: number;
+  proses: number;
+  usulan: number;
+  pagu: number;
+  realisasi: number;
+}
+
+export interface PembangunanOverviewSummary {
+  totalProyek: number;
+  byLingkungan: Record<string, PembangunanLingkunganStats>;
+  updatedAt: string;
+}
+
+function stripBase64MediaForLocalCache(
+  items: RealisasiPembangunan[]
+): RealisasiPembangunan[] {
+  const cleanStr = (val?: string): string | undefined => {
+    if (typeof val !== 'string') return val;
+    const t = val.trim();
+    if (t.startsWith('data:image/') && t.length > 256) return undefined;
+    return val;
+  };
+  const cleanArr = (arr?: string[]): string[] | undefined => {
+    if (!Array.isArray(arr)) return undefined;
+    const kept = arr.filter((u) => typeof u === 'string' && !(u.trim().startsWith('data:image/') && u.length > 256));
+    return kept.length > 0 ? kept : undefined;
+  };
+
+  return (items || []).map((item) => {
+    if (!item) return item;
+    return {
+      ...item,
+      fotoSebelumUrl: cleanStr(item.fotoSebelumUrl),
+      fotoSebelumList: cleanArr(item.fotoSebelumList),
+      fotoProsesUrl: cleanStr(item.fotoProsesUrl),
+      fotoProsesList: cleanArr(item.fotoProsesList),
+      fotoSesudahUrl: cleanStr(item.fotoSesudahUrl),
+      fotoSesudahList: cleanArr(item.fotoSesudahList),
+    };
+  });
+}
 
 function sortPembangunanDesc(items: RealisasiPembangunan[]): RealisasiPembangunan[] {
   return [...items].sort((a, b) =>
@@ -66,24 +109,331 @@ function sortPembangunanDesc(items: RealisasiPembangunan[]): RealisasiPembanguna
   );
 }
 
-export const fetchPembangunanAll = async (): Promise<RealisasiPembangunan[]> => {
-  if (!db || isFirestoreQuotaCooldownActive()) return getLocalPembangunanList();
+function isMissingIndexError(err: any): boolean {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === 'failed-precondition' ||
+    msg.includes('requires an index') ||
+    msg.includes('index')
+  );
+}
+
+function buildPembangunanFirestoreQuery(
+  options?: PembangunanQueryOptions,
+  useCompositeOrder = true
+) {
+  const colRef = collection(db, PEMBANGUNAN_COLLECTION);
+  const constraints: QueryConstraint[] = [];
+
+  if (options?.lingkunganNomor && Number(options.lingkunganNomor) > 0) {
+    constraints.push(where('lingkunganNomor', '==', Number(options.lingkunganNomor)));
+  }
+  if (options?.statusRealisasi) {
+    constraints.push(where('statusRealisasi', '==', options.statusRealisasi));
+  } else if (options?.jenisPembangunan && !options?.lingkunganNomor) {
+    constraints.push(where('jenisPembangunan', '==', options.jenisPembangunan));
+  }
+
+  if (useCompositeOrder) {
+    constraints.push(orderBy('createdAt', 'desc'));
+  }
+
+  if (options?.limitCount && options.limitCount > 0) {
+    constraints.push(limit(options.limitCount));
+  }
+
+  return constraints.length > 0 ? query(colRef, ...constraints) : colRef;
+}
+
+let memoryPembangunanList: RealisasiPembangunan[] = [];
+let memoryPembangunanSummary: PembangunanOverviewSummary | null = null;
+
+export const getLocalPembangunanList = (lingkunganNomor?: number): RealisasiPembangunan[] => {
+  if (lingkunganNomor && Number(lingkunganNomor) > 0) {
+    return memoryPembangunanList.filter((p) => Number(p?.lingkunganNomor) === Number(lingkunganNomor));
+  }
+  return memoryPembangunanList;
+};
+
+export const getPembangunanFromIndexedDbAsync = async (
+  lingkunganNomor?: number
+): Promise<RealisasiPembangunan[]> => {
+  try {
+    const idbItems = await getPembangunanFromIndexedDB();
+    if (Array.isArray(idbItems) && idbItems.length > 0) {
+      const sorted = sortPembangunanDesc(idbItems);
+      if (lingkunganNomor && Number(lingkunganNomor) > 0) {
+        return sorted.filter((p) => Number(p?.lingkunganNomor) === Number(lingkunganNomor));
+      }
+      return sorted;
+    }
+  } catch (err) {
+    console.warn('[pembangunanService] IDB read notice:', err);
+  }
+  return getLocalPembangunanList(lingkunganNomor);
+};
+
+export const setLocalPembangunanList = (
+  items: RealisasiPembangunan[],
+  options?: { pruneIdbMissing?: boolean }
+): void => {
+  const sorted = sortPembangunanDesc(items || []);
+  memoryPembangunanList = sorted;
+
+  // Simpan data lengkap (termasuk foto base64) ke IndexedDB tanpa memblokir UI
+  savePembangunanToIndexedDB(sorted, {
+    pruneMissing: Boolean(options?.pruneIdbMissing),
+  }).catch(() => {});
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pembangunan-data-updated'));
+  }
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(PEMBANGUNAN_CHANNEL);
+      bc.postMessage({ type: 'SYNC_PEMBANGUNAN', count: sorted.length });
+      bc.close();
+    }
+  } catch {}
+};
+
+function mergeIncomingWithLocalCache(
+  incoming: RealisasiPembangunan[],
+  options?: PembangunanQueryOptions
+): RealisasiPembangunan[] {
+  const existing = getLocalPembangunanList();
+  const isFullUnfiltered =
+    !options?.lingkunganNomor &&
+    !options?.statusRealisasi &&
+    !options?.jenisPembangunan &&
+    !options?.limitCount;
+
+  if (isFullUnfiltered) {
+    setLocalPembangunanList(incoming, { pruneIdbMissing: true });
+    savePembangunanSummaryToFirestore(incoming).catch(() => {});
+    return sortPembangunanDesc(incoming);
+  }
+
+  const map = new Map<string, RealisasiPembangunan>();
+  existing.forEach((p) => {
+    if (!p || !p.id) return;
+    // Jika query spesifik per lingkungan & tanpa limit, buang item lama di lingkungan tersebut yang sudah terhapus di server
+    if (
+      options?.lingkunganNomor &&
+      !options?.limitCount &&
+      !options?.statusRealisasi &&
+      Number(p.lingkunganNomor) === Number(options.lingkunganNomor)
+    ) {
+      return;
+    }
+    map.set(p.id, p);
+  });
+
+  incoming.forEach((p) => {
+    if (p && p.id) map.set(p.id, p);
+  });
+
+  const mergedAll = sortPembangunanDesc(Array.from(map.values()));
+  setLocalPembangunanList(mergedAll, { pruneIdbMissing: false });
+
+  if (options?.lingkunganNomor) {
+    return mergedAll.filter(
+      (p) => Number(p.lingkunganNomor) === Number(options.lingkunganNomor)
+    );
+  }
+  return sortPembangunanDesc(incoming);
+}
+
+// ---------------------------------------------------------------------------
+// SUMMARY RINGAN (pembangunan_summary/overview) UNTUK DASHBOARD CEPAT
+// ---------------------------------------------------------------------------
+
+export function computePembangunanSummary(
+  items: RealisasiPembangunan[]
+): PembangunanOverviewSummary {
+  const byLingkungan: Record<string, PembangunanLingkunganStats> = {};
+
+  for (const item of items || []) {
+    if (!item || !item.id) continue;
+    const lkKey = String(Number(item.lingkunganNomor || 0));
+    if (!byLingkungan[lkKey]) {
+      byLingkungan[lkKey] = {
+        total: 0,
+        selesai: 0,
+        proses: 0,
+        usulan: 0,
+        pagu: 0,
+        realisasi: 0,
+      };
+    }
+    const bucket = byLingkungan[lkKey];
+    bucket.total += 1;
+    if (item.statusRealisasi === 'SELESAI_100%') bucket.selesai += 1;
+    else if (item.statusRealisasi === 'PROSES_PENGERJAAN') bucket.proses += 1;
+    else if (item.statusRealisasi === 'USULAN') bucket.usulan += 1;
+
+    const pagu = Number(item.biayaEstimasiRp || 0);
+    bucket.pagu += pagu;
+    const prog =
+      item.persentaseFisik !== undefined
+        ? item.persentaseFisik
+        : item.statusRealisasi === 'SELESAI_100%' || item.statusRealisasi === 'PEMELIHARAAN'
+        ? 100
+        : item.statusRealisasi === 'PROSES_PENGERJAAN'
+        ? 65
+        : 15;
+    const real =
+      item.realisasiBiayaRp !== undefined
+        ? Number(item.realisasiBiayaRp)
+        : item.statusRealisasi === 'SELESAI_100%'
+        ? pagu
+        : Math.round(pagu * (prog / 100));
+    bucket.realisasi += real;
+  }
+
+  return {
+    totalProyek: (items || []).length,
+    byLingkungan,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function getCachedPembangunanSummary(): PembangunanOverviewSummary {
+  if (memoryPembangunanSummary && typeof memoryPembangunanSummary.totalProyek === 'number') {
+    return memoryPembangunanSummary;
+  }
+  return computePembangunanSummary(getLocalPembangunanList());
+}
+
+let lastSummaryWriteAt = 0;
+
+export async function savePembangunanSummaryToFirestore(
+  items: RealisasiPembangunan[]
+): Promise<void> {
+  const summary = computePembangunanSummary(items);
+  memoryPembangunanSummary = summary;
+
+  // Hindari penulisan summary berulang terlalu cepat (< 10 detik) kecuali saat list berubah signifikan
+  const now = Date.now();
+  if (now - lastSummaryWriteAt < 10_000) return;
+  lastSummaryWriteAt = now;
+
+  if (!db || isFirestoreQuotaCooldownActive()) return;
+  try {
+    await resilientSetDoc(
+      PEMBANGUNAN_SUMMARY_COLLECTION,
+      'overview',
+      cleanFirestoreData(summary),
+      { merge: true }
+    );
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) markFirestoreQuotaExhausted(err);
+  }
+}
+
+export function subscribePembangunanSummary(
+  cb: (summary: PembangunanOverviewSummary) => void
+): () => void {
+  cb(getCachedPembangunanSummary());
+
+  const handleLocal = () => cb(getCachedPembangunanSummary());
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pembangunan-data-updated', handleLocal);
+  }
+
+  if (!db || isFirestoreQuotaCooldownActive()) {
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pembangunan-data-updated', handleLocal);
+      }
+    };
+  }
+
+  let unsub: () => void = () => {};
+  try {
+    const docRef = doc(db, PEMBANGUNAN_SUMMARY_COLLECTION, 'overview');
+    getDoc(docRef)
+      .then((snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as PembangunanOverviewSummary;
+          if (data && typeof data.totalProyek === 'number') {
+            memoryPembangunanSummary = data;
+            cb(data);
+          }
+        }
+      })
+      .catch(() => {});
+
+    unsub = onSnapshot(
+      docRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as PembangunanOverviewSummary;
+          if (data && typeof data.totalProyek === 'number') {
+            memoryPembangunanSummary = data;
+            cb(data);
+          }
+        }
+      },
+      (err) => {
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreQuotaExhausted(err);
+          try { unsub(); } catch {}
+        }
+      }
+    );
+  } catch {}
+
+  return () => {
+    try { unsub(); } catch {}
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pembangunan-data-updated', handleLocal);
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// FETCH & SUBSCRIBE REALISASI PEMBANGUNAN (TERINDEKS + FALLBACK AMAN)
+// ---------------------------------------------------------------------------
+
+export const fetchPembangunanAll = async (
+  options?: PembangunanQueryOptions
+): Promise<RealisasiPembangunan[]> => {
+  if (!db || isFirestoreQuotaCooldownActive()) {
+    return await getPembangunanFromIndexedDbAsync(options?.lingkunganNomor);
+  }
+
+  const runFetch = async (useCompositeOrder: boolean) => {
+    const q = buildPembangunanFirestoreQuery(options, useCompositeOrder);
+    try {
+      return await getDocsFromServer(q);
+    } catch (serverErr) {
+      if (isQuotaExhaustedError(serverErr) || isMissingIndexError(serverErr)) {
+        throw serverErr;
+      }
+      return await getDocs(q);
+    }
+  };
 
   try {
-    const colRef = collection(db, PEMBANGUNAN_COLLECTION);
     let snap;
     try {
-      snap = await getDocsFromServer(colRef);
-    } catch (serverErr) {
-      if (isQuotaExhaustedError(serverErr)) throw serverErr;
-      snap = await getDocs(colRef);
+      snap = await runFetch(true);
+    } catch (err) {
+      if (isMissingIndexError(err)) {
+        console.warn('[pembangunanService] Index belum siap, memakai query fallback:', err);
+        snap = await runFetch(false);
+      } else {
+        throw err;
+      }
     }
+
     const items: RealisasiPembangunan[] = [];
-    snap.forEach((d) => items.push({ ...d.data(), id: d.id } as RealisasiPembangunan));
+    snap.forEach((d) => items.push({ ...(d.data() as RealisasiPembangunan), id: d.id }));
     const sorted = sortPembangunanDesc(items);
     if (sorted.length > 0 || !snap.metadata.fromCache) {
-      setLocalPembangunanList(sorted);
-      return sorted;
+      return mergeIncomingWithLocalCache(sorted, options);
     }
   } catch (err) {
     if (isQuotaExhaustedError(err)) {
@@ -92,39 +442,56 @@ export const fetchPembangunanAll = async (): Promise<RealisasiPembangunan[]> => 
       console.warn('[pembangunanService] Firestore fetch error:', err);
     }
   }
-  return getLocalPembangunanList();
+  return await getPembangunanFromIndexedDbAsync(options?.lingkunganNomor);
 };
 
-export const savePembangunanToServer = async (item: RealisasiPembangunan): Promise<RealisasiPembangunan> => {
-  const payload = {
+export const savePembangunanToServer = async (
+  item: RealisasiPembangunan
+): Promise<RealisasiPembangunan> => {
+  const nowIso = new Date().toISOString();
+  const payload: RealisasiPembangunan = {
     ...item,
-    updatedAt: new Date().toISOString(),
-    createdAt: item.createdAt || new Date().toISOString(),
+    createdAt: item.createdAt || nowIso,
+    updatedAt: nowIso,
   };
 
-  // Update local
+  await saveSinglePembangunanToIndexedDB(payload).catch(() => {});
+
   const current = getLocalPembangunanList();
   const idx = current.findIndex((p) => p.id === item.id);
-  const updatedList = idx >= 0
-    ? current.map((p) => (p.id === item.id ? payload : p))
-    : [payload, ...current];
-  setLocalPembangunanList(updatedList);
+  const updatedList =
+    idx >= 0
+      ? current.map((p) => (p.id === item.id ? payload : p))
+      : [payload, ...current];
+  setLocalPembangunanList(updatedList, { pruneIdbMissing: false });
 
-  // Update Firestore via resilient write queue
-  await resilientSetDoc(PEMBANGUNAN_COLLECTION, item.id, cleanFirestoreData(payload), { merge: true });
+  // Segarkan ringkasan dashboard
+  lastSummaryWriteAt = 0;
+  savePembangunanSummaryToFirestore(updatedList).catch(() => {});
+
+  await resilientSetDoc(PEMBANGUNAN_COLLECTION, item.id, cleanFirestoreData(payload), {
+    merge: true,
+  });
 
   return payload;
 };
 
 export const deletePembangunanFromServer = async (id: string): Promise<void> => {
+  await deleteSinglePembangunanFromIndexedDB(id).catch(() => {});
+
   const current = getLocalPembangunanList();
   const filtered = current.filter((p) => p.id !== id);
-  setLocalPembangunanList(filtered);
+  setLocalPembangunanList(filtered, { pruneIdbMissing: false });
+
+  lastSummaryWriteAt = 0;
+  savePembangunanSummaryToFirestore(filtered).catch(() => {});
 
   await resilientDeleteDoc(PEMBANGUNAN_COLLECTION, id);
 };
 
-export const batchSyncPembangunan = async (items: RealisasiPembangunan[]): Promise<boolean> => {
+export const batchSyncPembangunan = async (
+  items: RealisasiPembangunan[]
+): Promise<boolean> => {
   if (!Array.isArray(items) || items.length === 0) return true;
 
   for (const item of items) {
@@ -133,74 +500,112 @@ export const batchSyncPembangunan = async (items: RealisasiPembangunan[]): Promi
   return true;
 };
 
-export const subscribePembangunan = (cb: (items: RealisasiPembangunan[]) => void): (() => void) => {
-  const initial = getLocalPembangunanList();
-  cb(initial);
-
-  if (!db || isFirestoreQuotaCooldownActive()) return () => {};
-
+export const subscribePembangunan = (
+  cb: (items: RealisasiPembangunan[]) => void,
+  options?: PembangunanQueryOptions
+): (() => void) => {
   let isActive = true;
   let receivedServerSnapshot = false;
+
+  // 1. Emit metadata ringan 0ms dari localStorage
+  const initialMeta = getLocalPembangunanList(options?.lingkunganNomor);
+  cb(initialMeta);
+
+  // 2. Hidrasi cepat data penuh + foto dari IndexedDB (~5-15ms)
+  getPembangunanFromIndexedDbAsync(options?.lingkunganNomor)
+    .then((idbItems) => {
+      if (!isActive || receivedServerSnapshot) return;
+      if (idbItems.length > 0) {
+        cb(
+          options?.limitCount && options.limitCount > 0
+            ? idbItems.slice(0, options.limitCount)
+            : idbItems
+        );
+      }
+    })
+    .catch(() => {});
+
+  if (!db || isFirestoreQuotaCooldownActive()) return () => { isActive = false; };
+
+  let currentUnsub: () => void = () => {};
   let fallbackTimer: any = null;
 
-  try {
-    const colRef = collection(db, PEMBANGUNAN_COLLECTION);
-    const unsub = onSnapshot(
-      colRef,
-      (snap) => {
-        if (!isActive) return;
-        const items: RealisasiPembangunan[] = [];
-        snap.forEach((d) => items.push({ ...d.data(), id: d.id } as RealisasiPembangunan));
-        const sorted = sortPembangunanDesc(items);
+  const attachListener = (useCompositeOrder: boolean) => {
+    try {
+      const q = buildPembangunanFirestoreQuery(options, useCompositeOrder);
+      currentUnsub = onSnapshot(
+        q,
+        (snap) => {
+          if (!isActive) return;
+          const items: RealisasiPembangunan[] = [];
+          snap.forEach((d) =>
+            items.push({ ...(d.data() as RealisasiPembangunan), id: d.id })
+          );
+          const sorted = sortPembangunanDesc(items);
 
-        if (!snap.metadata.fromCache) {
-          receivedServerSnapshot = true;
-          setLocalPembangunanList(sorted);
-          cb(sorted);
-        } else if (sorted.length > 0 && !receivedServerSnapshot) {
-          setLocalPembangunanList(sorted);
-          cb(sorted);
-        }
-      },
-      (err) => {
-        if (isQuotaExhaustedError(err)) {
-          markFirestoreQuotaExhausted(err);
-          isActive = false;
-          if (fallbackTimer) clearTimeout(fallbackTimer);
-          try { unsub(); } catch {}
-          return;
-        }
-        console.warn('[pembangunanService] Subscription error, using getDocs fallback:', err);
-        if (!isFirestoreQuotaCooldownActive()) {
-          fetchPembangunanAll().then((items) => {
-            if (isActive) cb(items);
-          });
-        }
-      }
-    );
-
-    fallbackTimer = setTimeout(() => {
-      if (isActive && !receivedServerSnapshot && !isFirestoreQuotaCooldownActive()) {
-        fetchPembangunanAll().then((items) => {
-          if (isActive && !receivedServerSnapshot && items.length > 0) {
-            cb(items);
+          if (!snap.metadata.fromCache) {
+            receivedServerSnapshot = true;
+            const merged = mergeIncomingWithLocalCache(sorted, options);
+            cb(merged);
+          } else if (sorted.length > 0 && !receivedServerSnapshot) {
+            const merged = mergeIncomingWithLocalCache(sorted, options);
+            cb(merged);
           }
-        });
-      }
-    }, 4500);
+        },
+        (err) => {
+          if (isQuotaExhaustedError(err)) {
+            markFirestoreQuotaExhausted(err);
+            isActive = false;
+            if (fallbackTimer) clearTimeout(fallbackTimer);
+            try { currentUnsub(); } catch {}
+            return;
+          }
+          if (useCompositeOrder && isMissingIndexError(err)) {
+            console.warn(
+              '[pembangunanService] Composite index belum aktif, beralih ke fallback listener:',
+              err
+            );
+            try { currentUnsub(); } catch {}
+            attachListener(false);
+            return;
+          }
+          console.warn('[pembangunanService] Subscription error, using getDocs fallback:', err);
+          if (!isFirestoreQuotaCooldownActive()) {
+            fetchPembangunanAll(options).then((items) => {
+              if (isActive) cb(items);
+            });
+          }
+        }
+      );
+    } catch (e) {
+      console.error('Pembangunan subscription failed:', e);
+    }
+  };
 
-    return () => {
-      isActive = false;
-      if (fallbackTimer) clearTimeout(fallbackTimer);
-      try { unsub(); } catch {}
-    };
-  } catch (e) {
-    console.error('Pembangunan subscription failed:', e);
-    return () => {};
-  }
+  attachListener(true);
+
+  fallbackTimer = setTimeout(() => {
+    if (isActive && !receivedServerSnapshot && !isFirestoreQuotaCooldownActive()) {
+      fetchPembangunanAll(options).then((items) => {
+        if (isActive && !receivedServerSnapshot && items.length > 0) {
+          cb(items);
+        }
+      });
+    }
+  }, 4500);
+
+  return () => {
+    isActive = false;
+    if (fallbackTimer) clearTimeout(fallbackTimer);
+    try { currentUnsub(); } catch {}
+  };
 };
 
 export const subscribeToPembangunan = subscribePembangunan;
+
+// ---------------------------------------------------------------------------
+// INTEGRASI OTOMATIS KE LAPORAN HARIAN KEPLING
+// ---------------------------------------------------------------------------
 
 const sanitizePembangunanKey = (rawId: string): string => {
   const clean = String(rawId || 'pb').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -241,7 +646,9 @@ const pickPembangunanIsoDate = (item: RealisasiPembangunan): string => {
   return getTodayLocalIso();
 };
 
-const formatJenisPembangunanLabel = (jenis: RealisasiPembangunan['jenisPembangunan']): string => {
+const formatJenisPembangunanLabel = (
+  jenis: RealisasiPembangunan['jenisPembangunan']
+): string => {
   switch (jenis) {
     case 'PERBAIKAN_JALAN':
       return 'Perbaikan Jalan';
@@ -258,7 +665,9 @@ const formatJenisPembangunanLabel = (jenis: RealisasiPembangunan['jenisPembangun
   }
 };
 
-const formatStatusRealisasiLabel = (status: RealisasiPembangunan['statusRealisasi']): string => {
+const formatStatusRealisasiLabel = (
+  status: RealisasiPembangunan['statusRealisasi']
+): string => {
   switch (status) {
     case 'SELESAI_100%':
       return 'Selesai 100%';
@@ -277,8 +686,6 @@ export const hasLinkedPembangunanLaporanHarian = async (
   pembangunanId: string
 ): Promise<boolean> => {
   const reportId = buildPembangunanReportId(pembangunanId);
-  const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
-  if (localReports.some((r) => r?.id === reportId)) return true;
   try {
     const idb = await getSingleReportFromIndexedDB(reportId);
     return Boolean(idb);
@@ -312,15 +719,12 @@ export const syncPembangunanToLaporanHarian = async (
   const tanggalIso = pickPembangunanIsoDate(item);
   const nowIso = new Date().toISOString();
 
-  const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
-  let existingReport = localReports.find((r) => r?.id === reportId);
-  if (!existingReport) {
-    try {
-      const idbReport = await getSingleReportFromIndexedDB(reportId);
-      if (idbReport) existingReport = idbReport;
-    } catch {
-      // ignore
-    }
+  let existingReport: LaporanHarianItem | undefined;
+  try {
+    const idbReport = await getSingleReportFromIndexedDB(reportId);
+    if (idbReport) existingReport = idbReport;
+  } catch {
+    // ignore
   }
 
   // Kumpulkan dokumentasi foto (prioritas: Sesudah -> Proses -> Sebelum), dibatasi agar aman < 1 MB
@@ -419,18 +823,7 @@ export const syncPembangunanToLaporanHarian = async (
     updatedAt: nowIso,
   };
 
-  try {
-    const idx = localReports.findIndex((r) => r?.id === reportId);
-    const updatedLocal =
-      idx >= 0
-        ? localReports.map((r) => (r?.id === reportId ? reportItem : r))
-        : [reportItem, ...localReports];
-    safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(updatedLocal), {
-      skipIdbMirror: true,
-    });
-  } catch {
-    // ignore
-  }
+
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -455,19 +848,13 @@ export const syncPembangunanToLaporanHarian = async (
   return reportItem;
 };
 
-export const deletePembangunanLaporanHarian = async (pembangunanId: string): Promise<void> => {
+export const deletePembangunanLaporanHarian = async (
+  pembangunanId: string
+): Promise<void> => {
   if (!pembangunanId) return;
   const reportId = buildPembangunanReportId(pembangunanId);
 
-  try {
-    const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
-    const cleaned = localReports.filter((r) => r && r.id && r.id !== reportId);
-    safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(cleaned), {
-      skipIdbMirror: true,
-    });
-  } catch {
-    // ignore
-  }
+
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -480,8 +867,8 @@ export const deletePembangunanLaporanHarian = async (pembangunanId: string): Pro
   await Promise.allSettled([
     deleteReportFromIndexedDB(reportId).catch(() => {}),
     resilientDeleteDoc('reports', reportId).catch(() => {}),
-    fetch(`/api/reports/${encodeURIComponent(reportId)}`, { method: 'DELETE' }).catch(() => {}),
+    fetch(`/api/reports/${encodeURIComponent(reportId)}`, { method: 'DELETE' }).catch(
+      () => {}
+    ),
   ]);
 };
-
-

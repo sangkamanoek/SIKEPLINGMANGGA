@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
+
 import {
   AlertTriangle,
   BarChart3,
@@ -250,7 +250,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
   };
 
   // Export File Excel (.xlsx) lengkap (Daftar + Rekap 24 Lingkungan + Rekap Jenis Masalah)
-  const buildAndDownloadExcel = (
+  const buildAndDownloadExcel = async (
     itemsToExport: SpptPbbItem[],
     filenamePrefix: string,
     includeSummarySheets: boolean
@@ -261,6 +261,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
     }
 
     try {
+      const XLSX = await import('xlsx');
       const workbook = XLSX.utils.book_new();
 
       // Sheet 1: Daftar Lengkap NOP Bermasalah

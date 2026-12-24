@@ -195,6 +195,108 @@ service cloud.firestore {
       allow delete: if true;
     }
 
+    // Permohonan Surat Keterangan Online Warga
+    match /permohonan_surat/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'namaPemohon', 'nikPemohon', 'lingkungan', 'nomorLingkungan'])
+                            && isValidString(request.resource.data.id, 1, 100);
+      allow delete: if true;
+    }
+
+    // Layanan Pengaduan Warga Lingkungan
+    match /aduan_warga/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'namaPelapor', 'kategori', 'lingkungan', 'nomorLingkungan'])
+                            && isValidString(request.resource.data.id, 1, 100);
+      allow delete: if true;
+    }
+
+    // Portal UMKM Kelurahan Mangga
+    match /umkm_mangga/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'namaUmkm', 'namaPemilik', 'lingkungan'])
+                            && isValidString(request.resource.data.id, 1, 100);
+      allow delete: if true;
+
+      // Sub-koleksi produk tambahan tanpa batas hasil penggabungan Lurah
+      match /produk/{produkId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.keys().hasAll(['nama'])
+                              && isValidString(request.resource.data.nama, 1, 250);
+        allow delete: if true;
+      }
+    }
+
+    // Master Jenis Surat
+    match /master_jenis_surat/{docId} {
+      allow read, write: if true;
+    }
+
+    // Usulan Musrenbang Kelurahan Mangga Tahun 2027
+    match /usulan_musrenbang_2027/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'namaPengusul', 'lingkungan', 'judulUsulan'])
+                            && isValidString(request.resource.data.id, 1, 60)
+                            && isValidString(request.resource.data.namaPengusul, 1, 150)
+                            && isValidString(request.resource.data.lingkungan, 1, 50)
+                            && isValidString(request.resource.data.judulUsulan, 1, 250);
+      allow delete: if true;
+    }
+
+    match /musrenbang_2027/{docId} {
+      allow read, write: if true;
+    }
+
+    // Agenda Kelurahan & Kegiatan Lurah
+    match /agenda_kelurahan/{docId} {
+      allow read, write: if true;
+    }
+    match /kegiatan_lurah/{docId} {
+      allow read, write: if true;
+    }
+
+    // Galeri Kegiatan Kelurahan Mangga (Dokumentasi Resmi Beranda)
+    match /kegiatan_kelurahan/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'judul', 'tanggal', 'fotoUrl'])
+                            && isValidString(request.resource.data.id, 1, 100)
+                            && isValidString(request.resource.data.judul, 1, 250)
+                            && isValidString(request.resource.data.tanggal, 4, 20);
+      allow delete: if true;
+    }
+
+    // Ringkasan PBB & Pembangunan
+    match /pbb_summary/{docId} {
+      allow read, write: if true;
+    }
+    match /pembangunan_summary/{docId} {
+      allow read, write: if true;
+    }
+
+    // Pemetaan Template Google Drive & Profil Pengguna
+    match /drive_template_mappings/{docId} {
+      allow read, write: if true;
+    }
+    match /user_profiles/{docId} {
+      allow read, write: if true;
+    }
+
+    // Arsip Cadangan Sistem (Super Admin)
+    match /application_backups/{docId} {
+      allow read, write: if true;
+    }
+    match /superadmin_device_backups/{docId} {
+      allow read, write: if true;
+    }
+
+    // Pengaturan Aplikasi & Penguncian Musrenbang
+    match /app_settings/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id'])
+                            && isValidString(request.resource.data.id, 1, 80);
+      allow delete: if true;
+    }
+
     // Default Fallback Match
     match /{document=**} {
       allow read: if true;

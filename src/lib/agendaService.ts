@@ -1,5 +1,5 @@
 import { collection, getDocs, getDocsFromServer, query, onSnapshot } from 'firebase/firestore';
-import * as XLSX from 'xlsx';
+
 import {
   db,
   isFirestoreQuotaCooldownActive,
@@ -8,7 +8,6 @@ import {
 } from './firebase';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import { AgendaKelurahanItem, StatusAgendaType } from '../types';
 
 const AGENDA_STORAGE_KEY = 'sikepling_agenda_kelurahan_v2';
@@ -16,7 +15,8 @@ const AGENDA_DELETED_KEY = 'sikepling_agenda_deleted_v1';
 
 export const SAMPLE_AGENDA_ITEMS: AgendaKelurahanItem[] = [];
 
-let deletedAgendaIdsCache: string[] = safeGetLocalStorage<string[]>(AGENDA_DELETED_KEY, []);
+let memoryAgendaList: AgendaKelurahanItem[] = [];
+let deletedAgendaIdsCache: string[] = [];
 
 export const getDeletedAgendaIds = (): string[] => {
   if (!Array.isArray(deletedAgendaIdsCache)) deletedAgendaIdsCache = [];
@@ -28,19 +28,12 @@ export const markAgendaDeleted = (id: string): void => {
   if (!current.includes(id)) {
     current.push(id);
     deletedAgendaIdsCache = current;
-    safeSetLocalStorage(AGENDA_DELETED_KEY, JSON.stringify(current));
   }
 };
 
 export const getLocalAgendaList = (): AgendaKelurahanItem[] => {
   const deletedSet = new Set(getDeletedAgendaIds());
-  const local = safeGetLocalStorage<AgendaKelurahanItem[]>(AGENDA_STORAGE_KEY, []);
-
-  if (local && Array.isArray(local)) {
-    return local.filter((x) => x && x.id && !deletedSet.has(x.id));
-  }
-
-  return [];
+  return memoryAgendaList.filter((x) => x && x.id && !deletedSet.has(x.id));
 };
 
 export const fetchAgendaFromFirestore = async (): Promise<AgendaKelurahanItem[]> => {
@@ -69,7 +62,7 @@ export const fetchAgendaFromFirestore = async (): Promise<AgendaKelurahanItem[]>
     firestoreList.sort((a, b) => (b.tanggalKegiatan || '').localeCompare(a.tanggalKegiatan || ''));
 
     if (firestoreList.length > 0 || !snap.metadata.fromCache) {
-      safeSetLocalStorage(AGENDA_STORAGE_KEY, JSON.stringify(firestoreList));
+      memoryAgendaList = firestoreList;
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('agenda-data-updated'));
       }
@@ -87,23 +80,21 @@ export const fetchAgendaFromFirestore = async (): Promise<AgendaKelurahanItem[]>
 };
 
 export const saveAgendaItem = async (item: AgendaKelurahanItem): Promise<boolean> => {
-  const current = getLocalAgendaList();
-  const exists = current.some((a) => a.id === item.id);
+  if (!item.id) return false;
   const updatedItem = { ...item, updatedAt: new Date().toISOString() };
-  const updated = exists
-    ? current.map((a) => (a.id === item.id ? updatedItem : a))
-    : [updatedItem, ...current];
-
-  safeSetLocalStorage(AGENDA_STORAGE_KEY, JSON.stringify(updated), { skipIdbMirror: true });
-
-  // Trigger cross-component sync event
-  window.dispatchEvent(new CustomEvent('agenda-data-updated'));
-
-  if (!item.id) return true;
-
   const cleaned = cleanFirestoreData(updatedItem);
   const res = await resilientSetDoc('agenda_kelurahan', item.id, cleaned, { merge: true });
-  return res.synced || res.queued;
+  if (res.synced) {
+    const current = getLocalAgendaList();
+    const exists = current.some((a) => a.id === item.id);
+    memoryAgendaList = exists
+      ? current.map((a) => (a.id === item.id ? updatedItem : a))
+      : [updatedItem, ...current];
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('agenda-data-updated'));
+    }
+  }
+  return res.synced;
 };
 
 export const updateAgendaStatus = async (
@@ -126,17 +117,16 @@ export const updateAgendaStatus = async (
 };
 
 export const deleteAgendaItem = async (id: string): Promise<boolean> => {
-  markAgendaDeleted(id);
-  const current = getLocalAgendaList();
-  const updated = current.filter((a) => a.id !== id);
-  safeSetLocalStorage(AGENDA_STORAGE_KEY, JSON.stringify(updated), { skipIdbMirror: true });
-
-  window.dispatchEvent(new CustomEvent('agenda-data-updated'));
-
-  if (!id) return true;
-
+  if (!id) return false;
   const res = await resilientDeleteDoc('agenda_kelurahan', id);
-  return res.synced || res.queued;
+  if (res.synced) {
+    markAgendaDeleted(id);
+    memoryAgendaList = getLocalAgendaList().filter((a) => a.id !== id);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('agenda-data-updated'));
+    }
+  }
+  return res.synced;
 };
 
 export const subscribeAgendaFromFirestore = (cb: (items: AgendaKelurahanItem[]) => void) => {
@@ -173,13 +163,13 @@ export const subscribeAgendaFromFirestore = (cb: (items: AgendaKelurahanItem[]) 
 
         if (!snapshot.metadata.fromCache) {
           receivedServerSnapshot = true;
-          safeSetLocalStorage(AGENDA_STORAGE_KEY, JSON.stringify(firestoreItems));
+          memoryAgendaList = firestoreItems;
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('agenda-data-updated'));
           }
           cb(firestoreItems);
         } else if (firestoreItems.length > 0) {
-          safeSetLocalStorage(AGENDA_STORAGE_KEY, JSON.stringify(firestoreItems));
+          memoryAgendaList = firestoreItems;
           cb(firestoreItems);
         }
       },
@@ -224,10 +214,11 @@ export const subscribeAgendaFromFirestore = (cb: (items: AgendaKelurahanItem[]) 
 /**
  * Exports the Agenda list to an Excel file (.xlsx) formatted neatly with all user-requested columns
  */
-export const exportAgendaToExcel = (
+export const exportAgendaToExcel = async (
   items: AgendaKelurahanItem[],
   filename = 'Agenda_Kegiatan_Kelurahan_Mangga.xlsx'
 ) => {
+  const XLSX = await import('xlsx');
   const dataForExcel = items.map((item, index) => {
     const statusLabel =
       item.statusSelesai === 'SELESAI'

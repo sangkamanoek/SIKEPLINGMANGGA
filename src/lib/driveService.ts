@@ -2,6 +2,299 @@
  * Service to handle Google Drive file operations
  */
 
+export const SURAT_PRINT_DRIVE_FOLDER_ID = '1I2p49JTO87qYlVUe7XOuizSUknm-6Ldr';
+export const SURAT_PRINT_DRIVE_FOLDER_URL =
+  'https://drive.google.com/drive/folders/1I2p49JTO87qYlVUe7XOuizSUknm-6Ldr?usp=drive_link';
+
+export class DriveAuthError extends Error {
+  status: number;
+  constructor(message: string, status: number = 401) {
+    super(message);
+    this.name = 'DriveAuthError';
+    this.status = status;
+  }
+}
+
+export async function uploadBlobToDriveFolder(
+  accessToken: string,
+  folderId: string,
+  fileBlob: Blob,
+  fileName: string,
+  mimeType: string
+): Promise<{ fileId: string; webViewLink: string; name: string }> {
+  const metadata = {
+    name: fileName,
+    mimeType,
+    parents: [folderId],
+  };
+
+  const formData = new FormData();
+  formData.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+  formData.append('file', fileBlob);
+
+  const response = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: formData,
+    }
+  );
+
+  if (response.status === 401) {
+    throw new DriveAuthError('Sesi akses Google Drive telah kedaluwarsa. Silakan masuk ulang dengan Google.', 401);
+  }
+
+  if (!response.ok) {
+    const errText = await response.text();
+    if (response.status === 403 || response.status === 404) {
+      throw new Error(
+        `Folder Google Drive tidak dapat diakses (${response.status}). Pastikan akun Google Anda memiliki izin Edit pada folder tujuan.`
+      );
+    }
+    throw new Error(`Gagal mengunggah hasil cetak ke Google Drive: ${errText}`);
+  }
+
+  const data = await response.json();
+  return {
+    fileId: data.id,
+    name: data.name || fileName,
+    webViewLink: data.webViewLink || `https://drive.google.com/file/d/${data.id}/view`,
+  };
+}
+
+export interface DriveFileEntry {
+  id: string;
+  name: string;
+  mimeType: string;
+  webViewLink?: string;
+  modifiedTime?: string;
+}
+
+export const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
+export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const PDF_MIME = 'application/pdf';
+
+export async function listTemplatesInDriveFolder(
+  accessToken: string,
+  folderId: string = SURAT_PRINT_DRIVE_FOLDER_ID
+): Promise<DriveFileEntry[]> {
+  const q = `'${folderId}' in parents and trashed = false`;
+  const url =
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}` +
+    `&supportsAllDrives=true&includeItemsFromAllDrives=true` +
+    `&pageSize=100&orderBy=name&fields=files(id,name,mimeType,webViewLink,modifiedTime)`;
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (res.status === 401) {
+    throw new DriveAuthError('Sesi akses Google telah kedaluwarsa. Silakan masuk ulang dengan Google.', 401);
+  }
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gagal membaca isi folder Google Drive (${res.status}): ${errText}`);
+  }
+
+  const data = await res.json();
+  const files: DriveFileEntry[] = Array.isArray(data.files) ? data.files : [];
+  return files.filter(
+    (f) => f.mimeType === GOOGLE_DOC_MIME || f.mimeType === DOCX_MIME
+  );
+}
+
+export async function copyDriveFileToFolder(
+  accessToken: string,
+  sourceFileId: string,
+  targetFolderId: string,
+  newName: string,
+  targetMimeType?: string
+): Promise<{ fileId: string; name: string; webViewLink: string }> {
+  const body: Record<string, any> = {
+    name: newName,
+    parents: [targetFolderId],
+  };
+  if (targetMimeType) {
+    body.mimeType = targetMimeType;
+  }
+
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      sourceFileId
+    )}/copy?supportsAllDrives=true&fields=id,name,webViewLink`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    }
+  );
+
+  if (res.status === 401) {
+    throw new DriveAuthError('Sesi akses Google telah kedaluwarsa. Silakan masuk ulang dengan Google.', 401);
+  }
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gagal menyalin template dari Google Drive (${res.status}): ${errText}`);
+  }
+
+  const data = await res.json();
+  return {
+    fileId: data.id,
+    name: data.name || newName,
+    webViewLink: data.webViewLink || `https://drive.google.com/file/d/${data.id}/view`,
+  };
+}
+
+export async function downloadDriveFileArrayBuffer(
+  accessToken: string,
+  fileId: string
+): Promise<ArrayBuffer> {
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      fileId
+    )}?alt=media&supportsAllDrives=true`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+
+  if (res.status === 401) {
+    throw new DriveAuthError('Sesi akses Google telah kedaluwarsa. Silakan masuk ulang dengan Google.', 401);
+  }
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gagal mengunduh file template dari Google Drive (${res.status}): ${errText}`);
+  }
+
+  return await res.arrayBuffer();
+}
+
+export async function exportGoogleDocBlob(
+  accessToken: string,
+  docId: string,
+  exportMimeType: string = PDF_MIME
+): Promise<Blob> {
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      docId
+    )}/export?mimeType=${encodeURIComponent(exportMimeType)}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+
+  if (res.status === 401) {
+    throw new DriveAuthError('Sesi akses Google telah kedaluwarsa. Silakan masuk ulang dengan Google.', 401);
+  }
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gagal mengekspor Google Docs (${res.status}): ${errText}`);
+  }
+
+  return await res.blob();
+}
+
+export async function uploadTempPublicImageForDocs(
+  accessToken: string,
+  folderId: string,
+  dataUrl: string,
+  fileName: string
+): Promise<{ fileId: string; publicUrl: string; candidateUrls: string[] } | null> {
+  try {
+    if (!dataUrl || !dataUrl.startsWith('data:image')) return null;
+    const uploaded = await uploadBase64ImageToDrive(accessToken, folderId, dataUrl, fileName);
+
+    const permRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+        uploaded.fileId
+      )}/permissions?supportsAllDrives=true`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+      }
+    );
+
+    if (!permRes.ok) {
+      await deleteDriveFileSilent(accessToken, uploaded.fileId);
+      return null;
+    }
+
+    // Ambil thumbnailLink resolusi tinggi / webContentLink setelah izin publik aktif
+    let highResThumb: string | undefined;
+    let directContentLink: string | undefined = uploaded.webContentLink;
+    try {
+      const metaRes = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+          uploaded.fileId
+        )}?supportsAllDrives=true&fields=thumbnailLink,webContentLink`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }
+      );
+      if (metaRes.ok) {
+        const meta = await metaRes.json();
+        if (meta.thumbnailLink) {
+          highResThumb = String(meta.thumbnailLink).replace(/=s\d+.*$/, '=s1200');
+        }
+        if (meta.webContentLink) {
+          directContentLink = String(meta.webContentLink);
+        }
+      }
+    } catch {}
+
+    if (!highResThumb && uploaded.thumbnailLink) {
+      highResThumb = String(uploaded.thumbnailLink).replace(/=s\d+.*$/, '=s1200');
+    }
+
+    const candidates = Array.from(
+      new Set(
+        [
+          highResThumb,
+          `https://lh3.googleusercontent.com/d/${uploaded.fileId}=w1000`,
+          directContentLink,
+          `https://drive.usercontent.google.com/download?id=${uploaded.fileId}&export=view`,
+          `https://drive.google.com/uc?export=view&id=${uploaded.fileId}`,
+        ].filter((u): u is string => Boolean(u && u.startsWith('https://')))
+      )
+    );
+
+    return {
+      fileId: uploaded.fileId,
+      publicUrl: candidates[0],
+      candidateUrls: candidates,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteDriveFileSilent(
+  accessToken: string,
+  fileId: string
+): Promise<void> {
+  try {
+    await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+        fileId
+      )}?supportsAllDrives=true`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+  } catch {}
+}
+
 export async function getOrCreateFolder(
   accessToken: string,
   folderName: string,
@@ -62,7 +355,7 @@ export async function uploadBase64ImageToDrive(
   folderId: string,
   base64Data: string,
   fileName: string
-): Promise<{ fileId: string; webViewLink: string }> {
+): Promise<{ fileId: string; webViewLink: string; webContentLink?: string; thumbnailLink?: string }> {
   // Convert base64 to blob
   let mimeType = 'image/jpeg';
   let dataPart = base64Data;
@@ -92,7 +385,7 @@ export async function uploadBase64ImageToDrive(
   formData.append('file', fileBlob);
 
   const response = await fetch(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink,thumbnailLink',
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink,webContentLink,thumbnailLink',
     {
       method: 'POST',
       headers: {
@@ -111,6 +404,8 @@ export async function uploadBase64ImageToDrive(
   return {
     fileId: data.id,
     webViewLink: data.webViewLink || `https://drive.google.com/file/d/${data.id}/view`,
+    webContentLink: data.webContentLink,
+    thumbnailLink: data.thumbnailLink,
   };
 }
 

@@ -20,7 +20,6 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import {
   deleteReportFromIndexedDB,
   getSingleReportFromIndexedDB,
@@ -33,7 +32,7 @@ import {
   getEffectiveProfile,
 } from '../data/keplingList';
 import { getNamaHariIndonesia, getTodayLocalIso } from './formatter';
-import * as XLSX from 'xlsx';
+
 import { syncMonitoringPhotosToDrive } from './driveSync';
 
 export const MONITORING_INFRA_COLLECTION = 'monitoring_infrastruktur';
@@ -47,10 +46,7 @@ const MONITORING_LAPORAN_PREFIX = '[Monitoring Lapangan]';
 export const INITIAL_MONITORING_DATA: LaporanMonitoringInfrastruktur[] = [];
 
 let memoryMonitoring: LaporanMonitoringInfrastruktur[] = [];
-let deletedMonitoringIdsCache: string[] = safeGetLocalStorage<string[]>(
-  MONITORING_INFRA_DELETED_KEY,
-  []
-);
+let deletedMonitoringIdsCache: string[] = [];
 
 export const getDeletedMonitoringIds = (): string[] => {
   if (!Array.isArray(deletedMonitoringIdsCache)) deletedMonitoringIdsCache = [];
@@ -62,37 +58,17 @@ export const markMonitoringDeleted = (id: string): void => {
   if (!current.includes(id)) {
     current.push(id);
     deletedMonitoringIdsCache = current;
-    safeSetLocalStorage(MONITORING_INFRA_DELETED_KEY, JSON.stringify(current));
   }
 };
 
 export const getLocalMonitoringList = (): LaporanMonitoringInfrastruktur[] => {
   const deletedSet = new Set(getDeletedMonitoringIds());
-  const stored = safeGetLocalStorage<LaporanMonitoringInfrastruktur[]>(
-    MONITORING_INFRA_STORAGE_KEY,
-    []
-  );
-
-  if (stored && Array.isArray(stored) && stored.length > 0) {
-    const cleaned = stored.filter((x) => x && x.id && !deletedSet.has(x.id));
-    if (cleaned.length > 0) {
-      memoryMonitoring = cleaned;
-      return cleaned;
-    }
-  }
-
   if (memoryMonitoring.length > 0) {
     const cleaned = memoryMonitoring.filter((x) => x && x.id && !deletedSet.has(x.id));
-    if (cleaned.length > 0) {
-      memoryMonitoring = cleaned;
-      return cleaned;
-    }
+    memoryMonitoring = cleaned;
+    return cleaned;
   }
-
-  const initialCleaned = INITIAL_MONITORING_DATA.filter((x) => !deletedSet.has(x.id));
-  memoryMonitoring = initialCleaned;
-  safeSetLocalStorage(MONITORING_INFRA_STORAGE_KEY, JSON.stringify(initialCleaned));
-  return initialCleaned;
+  return [];
 };
 
 function stripMonitoringMediaForBroadcast(items: LaporanMonitoringInfrastruktur[]): LaporanMonitoringInfrastruktur[] {
@@ -112,7 +88,6 @@ export const setLocalMonitoringList = (items: LaporanMonitoringInfrastruktur[]):
   const deletedSet = new Set(getDeletedMonitoringIds());
   const cleaned = items.filter((x) => x && x.id && !deletedSet.has(x.id));
   memoryMonitoring = cleaned;
-  safeSetLocalStorage(MONITORING_INFRA_STORAGE_KEY, JSON.stringify(cleaned), { skipIdbMirror: true });
 
   try {
     if (typeof BroadcastChannel !== 'undefined') {
@@ -393,10 +368,11 @@ export const getWhatsAppShareUrl = (report: LaporanMonitoringInfrastruktur): str
   return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
 };
 
-export const exportMonitoringToExcel = (
+export const exportMonitoringToExcel = async (
   items: LaporanMonitoringInfrastruktur[],
   fileName: string = 'Laporan_Monitoring_Infrastruktur_Mangga'
-): void => {
+): Promise<void> => {
+  const XLSX = await import('xlsx');
   const headers = [
     'No',
     'Nomor Laporan',
@@ -491,8 +467,6 @@ export const hasLinkedMonitoringLaporanHarian = async (
   monitoringId: string
 ): Promise<boolean> => {
   const reportId = buildMonitoringReportId(monitoringId);
-  const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
-  if (localReports.some((r) => r?.id === reportId)) return true;
   try {
     const idb = await getSingleReportFromIndexedDB(reportId);
     return Boolean(idb);
@@ -527,15 +501,12 @@ export const syncMonitoringToLaporanHarian = async (
   const tanggalIso = pickMonitoringIsoDate(report);
   const nowIso = new Date().toISOString();
 
-  const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
-  let existingReport = localReports.find((r) => r?.id === reportId);
-  if (!existingReport) {
-    try {
-      const idbReport = await getSingleReportFromIndexedDB(reportId);
-      if (idbReport) existingReport = idbReport;
-    } catch {
-      // ignore
-    }
+  let existingReport: LaporanHarianItem | undefined;
+  try {
+    const idbReport = await getSingleReportFromIndexedDB(reportId);
+    if (idbReport) existingReport = idbReport;
+  } catch {
+    // ignore
   }
 
   const angles: Array<{ url?: string; label: string }> = [
@@ -627,18 +598,7 @@ export const syncMonitoringToLaporanHarian = async (
     updatedAt: nowIso,
   };
 
-  try {
-    const idx = localReports.findIndex((r) => r?.id === reportId);
-    const updatedLocal =
-      idx >= 0
-        ? localReports.map((r) => (r?.id === reportId ? reportItem : r))
-        : [reportItem, ...localReports];
-    safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(updatedLocal), {
-      skipIdbMirror: true,
-    });
-  } catch {
-    // ignore
-  }
+
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -667,15 +627,7 @@ export const deleteMonitoringLaporanHarian = async (monitoringId: string): Promi
   if (!monitoringId) return;
   const reportId = buildMonitoringReportId(monitoringId);
 
-  try {
-    const localReports = safeGetLocalStorage<LaporanHarianItem[]>(LAPORAN_STORAGE_KEY, []);
-    const cleaned = localReports.filter((r) => r && r.id && r.id !== reportId);
-    safeSetLocalStorage(LAPORAN_STORAGE_KEY, JSON.stringify(cleaned), {
-      skipIdbMirror: true,
-    });
-  } catch {
-    // ignore
-  }
+
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(

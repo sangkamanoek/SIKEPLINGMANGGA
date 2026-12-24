@@ -14,7 +14,8 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
+
+let memoryKeuangan: TransaksiKeuanganPkk[] = [];
 
 export const KEUANGAN_COLLECTION = 'pkk_keuangan';
 export const KEUANGAN_STORAGE_KEY = 'sikepling_pkk_keuangan_v1';
@@ -38,7 +39,7 @@ export const formatRupiah = (val: number): string => {
 };
 
 export const getLocalTransaksiPkk = (): TransaksiKeuanganPkk[] => {
-  return safeGetLocalStorage<TransaksiKeuanganPkk[]>(KEUANGAN_STORAGE_KEY, []);
+  return memoryKeuangan;
 };
 
 function sortKeuanganDesc(items: TransaksiKeuanganPkk[]): TransaksiKeuanganPkk[] {
@@ -48,7 +49,7 @@ function sortKeuanganDesc(items: TransaksiKeuanganPkk[]): TransaksiKeuanganPkk[]
 }
 
 export const fetchPkkKeuanganFromFirestore = async (): Promise<TransaksiKeuanganPkk[]> => {
-  if (!db || isFirestoreQuotaCooldownActive()) return getLocalTransaksiPkk();
+  if (!db || isFirestoreQuotaCooldownActive()) return [];
   try {
     const colRef = collection(db, KEUANGAN_COLLECTION);
     let snap;
@@ -64,25 +65,22 @@ export const fetchPkkKeuanganFromFirestore = async (): Promise<TransaksiKeuangan
       items.push({ ...data, id: d.id });
     });
     const sorted = sortKeuanganDesc(items);
-    if (sorted.length > 0 || !snap.metadata.fromCache) {
-      safeSetLocalStorage(KEUANGAN_STORAGE_KEY, JSON.stringify(sorted));
-      return sorted;
-    }
+    memoryKeuangan = sorted;
+    return sorted;
   } catch (err) {
     if (isQuotaExhaustedError(err)) {
       markFirestoreQuotaExhausted(err);
     } else {
-      console.warn('[pkkKeuanganService] fetch error:', err);
+      console.error('[pkkKeuanganService] fetch error:', err);
     }
+    throw err;
   }
-  return getLocalTransaksiPkk();
 };
 
 export const subscribePkkKeuangan = (
   onUpdate: (items: TransaksiKeuanganPkk[]) => void
 ): (() => void) => {
-  const stored = getLocalTransaksiPkk();
-  onUpdate(stored);
+  onUpdate(memoryKeuangan);
 
   let isActive = true;
   let receivedServerSnapshot = false;
@@ -105,10 +103,10 @@ export const subscribePkkKeuangan = (
 
           if (!snap.metadata.fromCache) {
             receivedServerSnapshot = true;
-            safeSetLocalStorage(KEUANGAN_STORAGE_KEY, JSON.stringify(sorted));
+            memoryKeuangan = sorted;
             onUpdate(sorted);
           } else if (sorted.length > 0 && !receivedServerSnapshot) {
-            safeSetLocalStorage(KEUANGAN_STORAGE_KEY, JSON.stringify(sorted));
+            memoryKeuangan = sorted;
             onUpdate(sorted);
           }
         },
@@ -120,11 +118,11 @@ export const subscribePkkKeuangan = (
             try { unsub?.(); } catch {}
             return;
           }
-          console.warn('[pkkKeuanganService] Subscription error:', err);
+          console.error('[pkkKeuanganService] Subscription error:', err);
           if (!isFirestoreQuotaCooldownActive()) {
             fetchPkkKeuanganFromFirestore().then((items) => {
               if (isActive) onUpdate(items);
-            });
+            }).catch(() => {});
           }
         }
       );
@@ -135,7 +133,7 @@ export const subscribePkkKeuangan = (
             if (isActive && !receivedServerSnapshot && items.length > 0) {
               onUpdate(items);
             }
-          });
+          }).catch(() => {});
         }
       }, 4500);
     }
@@ -160,33 +158,31 @@ export const subscribePkkKeuangan = (
 };
 
 export const saveTransaksiPkk = async (item: TransaksiKeuanganPkk) => {
-  const current = getLocalTransaksiPkk();
   const payload = { ...item, updatedAt: new Date().toISOString() };
-  const idx = current.findIndex((x) => x.id === item.id);
-  const updated = idx >= 0 ? current.map((x) => (x.id === item.id ? payload : x)) : [payload, ...current];
-  safeSetLocalStorage(KEUANGAN_STORAGE_KEY, JSON.stringify(updated), { skipIdbMirror: true });
+  await resilientSetDoc(KEUANGAN_COLLECTION, item.id, cleanFirestoreData(payload), { merge: true });
+
+  const idx = memoryKeuangan.findIndex((x) => x.id === item.id);
+  const updated = idx >= 0 ? memoryKeuangan.map((x) => (x.id === item.id ? payload : x)) : [payload, ...memoryKeuangan];
+  memoryKeuangan = sortKeuanganDesc(updated);
   try {
     if (typeof BroadcastChannel !== 'undefined') {
       const bc = new BroadcastChannel(KEUANGAN_CHANNEL);
-      bc.postMessage({ items: updated });
+      bc.postMessage({ items: memoryKeuangan });
       bc.close();
     }
   } catch (e) {}
-  await resilientSetDoc(KEUANGAN_COLLECTION, item.id, cleanFirestoreData(payload), { merge: true });
 };
 
 export const deleteTransaksiPkk = async (id: string) => {
-  const current = getLocalTransaksiPkk();
-  const updated = current.filter((x) => x.id !== id);
-  safeSetLocalStorage(KEUANGAN_STORAGE_KEY, JSON.stringify(updated), { skipIdbMirror: true });
   await resilientDeleteDoc(KEUANGAN_COLLECTION, id);
+  memoryKeuangan = memoryKeuangan.filter((x) => x.id !== id);
 };
 
 export const subscribeTransaksiPkk = subscribePkkKeuangan;
 export const fetchPkkKeuanganFromServer = fetchPkkKeuanganFromFirestore;
 export const fetchPkkKegiatanFromServer = async (): Promise<any[]> => [];
 export const clearPkkKeuanganData = async (): Promise<void> => {
-  safeSetLocalStorage(KEUANGAN_STORAGE_KEY, JSON.stringify([]));
+  memoryKeuangan = [];
 };
 export const exportPkkKeuanganToExcel = async (..._args: any[]): Promise<void> => {};
 

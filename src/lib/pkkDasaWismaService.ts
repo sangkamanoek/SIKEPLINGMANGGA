@@ -14,7 +14,6 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 
 export const PKK_DASA_WISMA_COLLECTION = 'pkk_dasa_wisma';
 export const PKK_DASA_WISMA_STORAGE_KEY = 'sikepling_pkk_dasa_wisma_v1';
@@ -96,23 +95,15 @@ export const normalizeDasaWismaItem = (raw: any, docId?: string): PkkDasaWismaIt
 };
 
 export const getLocalDasaWismaList = (): PkkDasaWismaItem[] => {
-  const stored = safeGetLocalStorage<PkkDasaWismaItem[]>(PKK_DASA_WISMA_STORAGE_KEY, []);
-  if (stored && Array.isArray(stored)) {
-    const normalized = stored.map((it) => normalizeDasaWismaItem(it));
-    memoryDasaWisma = normalized;
-    return normalized;
-  }
   return memoryDasaWisma;
 };
 
 export const setLocalDasaWismaList = (items: PkkDasaWismaItem[]): void => {
-  const normalized = items.map((it) => normalizeDasaWismaItem(it));
-  memoryDasaWisma = normalized;
-  safeSetLocalStorage(PKK_DASA_WISMA_STORAGE_KEY, JSON.stringify(normalized));
+  memoryDasaWisma = items.map((it) => normalizeDasaWismaItem(it));
 };
 
 export const fetchDasaWismaFromFirestore = async (): Promise<PkkDasaWismaItem[]> => {
-  if (!db || isFirestoreQuotaCooldownActive()) return getLocalDasaWismaList();
+  if (!db || isFirestoreQuotaCooldownActive()) return [];
   try {
     const colRef = collection(db, PKK_DASA_WISMA_COLLECTION);
     let snap;
@@ -129,25 +120,25 @@ export const fetchDasaWismaFromFirestore = async (): Promise<PkkDasaWismaItem[]>
     remoteItems.sort((a, b) =>
       (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
     );
-    if (remoteItems.length > 0 || !snap.metadata.fromCache) {
-      setLocalDasaWismaList(remoteItems);
-    }
+    memoryDasaWisma = remoteItems;
     return remoteItems;
   } catch (e) {
     if (isQuotaExhaustedError(e)) {
       markFirestoreQuotaExhausted(e);
     } else {
-      console.warn('Gagal fetch Dasa Wisma dari Firestore:', e);
+      console.error('Gagal fetch Dasa Wisma dari Firestore:', e);
     }
-    return getLocalDasaWismaList();
+    throw e;
   }
 };
 
 export const saveDasaWisma = async (item: PkkDasaWismaItem): Promise<void> => {
   const normalized = normalizeDasaWismaItem(item);
-  const current = getLocalDasaWismaList();
-  const updated = [normalized, ...current.filter((x) => x.id !== normalized.id)];
-  setLocalDasaWismaList(updated);
+  const cleaned = cleanFirestoreData(normalized);
+  await resilientSetDoc(PKK_DASA_WISMA_COLLECTION, normalized.id, cleaned, { merge: true });
+
+  const updated = [normalized, ...memoryDasaWisma.filter((x) => x.id !== normalized.id)];
+  memoryDasaWisma = updated;
 
   if (typeof BroadcastChannel !== 'undefined') {
     try {
@@ -156,15 +147,12 @@ export const saveDasaWisma = async (item: PkkDasaWismaItem): Promise<void> => {
       bc.close();
     } catch {}
   }
-
-  const cleaned = cleanFirestoreData(normalized);
-  await resilientSetDoc(PKK_DASA_WISMA_COLLECTION, normalized.id, cleaned, { merge: true });
 };
 
 export const deleteDasaWisma = async (id: string): Promise<void> => {
-  const current = getLocalDasaWismaList();
-  const updated = current.filter((x) => x.id !== id);
-  setLocalDasaWismaList(updated);
+  await resilientDeleteDoc(PKK_DASA_WISMA_COLLECTION, id);
+
+  memoryDasaWisma = memoryDasaWisma.filter((x) => x.id !== id);
 
   if (typeof BroadcastChannel !== 'undefined') {
     try {
@@ -173,8 +161,6 @@ export const deleteDasaWisma = async (id: string): Promise<void> => {
       bc.close();
     } catch {}
   }
-
-  await resilientDeleteDoc(PKK_DASA_WISMA_COLLECTION, id);
 };
 
 export const subscribeDasaWisma = (

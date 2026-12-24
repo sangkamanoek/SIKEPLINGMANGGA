@@ -14,7 +14,6 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import {
   saveSuratToIndexedDB,
   getSuratFromIndexedDB,
@@ -31,7 +30,7 @@ export const SURAT_CHANNEL = 'sikepling_surat_channel';
 const FIRESTORE_MAX_ATTACHMENT_BASE64_LEN = 650_000;
 
 let memorySurat: SuratKedinasanItem[] = [];
-let deletedSuratIdsCache: string[] = safeGetLocalStorage<string[]>(SURAT_DELETED_KEY, []);
+let deletedSuratIdsCache: string[] = [];
 
 export const getDeletedSuratIds = (): string[] => {
   if (!Array.isArray(deletedSuratIdsCache)) deletedSuratIdsCache = [];
@@ -43,23 +42,16 @@ export const markSuratDeleted = (id: string): void => {
   if (!current.includes(id)) {
     current.push(id);
     deletedSuratIdsCache = current;
-    safeSetLocalStorage(SURAT_DELETED_KEY, JSON.stringify(current));
   }
 };
 
 /**
- * Get current cached surat list from memory or localStorage
+ * Get current cached surat list from memory (no localStorage fallback)
  */
 export const getLocalSuratList = (): SuratKedinasanItem[] => {
   const deletedSet = new Set(getDeletedSuratIds());
   if (memorySurat.length > 0) {
     const cleaned = memorySurat.filter((x) => x && x.id && !deletedSet.has(x.id));
-    memorySurat = cleaned;
-    return cleaned;
-  }
-  const stored = safeGetLocalStorage<SuratKedinasanItem[]>(SURAT_STORAGE_KEY, []);
-  if (stored && Array.isArray(stored) && stored.length > 0) {
-    const cleaned = stored.filter((x) => x && x.id && !deletedSet.has(x.id));
     memorySurat = cleaned;
     return cleaned;
   }
@@ -82,7 +74,6 @@ export const setLocalSuratList = (
   options?: { skipIdbFullSync?: boolean }
 ): void => {
   memorySurat = items;
-  safeSetLocalStorage(SURAT_STORAGE_KEY, JSON.stringify(items), { skipIdbMirror: true });
   if (!options?.skipIdbFullSync) {
     saveSuratToIndexedDB(items).catch(() => {});
   }
@@ -391,31 +382,17 @@ export const subscribeSurat = (
         if (isActive && event.data && event.data.type === 'SYNC_SURAT' && Array.isArray(event.data.items)) {
           const merged = smartMergeSurat(getLocalSuratList(), event.data.items);
           memorySurat = merged;
-          safeSetLocalStorage(SURAT_STORAGE_KEY, JSON.stringify(merged), { skipIdbMirror: true });
           onUpdate(merged);
         }
       };
     }
   } catch (e) {}
 
-  const handleStorageEvent = (event: StorageEvent) => {
-    if (isActive && event.key === SURAT_STORAGE_KEY && event.newValue) {
-      try {
-        const parsed = JSON.parse(event.newValue);
-        if (Array.isArray(parsed)) {
-          onUpdate(parsed);
-        }
-      } catch (e) {}
-    }
-  };
-  window.addEventListener('storage', handleStorageEvent);
-
   return () => {
     isActive = false;
     if (fallbackTimer) clearTimeout(fallbackTimer);
     if (unsubscribeFirestore) { try { unsubscribeFirestore(); } catch {} }
     if (channel) channel.close();
-    window.removeEventListener('storage', handleStorageEvent);
   };
 };
 

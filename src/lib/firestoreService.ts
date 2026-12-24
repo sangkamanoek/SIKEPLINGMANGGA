@@ -423,8 +423,54 @@ export const subscribeTargetsFromFirestore = (cb: (data: any) => void) => {
   }
 };
 
-export const saveSyncAuditLog = async (_log: any): Promise<boolean> => { return true; };
-export const fetchSyncAuditLogs = async (): Promise<SyncAuditLog[]> => [];
+const SYNC_AUDIT_STORAGE_KEY = 'sikepling_sync_audit_logs_v1';
+
+export const saveSyncAuditLog = async (log: Partial<SyncAuditLog> & Record<string, any>): Promise<boolean> => {
+  try {
+    const existingRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(SYNC_AUDIT_STORAGE_KEY) : null;
+    const existing: any[] = existingRaw ? JSON.parse(existingRaw) : [];
+    const safeList = Array.isArray(existing) ? existing : [];
+    const entry = {
+      id: `audit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      deviceId:
+        (typeof localStorage !== 'undefined' && localStorage.getItem('sikepling_device_id')) ||
+        'local-device',
+      timestamp: log.timestamp || new Date().toISOString(),
+      lastSyncAt: log.lastSyncAt || new Date().toLocaleString('id-ID'),
+      actor: log.actor || 'Super Admin',
+      operatorName: log.operatorName || log.actor || 'Super Admin',
+      action: log.action || 'SYNC',
+      status: log.status || 'success',
+      summary: typeof log.summary === 'string' ? log.summary : log.details ? JSON.stringify(log.details) : '',
+      errorMessage: log.errorMessage || '',
+      deviceInfo:
+        typeof log.deviceInfo === 'string'
+          ? log.deviceInfo
+          : log.deviceInfo
+          ? JSON.stringify(log.deviceInfo)
+          : '',
+    };
+    const next = [entry, ...safeList].slice(0, 20);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SYNC_AUDIT_STORAGE_KEY, JSON.stringify(next));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const fetchSyncAuditLogs = async (): Promise<SyncAuditLog[]> => {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(SYNC_AUDIT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
 export const saveAttendanceQRToFirestore = async (_qr: any): Promise<{ success: boolean; method?: string }> => { return { success: true, method: 'firestore' }; };
 export const subscribeAttendanceQRFromFirestore = (_dateStr: string, cb: (qr: AttendanceQREntity | null) => void) => {
   if (typeof cb === 'function') {

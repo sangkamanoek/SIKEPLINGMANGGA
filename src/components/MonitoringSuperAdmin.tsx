@@ -41,12 +41,13 @@ import {
   Database,
   UserCheck,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+
 import QRCode from 'react-qr-code';
 import {
   saveSuperAdminDeviceDataToFirestore,
   syncSuperAdminDeviceDataToLiveFirestore,
   getSuperAdminDeviceDataSnapshot,
+  downloadDeviceSnapshotJson,
 } from '../lib/appBackupService';
 import {
   fetchSyncAuditLogs,
@@ -292,6 +293,7 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
   const [deviceBackupStats, setDeviceBackupStats] = useState<any>(null);
   const [isSavingSnapshot, setIsSavingSnapshot] = useState(false);
   const [isPushingLive, setIsPushingLive] = useState(false);
+  const [confirmLivePush, setConfirmLivePush] = useState(false);
   const [syncAuditLogs, setSyncAuditLogs] = useState<SyncAuditLog[]>([]);
 
   // Load local device metrics when sync modal opens
@@ -2247,82 +2249,132 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsDeviceSyncModalOpen(false)}
-                disabled={isSavingSnapshot || isPushingLive}
-                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs cursor-pointer transition-colors disabled:opacity-50"
-              >
-                Tutup
-              </button>
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col gap-2.5 shrink-0">
+              {confirmLivePush && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                  <span className="font-semibold">
+                    Yakin menyinkronkan data lokal perangkat ini ke koleksi live Firestore? Data yang cocok akan diperbarui.
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmLivePush(false)}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-slate-700 font-semibold cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setConfirmLivePush(false);
+                        setIsPushingLive(true);
+                        setDeviceSyncError('');
+                        setDeviceSyncSuccess('');
+                        const res = await syncSuperAdminDeviceDataToLiveFirestore((msg) => {
+                          setDeviceSyncProgress(msg);
+                        });
+                        if (res.success) {
+                          fetchSyncAuditLogs().then(setSyncAuditLogs).catch(console.error);
+                          setDeviceSyncSuccess(
+                            `${res.message}\n\n` +
+                            `• Laporan Harian: ${res.stats.reports.synced}/${res.stats.reports.total} berhasil\n` +
+                            `• PBB SPPT: ${res.stats.pbb.synced}/${res.stats.pbb.total} berhasil\n` +
+                            `• Kunjungan: ${res.stats.visits.synced}/${res.stats.visits.total} berhasil\n` +
+                            `• PKK Keuangan: ${res.stats.pkkKeuangan.synced}/${res.stats.pkkKeuangan.total} berhasil\n` +
+                            `• PKK Kegiatan: ${res.stats.pkkKegiatan.synced}/${res.stats.pkkKegiatan.total} berhasil\n` +
+                            `• Dasa Wisma: ${res.stats.pkkDasaWisma.synced}/${res.stats.pkkDasaWisma.total} berhasil\n` +
+                            `• Surat: ${res.stats.surat.synced}/${res.stats.surat.total} berhasil\n` +
+                            `• Peta Poligon/Rumah/Jalan: ${res.stats.polygons.synced + res.stats.houses.synced + res.stats.roads.synced}/${res.stats.polygons.total + res.stats.houses.total + res.stats.roads.total} berhasil`
+                          );
+                        } else {
+                          setDeviceSyncError(res.message);
+                        }
+                        setIsPushingLive(false);
+                        setDeviceSyncProgress('');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-semibold cursor-pointer"
+                    >
+                      Ya, Sinkronkan Sekarang
+                    </button>
+                  </div>
+                </div>
+              )}
 
-              {/* Action 1: Create Backup snapshot */}
-              <button
-                type="button"
-                disabled={isSavingSnapshot || isPushingLive || !deviceBackupStats}
-                onClick={async () => {
-                  setIsSavingSnapshot(true);
-                  setDeviceSyncProgress('Mengambil snapshot data lokal...');
-                  setDeviceSyncError('');
-                  setDeviceSyncSuccess('');
-                  const res = await saveSuperAdminDeviceDataToFirestore('Super Admin (Manual Sync)');
-                  if (res.success) {
-                    setDeviceSyncSuccess(res.message);
-                    fetchSyncAuditLogs().then(setSyncAuditLogs).catch(console.error);
-                  } else {
-                    setDeviceSyncError(res.message);
-                  }
-                  setIsSavingSnapshot(false);
-                  setDeviceSyncProgress('');
-                }}
-                className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer shadow-md transition-colors flex items-center gap-1.5 disabled:opacity-50"
-                title="Menyimpan snapshot data lokal ke folder cadangan Firestore tanpa menimpa data live"
-              >
-                <CloudUpload className="w-3.5 h-3.5" />
-                <span>Simpan File Cadangan</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmLivePush(false);
+                    setIsDeviceSyncModalOpen(false);
+                  }}
+                  disabled={isSavingSnapshot || isPushingLive}
+                  className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  Tutup
+                </button>
 
-              {/* Action 2: Sync directly to Live Database */}
-              <button
-                type="button"
-                disabled={isSavingSnapshot || isPushingLive || !deviceBackupStats}
-                onClick={async () => {
-                  if (window.confirm('Apakah Anda yakin ingin menyinkronkan seluruh data perangkat lokal ke database live di Firestore? Data lama yang bentrok akan diperbarui.')) {
-                    setIsPushingLive(true);
+                <button
+                  type="button"
+                  disabled={isSavingSnapshot || isPushingLive || !deviceBackupStats}
+                  onClick={async () => {
+                    setDeviceSyncError('');
+                    try {
+                      const res = await downloadDeviceSnapshotJson();
+                      setDeviceSyncSuccess(res.message);
+                      fetchSyncAuditLogs().then(setSyncAuditLogs).catch(console.error);
+                    } catch (err: any) {
+                      setDeviceSyncError(`Gagal mengunduh file JSON: ${err?.message || err}`);
+                    }
+                  }}
+                  className="px-4 py-2 min-h-[40px] rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-semibold text-xs cursor-pointer transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh File JSON</span>
+                </button>
+
+                {/* Action 1: Create Chunked Backup Snapshot */}
+                <button
+                  type="button"
+                  disabled={isSavingSnapshot || isPushingLive || !deviceBackupStats}
+                  onClick={async () => {
+                    setConfirmLivePush(false);
+                    setIsSavingSnapshot(true);
+                    setDeviceSyncProgress('Menyiapkan paket snapshot data lokal...');
                     setDeviceSyncError('');
                     setDeviceSyncSuccess('');
-                    const res = await syncSuperAdminDeviceDataToLiveFirestore((msg) => {
-                      setDeviceSyncProgress(msg);
-                    });
+                    const res = await saveSuperAdminDeviceDataToFirestore(
+                      'Super Admin (Manual Sync)',
+                      (msg) => setDeviceSyncProgress(msg)
+                    );
                     if (res.success) {
+                      setDeviceSyncSuccess(res.message);
                       fetchSyncAuditLogs().then(setSyncAuditLogs).catch(console.error);
-                      setDeviceSyncSuccess(
-                        `${res.message}\n\n` +
-                        `• Laporan Harian: ${res.stats.reports.synced}/${res.stats.reports.total} berhasil\n` +
-                        `• Data Keluarga: ${res.stats.family.synced}/${res.stats.family.total} berhasil\n` +
-                        `• PBB SPPT: ${res.stats.pbb.synced}/${res.stats.pbb.total} berhasil\n` +
-                        `• Kunjungan: ${res.stats.visits.synced}/${res.stats.visits.total} berhasil\n` +
-                        `• PKK Keuangan: ${res.stats.pkkKeuangan.synced}/${res.stats.pkkKeuangan.total} berhasil\n` +
-                        `• PKK Kegiatan: ${res.stats.pkkKegiatan.synced}/${res.stats.pkkKegiatan.total} berhasil\n` +
-                        `• Surat: ${res.stats.surat.synced}/${res.stats.surat.total} berhasil\n` +
-                        `• Peta Poligon: ${res.stats.polygons.synced}/${res.stats.polygons.total} berhasil\n` +
-                        `• Peta Rumah: ${res.stats.houses.synced}/${res.stats.houses.total} berhasil\n` +
-                        `• Peta Jalan: ${res.stats.roads.synced}/${res.stats.roads.total} berhasil`
-                      );
                     } else {
                       setDeviceSyncError(res.message);
+                      fetchSyncAuditLogs().then(setSyncAuditLogs).catch(console.error);
                     }
-                    setIsPushingLive(false);
+                    setIsSavingSnapshot(false);
                     setDeviceSyncProgress('');
-                  }
-                }}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs cursor-pointer shadow-md transition-colors flex items-center gap-1.5 disabled:opacity-50"
-                title="Unggah dan sinkronkan data lokal langsung ke koleksi database live Firestore"
-              >
-                <Server className="w-3.5 h-3.5" />
-                <span>Penyelarasan Live (Push To Cloud)</span>
-              </button>
+                  }}
+                  className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs cursor-pointer transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  title="Menyimpan snapshot terpecah (chunked) ke Firestore tanpa melebihi batas 1 MiB"
+                >
+                  <CloudUpload className="w-3.5 h-3.5" />
+                  <span>Simpan Cadangan Cloud</span>
+                </button>
+
+                {/* Action 2: Sync directly to Live Database */}
+                <button
+                  type="button"
+                  disabled={isSavingSnapshot || isPushingLive || !deviceBackupStats}
+                  onClick={() => setConfirmLivePush(true)}
+                  className="px-4 py-2 min-h-[40px] rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs cursor-pointer transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  title="Unggah dan sinkronkan data lokal langsung ke koleksi database live Firestore"
+                >
+                  <Server className="w-3.5 h-3.5" />
+                  <span>Penyelarasan Live</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

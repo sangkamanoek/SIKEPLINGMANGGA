@@ -1,0 +1,1363 @@
+/**
+ * umkmService.ts
+ * Layanan data Portal UMKM Kelurahan Mangga (Pendaftaran Publik, Etalase Multi-Produk, & Dashboard Petugas).
+ * 100% membaca dan menyimpan langsung ke Cloud Firestore (koleksi `umkm_mangga`)
+ * pada database `ai-studio-remixlaporankegi-ffd5ab59-6cbc-4b0f-aaed-d527ab34bb85`
+ * tanpa penyimpanan lokal (localStorage / sessionStorage / fallback cadangan).
+ */
+
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  updateDoc,
+} from 'firebase/firestore';
+import {
+  db,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExhaustedError,
+  markFirestoreQuotaExhausted,
+  sanitizeFirestorePayload,
+} from './firebase';
+import { JenisProdukUmkm, StatusHalalUmkm, UmkmItem, UmkmProdukItem, UmkmStatus } from '../types';
+
+export const UMKM_COLLECTION = 'umkm_mangga';
+export const UMKM_PUBLIC_PAGE_SIZE = 12;
+export const MAX_UMKM_PRODUCTS = 5;
+export const MAX_UMKM_PHOTO_WIDTH = 500;
+export const MAX_UMKM_PHOTO_QUALITY = 0.6;
+export const MAX_UMKM_DOC_BYTES = 920 * 1024; // Margin aman di bawah batas 1 MB Firestore
+
+export const JENIS_PRODUK_OPTIONS: JenisProdukUmkm[] = [
+  'Kuliner / Makanan & Minuman',
+  'Ramuan Tradisional',
+  'Kerajinan Tangan',
+  'Fashion / Pakaian',
+  'Jasa',
+  'Pertanian / Sembako',
+  'Lainnya',
+];
+
+const LEGACY_CATEGORY_MAP: Record<string, JenisProdukUmkm> = {
+  Kuliner: 'Kuliner / Makanan & Minuman',
+  Kerajinan: 'Kerajinan Tangan',
+  Fashion: 'Fashion / Pakaian',
+  Sembako: 'Pertanian / Sembako',
+};
+
+export function normalizeJenisProdukLabel(jenis?: string): string {
+  const raw = String(jenis || '').trim();
+  if (!raw) return 'Lainnya';
+  return LEGACY_CATEGORY_MAP[raw] || raw;
+}
+
+export function matchesJenisProdukFilter(
+  itemJenis: string,
+  selectedFilter: string,
+  kategoriList?: string[]
+): boolean {
+  if (!selectedFilter || selectedFilter === 'all') return true;
+  const target = normalizeJenisProdukLabel(selectedFilter);
+  if (itemJenis === selectedFilter || normalizeJenisProdukLabel(itemJenis) === target) {
+    return true;
+  }
+  if (Array.isArray(kategoriList) && kategoriList.length > 0) {
+    return kategoriList.some((k) => normalizeJenisProdukLabel(k) === target);
+  }
+  return false;
+}
+
+export function isFoodOrHerbalCategory(jenis?: string): boolean {
+  const normalized = normalizeJenisProdukLabel(jenis);
+  return normalized === 'Kuliner / Makanan & Minuman' || normalized === 'Ramuan Tradisional';
+}
+
+export function normalizeStatusHalal(raw: unknown): StatusHalalUmkm {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'halal') return 'halal';
+  if (val === 'non_halal' || val === 'non-halal' || val === 'nonhalal') return 'non_halal';
+  return '';
+}
+
+export function estimateDataUrlBytes(dataUrl: string): number {
+  if (!dataUrl || !dataUrl.startsWith('data:')) return 0;
+  const commaIdx = dataUrl.indexOf(',');
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  return Math.ceil((base64.length * 3) / 4);
+}
+
+export function estimateUtf8Bytes(value: unknown): number {
+  try {
+    const json = JSON.stringify(value);
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(json).length;
+    }
+    return json.length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Kompres foto UMKM (Foto Toko & Foto Produk) via HTML5 Canvas:
+ * lebar maks. 500px, kualitas JPEG 0.6 (~80–120 KB) agar dokumen berisi hingga 5 produk
+ * tetap aman di bawah batas 1 MB Firestore.
+ */
+export async function compressUmkmPhotoFile(
+  file: File,
+  options?: { maxWidth?: number; quality?: number; targetMaxKb?: number }
+): Promise<{ dataUrl: string; sizeKb: number }> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('File yang dipilih harus berupa gambar (JPG, PNG, atau WebP).');
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error('Ukuran file asli maksimal 8 MB.');
+  }
+
+  const maxWidth = options?.maxWidth ?? MAX_UMKM_PHOTO_WIDTH;
+  const initialQuality = options?.quality ?? MAX_UMKM_PHOTO_QUALITY;
+  const targetMaxKb = options?.targetMaxKb ?? 130;
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => {
+        img.src = '';
+        reject(new Error('Format gambar tidak dapat diproses. Gunakan JPG atau PNG.'));
+      };
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        try {
+          let width = img.naturalWidth || img.width;
+          let height = img.naturalHeight || img.height;
+
+          if (width > maxWidth) {
+            height = Math.max(1, Math.round((height * maxWidth) / width));
+            width = maxWidth;
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            canvas.width = 0;
+            canvas.height = 0;
+            return reject(new Error('Gagal menginisialisasi Canvas untuk kompresi foto.'));
+          }
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let q = initialQuality;
+          let dataUrl = canvas.toDataURL('image/jpeg', q);
+          let sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+
+          // Turunkan kualitas sedikit bila foto sangat detail dan melebihi target
+          while (sizeKb > targetMaxKb && q > 0.36) {
+            q = Math.max(0.35, q - 0.1);
+            dataUrl = canvas.toDataURL('image/jpeg', q);
+            sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+          }
+
+          // Jika masih besar, perkecil lebar ke 400px
+          if (sizeKb > targetMaxKb && width > 400) {
+            const newH = Math.max(1, Math.round((height * 400) / width));
+            canvas.width = 400;
+            canvas.height = newH;
+            const ctx2 = canvas.getContext('2d');
+            if (ctx2) {
+              ctx2.fillStyle = '#FFFFFF';
+              ctx2.fillRect(0, 0, 400, newH);
+              ctx2.drawImage(img, 0, 0, 400, newH);
+              dataUrl = canvas.toDataURL('image/jpeg', 0.55);
+              sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+            }
+          }
+
+          canvas.width = 0;
+          canvas.height = 0;
+          img.src = '';
+          resolve({ dataUrl, sizeKb });
+        } catch (err) {
+          canvas.width = 0;
+          canvas.height = 0;
+          img.src = '';
+          reject(err);
+        }
+      };
+      img.src = String(ev.target?.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function toTimestampMs(val: unknown): number {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim()) {
+    const asNum = Number(val);
+    if (Number.isFinite(asNum)) return asNum;
+    const parsed = Date.parse(val);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function sortUmkmByCreatedAt(list: UmkmItem[]): UmkmItem[] {
+  return [...list].sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+}
+
+function normalizeProdukList(raw: Record<string, any>): UmkmProdukItem[] {
+  if (Array.isArray(raw.produkList) && raw.produkList.length > 0) {
+    return raw.produkList
+      .slice(0, MAX_UMKM_PRODUCTS)
+      .map((p: any) => ({
+        nama: String(p?.nama ?? p?.namaProduk ?? '').trim(),
+        harga: p?.harga != null ? String(p.harga).trim() : '',
+        fotoUrl: p?.fotoUrl ? String(p.fotoUrl).trim() : '',
+      }))
+      .filter((p) => p.nama || p.fotoUrl);
+  }
+  return [];
+}
+
+function normalizeStatus(rawStatus: unknown): UmkmStatus | undefined {
+  if (
+    rawStatus === 'pending' ||
+    rawStatus === 'approved' ||
+    rawStatus === 'hidden' ||
+    rawStatus === 'rejected'
+  ) {
+    return rawStatus;
+  }
+  return undefined;
+}
+
+function normalizeKategoriList(rawList: unknown, primaryJenis: string): string[] {
+  const set = new Set<string>();
+  const primaryNorm = normalizeJenisProdukLabel(primaryJenis);
+  if (primaryNorm) set.add(primaryNorm);
+  if (Array.isArray(rawList)) {
+    for (const k of rawList) {
+      const norm = normalizeJenisProdukLabel(String(k || ''));
+      if (norm) set.add(norm);
+    }
+  }
+  return Array.from(set);
+}
+
+function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
+  const produkList = normalizeProdukList(raw);
+  const firstProd = produkList[0];
+  const fotoToko = raw.fotoToko ? String(raw.fotoToko).trim() : '';
+  const fotoUrl = raw.fotoUrl
+    ? String(raw.fotoUrl).trim()
+    : firstProd?.fotoUrl || (raw.fotoFlyerUrl ? String(raw.fotoFlyerUrl).trim() : '');
+  const fotoFlyerUrl = raw.fotoFlyerUrl
+    ? String(raw.fotoFlyerUrl).trim()
+    : fotoToko || fotoUrl || '';
+  const primaryJenis = (raw.jenisProduk || 'Kuliner / Makanan & Minuman') as JenisProdukUmkm;
+  const baseCount = produkList.length > 0 ? produkList.length : 1;
+  const rawJumlah = Number(raw.jumlahProduk);
+  const jumlahProduk =
+    Number.isFinite(rawJumlah) && rawJumlah >= baseCount ? Math.floor(rawJumlah) : baseCount;
+
+  const item: UmkmItem = {
+    id: docId,
+    namaUmkm: String(raw.namaUmkm ?? ''),
+    namaPemilik: String(raw.namaPemilik ?? ''),
+    jenisProduk: primaryJenis,
+    kategoriList: normalizeKategoriList(raw.kategoriList, primaryJenis),
+    statusHalal: normalizeStatusHalal(raw.statusHalal),
+    namaProduk: String(raw.namaProduk ?? firstProd?.nama ?? ''),
+    harga: raw.harga != null && String(raw.harga).trim() !== ''
+      ? String(raw.harga)
+      : firstProd?.harga || '',
+    lingkungan: String(raw.lingkungan ?? 'Lingkungan I'),
+    alamatLengkap: String(raw.alamatLengkap ?? ''),
+    nomorWhatsApp: String(raw.nomorWhatsApp ?? ''),
+    tautanTokoOnline: raw.tautanTokoOnline ? String(raw.tautanTokoOnline) : '',
+    fotoFlyerUrl,
+    fotoToko,
+    fotoUrl,
+    produkList,
+    jumlahProduk,
+    sumber: raw.sumber ? String(raw.sumber) : '',
+    persetujuanPublikasi: raw.persetujuanPublikasi === true,
+    approvedBy: raw.approvedBy ? String(raw.approvedBy) : '',
+    approvedAt: raw.approvedAt ? String(raw.approvedAt) : '',
+    isVisible: raw.isVisible !== false,
+    createdAt: raw.createdAt ? String(raw.createdAt) : '',
+    updatedAt: raw.updatedAt ? String(raw.updatedAt) : '',
+  };
+
+  const parsedStatus = normalizeStatus(raw.status);
+  if (parsedStatus) {
+    item.status = parsedStatus;
+  }
+
+  return item;
+}
+
+/**
+ * Apakah UMKM boleh tampil di katalog publik `/umkm`?
+ * Hanya status === "approved" ATAU data lama yang belum memiliki field status (dan bukan disembunyikan).
+ */
+export function isUmkmApprovedForPublic(item: UmkmItem): boolean {
+  if (item.status === 'hidden' || item.status === 'pending' || item.status === 'rejected') {
+    return false;
+  }
+  if (item.isVisible === false) return false;
+  return true;
+}
+
+export function isUmkmPending(item: UmkmItem): boolean {
+  return item.status === 'pending';
+}
+
+export function isUmkmHidden(item: UmkmItem): boolean {
+  if (item.status === 'hidden') return true;
+  if ((!item.status || item.status === 'approved') && item.isVisible === false) return true;
+  return false;
+}
+
+export function isUmkmApprovedTab(item: UmkmItem): boolean {
+  if (isUmkmPending(item) || isUmkmHidden(item) || item.status === 'rejected') return false;
+  return !item.status || item.status === 'approved';
+}
+
+/**
+ * Ambil daftar produk yang tersimpan langsung pada dokumen induk toko (`produkList` / data lama 1 produk).
+ */
+export function getUmkmProducts(item: UmkmItem): UmkmProdukItem[] {
+  if (Array.isArray(item.produkList) && item.produkList.length > 0) {
+    const cleaned = item.produkList
+      .map((p) => ({
+        nama: String(p?.nama || '').trim(),
+        harga: String(p?.harga || '').trim(),
+        fotoUrl: String(p?.fotoUrl || '').trim(),
+        jenisProduk: p?.jenisProduk ? String(p.jenisProduk).trim() : undefined,
+        statusHalal: p?.statusHalal ? normalizeStatusHalal(p.statusHalal) : undefined,
+      }))
+      .filter((p) => p.nama || p.fotoUrl);
+    if (cleaned.length > 0) return cleaned;
+  }
+  return [
+    {
+      nama: item.namaProduk || item.namaUmkm,
+      harga: item.harga || '',
+      fotoUrl: item.fotoUrl || item.fotoFlyerUrl || item.fotoToko || '',
+    },
+  ];
+}
+
+export function getUmkmTotalProductCount(item: UmkmItem): number {
+  const baseCount = getUmkmProducts(item).length;
+  const storedCount = Number(item.jumlahProduk);
+  if (Number.isFinite(storedCount) && storedCount >= baseCount) {
+    return Math.floor(storedCount);
+  }
+  return baseCount;
+}
+
+export function getCombinedStoreProducts(
+  store: UmkmItem,
+  extraProducts: UmkmProdukItem[]
+): UmkmProdukItem[] {
+  const base = getUmkmProducts(store);
+  if (!extraProducts || extraProducts.length === 0) return base;
+  return [...base, ...extraProducts];
+}
+
+export function getUmkmCoverPhoto(item: UmkmItem): string {
+  if (item.fotoToko && item.fotoToko.trim()) return item.fotoToko.trim();
+  const prods = getUmkmProducts(item);
+  if (prods[0]?.fotoUrl) return prods[0].fotoUrl;
+  return item.fotoFlyerUrl || item.fotoUrl || '';
+}
+
+function parseNumericPrice(hargaStr?: string): number | null {
+  if (!hargaStr) return null;
+  const digits = hargaStr.replace(/[^0-9]/g, '');
+  if (!digits) return null;
+  const num = Number(digits);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+export function getUmkmDisplayPrice(item: UmkmItem): string {
+  const prods = getUmkmProducts(item);
+  const priced = prods
+    .map((p) => ({ raw: p.harga, num: parseNumericPrice(p.harga) }))
+    .filter((x) => x.num !== null) as { raw: string; num: number }[];
+
+  if (priced.length === 0) {
+    return formatHargaProduk(item.harga);
+  }
+  if (prods.length === 1 || priced.length === 1) {
+    return formatHargaProduk(priced[0].raw);
+  }
+  const minPrice = Math.min(...priced.map((x) => x.num));
+  return `Mulai Rp ${minPrice.toLocaleString('id-ID')}`;
+}
+
+function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<string, any> {
+  const nowIso = new Date().toISOString();
+  const cleanedProducts: UmkmProdukItem[] = (Array.isArray(item.produkList) ? item.produkList : [])
+    .slice(0, MAX_UMKM_PRODUCTS)
+    .map((p) => ({
+      nama: String(p?.nama ?? '').trim(),
+      harga: String(p?.harga ?? '').trim(),
+      fotoUrl: String(p?.fotoUrl ?? '').trim(),
+    }))
+    .filter((p) => p.nama || p.fotoUrl);
+
+  const firstProd = cleanedProducts[0];
+  const resolvedNamaProduk = String(firstProd?.nama || item.namaProduk || '').trim();
+  const resolvedHarga = String(firstProd?.harga ?? item.harga ?? '').trim();
+  const resolvedFotoToko = String(item.fotoToko ?? '').trim();
+  const resolvedFotoUrl = String(firstProd?.fotoUrl || item.fotoUrl || item.fotoFlyerUrl || '').trim();
+  const resolvedFotoFlyerUrl = String(
+    resolvedFotoToko || resolvedFotoUrl || item.fotoFlyerUrl || ''
+  ).trim();
+
+  const resolvedStatus: UmkmStatus =
+    item.status === 'pending' ||
+    item.status === 'approved' ||
+    item.status === 'hidden' ||
+    item.status === 'rejected'
+      ? item.status
+      : 'approved';
+
+  const resolvedJenis = String(item.jenisProduk || 'Kuliner / Makanan & Minuman').trim();
+  const resolvedKategoriList = normalizeKategoriList(item.kategoriList, resolvedJenis);
+  const baseProdCount = cleanedProducts.length > 0 ? cleanedProducts.length : 1;
+  const resolvedJumlahProduk =
+    typeof item.jumlahProduk === 'number' && item.jumlahProduk >= baseProdCount
+      ? Math.floor(item.jumlahProduk)
+      : baseProdCount;
+
+  return sanitizeFirestorePayload({
+    id: docIdForField,
+    namaUmkm: String(item.namaUmkm ?? '').trim(),
+    namaPemilik: String(item.namaPemilik ?? '').trim(),
+    jenisProduk: resolvedJenis,
+    kategoriList: resolvedKategoriList,
+    statusHalal: normalizeStatusHalal(item.statusHalal),
+    namaProduk: resolvedNamaProduk,
+    harga: resolvedHarga,
+    lingkungan: String(item.lingkungan ?? 'Lingkungan I').trim(),
+    alamatLengkap: String(item.alamatLengkap ?? '').trim(),
+    nomorWhatsApp: normalizeWhatsAppNumber(String(item.nomorWhatsApp ?? '')),
+    tautanTokoOnline: item.tautanTokoOnline ? String(item.tautanTokoOnline).trim() : '',
+    fotoToko: resolvedFotoToko,
+    fotoUrl: resolvedFotoUrl,
+    fotoFlyerUrl: resolvedFotoFlyerUrl,
+    produkList: cleanedProducts,
+    jumlahProduk: resolvedJumlahProduk,
+    status: resolvedStatus,
+    sumber: item.sumber ? String(item.sumber).trim() : '',
+    persetujuanPublikasi: item.persetujuanPublikasi === true,
+    approvedBy: item.approvedBy ? String(item.approvedBy).trim() : '',
+    approvedAt: item.approvedAt ? String(item.approvedAt).trim() : '',
+    isVisible: resolvedStatus === 'approved' ? item.isVisible !== false : false,
+    createdAt: item.createdAt ? String(item.createdAt) : nowIso,
+    updatedAt: nowIso,
+  });
+}
+
+export async function fetchAllUmkmItems(): Promise<UmkmItem[]> {
+  if (!db) {
+    throw {
+      code: 'firestore-unavailable',
+      message: 'Koneksi Cloud Firestore belum tersedia.',
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    throw {
+      code: 'resource-exhausted',
+      message: 'Kuota harian Firestore sedang jeda (cooldown).',
+    };
+  }
+  try {
+    const snap = await getDocs(collection(db, UMKM_COLLECTION));
+    const list: UmkmItem[] = [];
+    snap.forEach((d) => {
+      const data = d.data();
+      if (data) list.push(normalizeUmkmDoc(d.id, data));
+    });
+    return sortUmkmByCreatedAt(list);
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('fetchAllUmkmItems error:', err);
+    throw err;
+  }
+}
+
+export function subscribeUmkmItems(
+  onUpdate: (items: UmkmItem[]) => void,
+  onError?: (err: any) => void
+): () => void {
+  if (!db || isFirestoreQuotaCooldownActive()) {
+    onError?.({
+      code: !db ? 'firestore-unavailable' : 'resource-exhausted',
+      message: !db
+        ? 'Koneksi Cloud Firestore belum tersedia.'
+        : 'Kuota harian Firestore sedang jeda (cooldown).',
+    });
+    return () => {};
+  }
+  try {
+    const unsub = onSnapshot(
+      collection(db, UMKM_COLLECTION),
+      (snap) => {
+        const list: UmkmItem[] = [];
+        snap.forEach((d) => {
+          const data = d.data();
+          if (data) list.push(normalizeUmkmDoc(d.id, data));
+        });
+        onUpdate(sortUmkmByCreatedAt(list));
+      },
+      (err) => {
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreQuotaExhausted(err);
+        }
+        console.error('subscribeUmkmItems error:', err);
+        onError?.(err);
+      }
+    );
+    return unsub;
+  } catch (err) {
+    console.error('subscribeUmkmItems init error:', err);
+    onError?.(err);
+    return () => {};
+  }
+}
+
+export interface PaginatedUmkmSnapshot {
+  items: UmkmItem[];
+  hasMore: boolean;
+}
+
+/**
+ * Langganan real-time berpaginasi khusus Portal UMKM publik (`/umkm`).
+ * Hanya mengambil daftar dokumen induk toko dengan `limit(...)` tanpa membaca sub-koleksi `produk`.
+ */
+export function subscribeUmkmItemsPaginated(
+  pageLimit: number,
+  onUpdate: (result: PaginatedUmkmSnapshot) => void,
+  onError?: (err: any) => void
+): () => void {
+  if (!db || isFirestoreQuotaCooldownActive()) {
+    onError?.({
+      code: !db ? 'firestore-unavailable' : 'resource-exhausted',
+      message: !db
+        ? 'Koneksi Cloud Firestore belum tersedia.'
+        : 'Kuota harian Firestore sedang jeda (cooldown).',
+    });
+    return () => {};
+  }
+  const safeLimit = Math.max(UMKM_PUBLIC_PAGE_SIZE, Math.floor(pageLimit || UMKM_PUBLIC_PAGE_SIZE));
+  try {
+    const q = query(collection(db, UMKM_COLLECTION), limit(safeLimit + 1));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const rawDocs: UmkmItem[] = [];
+        snap.forEach((d) => {
+          const data = d.data();
+          if (data) rawDocs.push(normalizeUmkmDoc(d.id, data));
+        });
+        const hasMore = rawDocs.length > safeLimit;
+        const pageSlice = hasMore ? rawDocs.slice(0, safeLimit) : rawDocs;
+        const approved = sortUmkmByCreatedAt(pageSlice.filter(isUmkmApprovedForPublic));
+        onUpdate({ items: approved, hasMore });
+      },
+      (err) => {
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreQuotaExhausted(err);
+        }
+        console.error('subscribeUmkmItemsPaginated error:', err);
+        onError?.(err);
+      }
+    );
+    return unsub;
+  } catch (err) {
+    console.error('subscribeUmkmItemsPaginated init error:', err);
+    onError?.(err);
+    return () => {};
+  }
+}
+
+export interface UmkmMutationResult {
+  success: boolean;
+  id?: string;
+  error?: { code?: string; message?: string };
+}
+
+export async function saveUmkmItemServer(
+  item: UmkmItem,
+  isNew: boolean = false
+): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia. Data belum tersimpan ke server.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown). Data belum tersimpan ke server.',
+      },
+    };
+  }
+
+  try {
+    const generatedId =
+      item.id?.trim() || `umkm_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const payload = buildSafeUmkmPayload(item, isNew ? generatedId : item.id.trim());
+
+    const payloadBytes = estimateUtf8Bytes(payload);
+    if (payloadBytes > MAX_UMKM_DOC_BYTES) {
+      return {
+        success: false,
+        error: {
+          code: 'invalid-argument',
+          message: `Total ukuran data dan foto (${Math.round(
+            payloadBytes / 1024
+          )} KB) mendekati batas 1 MB Firestore. Silakan kurangi jumlah foto atau unggah ulang foto berukuran lebih kecil.`,
+        },
+      };
+    }
+
+    if (isNew || !item.id?.trim()) {
+      const docRef = await addDoc(collection(db, UMKM_COLLECTION), payload);
+      return { success: true, id: docRef.id };
+    } else {
+      const targetId = item.id.trim();
+      const ref = doc(db, UMKM_COLLECTION, targetId);
+      await updateDoc(ref, payload);
+      return { success: true, id: targetId };
+    }
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('saveUmkmItemServer error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+export async function updateUmkmStatusServer(
+  id: string,
+  status: UmkmStatus,
+  approverName?: string
+): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+  if (!id || !id.trim()) {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-argument',
+        message: 'ID dokumen UMKM tidak valid.',
+      },
+    };
+  }
+
+  try {
+    const nowIso = new Date().toISOString();
+    const patch = sanitizeFirestorePayload({
+      status,
+      isVisible: status === 'approved',
+      approvedBy: status === 'approved' ? String(approverName || 'Lurah Kelurahan Mangga').trim() : '',
+      approvedAt: status === 'approved' ? nowIso : '',
+      updatedAt: nowIso,
+    });
+    const ref = doc(db, UMKM_COLLECTION, id.trim());
+    await updateDoc(ref, patch);
+    return { success: true, id: id.trim() };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('updateUmkmStatusServer error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+export async function deleteUmkmItemServer(id: string): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+  if (!id || !id.trim()) {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-argument',
+        message: 'ID dokumen UMKM tidak valid.',
+      },
+    };
+  }
+
+  try {
+    const targetId = id.trim();
+    // Bersihkan dokumen sub-koleksi produk (jika ada) agar tidak menyisakan yatim
+    try {
+      const subSnap = await getDocs(collection(db, UMKM_COLLECTION, targetId, 'produk'));
+      for (const subDoc of subSnap.docs) {
+        await deleteDoc(doc(db, UMKM_COLLECTION, targetId, 'produk', subDoc.id));
+      }
+    } catch (subErr) {
+      console.warn('Subcollection cleanup warning:', subErr);
+    }
+
+    const ref = doc(db, UMKM_COLLECTION, targetId);
+    await deleteDoc(ref);
+    return { success: true, id: targetId };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('deleteUmkmItemServer error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+/**
+ * Ambil produk tambahan dari sub-koleksi `umkm_mangga/{tokoId}/produk`.
+ */
+export async function fetchStoreExtraProducts(tokoId: string): Promise<UmkmProdukItem[]> {
+  if (!db || !tokoId?.trim() || isFirestoreQuotaCooldownActive()) return [];
+  try {
+    const snap = await getDocs(collection(db, UMKM_COLLECTION, tokoId.trim(), 'produk'));
+    const list: UmkmProdukItem[] = [];
+    snap.forEach((d) => {
+      const raw = d.data();
+      if (raw) {
+        list.push({
+          id: d.id,
+          nama: String(raw.nama ?? '').trim(),
+          harga: raw.harga != null ? String(raw.harga).trim() : '',
+          fotoUrl: raw.fotoUrl ? String(raw.fotoUrl).trim() : '',
+          jenisProduk: raw.jenisProduk ? String(raw.jenisProduk).trim() : '',
+          statusHalal: normalizeStatusHalal(raw.statusHalal),
+          createdAt: raw.createdAt ? String(raw.createdAt) : '',
+          fromSubcollection: true,
+        });
+      }
+    });
+    return list.sort((a, b) => toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt));
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('fetchStoreExtraProducts error:', err);
+    return [];
+  }
+}
+
+/**
+ * Berlangganan real-time produk tambahan dari sub-koleksi `umkm_mangga/{tokoId}/produk`.
+ */
+export function subscribeStoreExtraProducts(
+  tokoId: string,
+  onUpdate: (products: UmkmProdukItem[]) => void,
+  onError?: (err: any) => void
+): () => void {
+  if (!db || !tokoId?.trim() || isFirestoreQuotaCooldownActive()) {
+    onUpdate([]);
+    return () => {};
+  }
+  try {
+    const unsub = onSnapshot(
+      collection(db, UMKM_COLLECTION, tokoId.trim(), 'produk'),
+      (snap) => {
+        const list: UmkmProdukItem[] = [];
+        snap.forEach((d) => {
+          const raw = d.data();
+          if (raw) {
+            list.push({
+              id: d.id,
+              nama: String(raw.nama ?? '').trim(),
+              harga: raw.harga != null ? String(raw.harga).trim() : '',
+              fotoUrl: raw.fotoUrl ? String(raw.fotoUrl).trim() : '',
+              jenisProduk: raw.jenisProduk ? String(raw.jenisProduk).trim() : '',
+              statusHalal: normalizeStatusHalal(raw.statusHalal),
+              createdAt: raw.createdAt ? String(raw.createdAt) : '',
+              fromSubcollection: true,
+            });
+          }
+        });
+        list.sort((a, b) => toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt));
+        onUpdate(list);
+      },
+      (err) => {
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreQuotaExhausted(err);
+        }
+        console.error('subscribeStoreExtraProducts error:', err);
+        onError?.(err);
+      }
+    );
+    return unsub;
+  } catch (err) {
+    console.error('subscribeStoreExtraProducts init error:', err);
+    onError?.(err);
+    return () => {};
+  }
+}
+
+export interface DuplicateMatchInfo {
+  store: UmkmItem;
+  matchedByWa: boolean;
+  matchedByName: boolean;
+}
+
+function normalizeStoreNameForMatch(name?: string): string {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Deteksi otomatis di tab "Menunggu Verifikasi":
+ * cocokkan Nomor WhatsApp (`62...`) atau Nama UMKM pendaftar `pending` dengan toko berstatus `approved`.
+ */
+export function findMatchingApprovedStore(
+  pendingItem: UmkmItem,
+  approvedStores: UmkmItem[]
+): DuplicateMatchInfo | null {
+  const pendingWa = normalizeWhatsAppNumber(pendingItem.nomorWhatsApp);
+  const pendingName = normalizeStoreNameForMatch(pendingItem.namaUmkm);
+
+  for (const store of approvedStores) {
+    if (store.id === pendingItem.id) continue;
+    const storeWa = normalizeWhatsAppNumber(store.nomorWhatsApp);
+    const storeName = normalizeStoreNameForMatch(store.namaUmkm);
+    const matchedByWa = Boolean(pendingWa && storeWa && pendingWa === storeWa);
+    const matchedByName = Boolean(pendingName && storeName && pendingName === storeName);
+    if (matchedByWa || matchedByName) {
+      return { store, matchedByWa, matchedByName };
+    }
+  }
+  return null;
+}
+
+/**
+ * Gabungkan semua produk pendaftar `pending` (tanpa batas jumlah & lintas jenis produk)
+ * ke sub-koleksi `umkm_mangga/{tokoLamaId}/produk`, perbarui `jumlahProduk` dan `kategoriList`
+ * toko lama, lalu hapus dokumen `pending`.
+ */
+export async function mergePendingProductsToExistingStore(
+  pendingItem: UmkmItem,
+  targetStore: UmkmItem
+): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+
+  try {
+    const nowIso = new Date().toISOString();
+    const pendingBaseProducts = getUmkmProducts(pendingItem);
+    const pendingExtraProducts = await fetchStoreExtraProducts(pendingItem.id);
+    const allPendingProducts = [...pendingBaseProducts, ...pendingExtraProducts];
+
+    const subColRef = collection(db, UMKM_COLLECTION, targetStore.id, 'produk');
+    for (const prod of allPendingProducts) {
+      const subPayload = sanitizeFirestorePayload({
+        nama: String(prod.nama || pendingItem.namaUmkm).trim(),
+        harga: String(prod.harga || '').trim(),
+        jenisProduk: normalizeJenisProdukLabel(prod.jenisProduk || pendingItem.jenisProduk),
+        statusHalal: normalizeStatusHalal(prod.statusHalal ?? pendingItem.statusHalal),
+        fotoUrl: String(prod.fotoUrl || '').trim(),
+        createdAt: nowIso,
+      });
+      await addDoc(subColRef, subPayload);
+    }
+
+    // Hitung ulang total produk aktual (produkList toko lama + seluruh dokumen sub-koleksi)
+    const updatedExtraSnap = await getDocs(subColRef);
+    const baseCount = getUmkmProducts(targetStore).length;
+    const totalProduk = baseCount + updatedExtraSnap.size;
+
+    const mergedCategories = Array.from(
+      new Set<string>([
+        ...normalizeKategoriList(targetStore.kategoriList, targetStore.jenisProduk),
+        ...normalizeKategoriList(pendingItem.kategoriList, pendingItem.jenisProduk),
+      ])
+    );
+
+    const targetRef = doc(db, UMKM_COLLECTION, targetStore.id);
+    await updateDoc(
+      targetRef,
+      sanitizeFirestorePayload({
+        jumlahProduk: totalProduk,
+        kategoriList: mergedCategories,
+        updatedAt: nowIso,
+      })
+    );
+
+    // Hapus dokumen pending beserta sub-koleksinya jika ada
+    await deleteUmkmItemServer(pendingItem.id);
+
+    return { success: true, id: targetStore.id };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('mergePendingProductsToExistingStore error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+/**
+ * Ganti profil dan data produk induk toko lama dengan data terbaru dari pendaftar `pending`
+ * (status toko lama tetap `approved`), lalu hapus dokumen `pending`.
+ */
+export async function replaceExistingStoreWithPending(
+  pendingItem: UmkmItem,
+  targetStore: UmkmItem,
+  approverName?: string
+): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+
+  try {
+    const nowIso = new Date().toISOString();
+    const existingExtraSnap = await getDocs(
+      collection(db, UMKM_COLLECTION, targetStore.id, 'produk')
+    );
+    const newBaseProducts = getUmkmProducts(pendingItem);
+    const totalProduk = newBaseProducts.length + existingExtraSnap.size;
+
+    const existingExtraCats: string[] = [];
+    existingExtraSnap.forEach((d) => {
+      const jp = d.data()?.jenisProduk;
+      if (jp) existingExtraCats.push(String(jp));
+    });
+    const nextKategoriList = normalizeKategoriList(
+      [...existingExtraCats, ...(pendingItem.kategoriList || [])],
+      pendingItem.jenisProduk
+    );
+
+    const updatedStore: UmkmItem = {
+      ...pendingItem,
+      id: targetStore.id,
+      kategoriList: nextKategoriList,
+      jumlahProduk: totalProduk,
+      status: 'approved',
+      isVisible: true,
+      approvedBy: targetStore.approvedBy || approverName || 'Lurah Kelurahan Mangga',
+      approvedAt: targetStore.approvedAt || nowIso,
+      createdAt: targetStore.createdAt || pendingItem.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    const saveRes = await saveUmkmItemServer(updatedStore, false);
+    if (!saveRes.success) return saveRes;
+
+    await deleteUmkmItemServer(pendingItem.id);
+    return { success: true, id: targetStore.id };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('replaceExistingStoreWithPending error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+export interface StoreLinkInfo {
+  url: string;
+  label: string;
+  color: string;
+  iconType: 'shopee' | 'tokopedia' | 'tiktok' | 'lazada' | 'food' | 'instagram' | 'facebook' | 'web';
+}
+
+export function parseStoreLink(rawInput: string): StoreLinkInfo {
+  const trimmed = (rawInput || '').trim();
+  if (!trimmed) {
+    return { url: '', label: 'Toko Online', color: '#0F766E', iconType: 'web' };
+  }
+
+  const lower = trimmed.toLowerCase();
+
+  // 1. Instagram detection (instagram.com, ig.me, @username, ig: username, instagram: username)
+  if (
+    lower.includes('instagram.com') ||
+    lower.includes('ig.me') ||
+    trimmed.startsWith('@') ||
+    lower.startsWith('ig:') ||
+    lower.startsWith('ig ') ||
+    lower.startsWith('instagram:')
+  ) {
+    if (lower.includes('instagram.com/') || lower.includes('ig.me/')) {
+      const url = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+      const cleanUrl = url.split('?')[0];
+      const parts = cleanUrl.split('/').filter(Boolean);
+      const user = parts[parts.length - 1] || 'kelurahanmangga';
+      return {
+        url: url.endsWith('/') ? url : `${url}/`,
+        label: `@${user.replace(/^@/, '')}`,
+        color: '#E1306C',
+        iconType: 'instagram',
+      };
+    }
+    const cleanUser =
+      trimmed
+        .replace(/^instagram:\s*/i, '')
+        .replace(/^ig:\s*/i, '')
+        .replace(/^ig\s+/i, '')
+        .replace(/^@/, '')
+        .trim()
+        .split(' ')[0] || 'kelurahanmangga';
+    return {
+      url: `https://www.instagram.com/${cleanUser}/`,
+      label: `@${cleanUser}`,
+      color: '#E1306C',
+      iconType: 'instagram',
+    };
+  }
+
+  // 2. Facebook detection
+  if (lower.includes('facebook.com') || lower.includes('fb.com') || lower.includes('fb.me')) {
+    const url = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+    return { url, label: 'Facebook', color: '#1877F2', iconType: 'facebook' };
+  }
+
+  // 3. Shopee detection
+  if (lower.includes('shopee.co.id') || lower.includes('shp.ee')) {
+    const url = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+    return { url, label: 'Shopee', color: '#EE4D2D', iconType: 'shopee' };
+  }
+
+  // 4. Tokopedia detection
+  if (lower.includes('tokopedia.com') || lower.includes('tokopedia.link')) {
+    const url = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+    return { url, label: 'Tokopedia', color: '#03AC0E', iconType: 'tokopedia' };
+  }
+
+  // 5. TikTok detection
+  if (lower.includes('tiktok.com') || lower.includes('vt.tiktok.com')) {
+    const url = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+    return { url, label: 'TikTok Shop', color: '#111827', iconType: 'tiktok' };
+  }
+
+  // 6. Lazada detection
+  if (lower.includes('lazada.co.id')) {
+    const url = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+    return { url, label: 'Lazada', color: '#0F146D', iconType: 'lazada' };
+  }
+
+  // 7. Food delivery (GoFood / GrabFood)
+  if (
+    lower.includes('gofood.co.id') ||
+    lower.includes('gofood.link') ||
+    lower.includes('grab.com') ||
+    lower.includes('food.grab.com') ||
+    lower.includes('shopee.co.id/universal')
+  ) {
+    const url = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+    const label = lower.includes('grab') ? 'GrabFood' : 'GoFood';
+    const color = lower.includes('grab') ? '#00B14F' : '#EE2737';
+    return { url, label, color, iconType: 'food' };
+  }
+
+  // 8. General Web URL
+  const finalUrl = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+  return { url: finalUrl, label: 'Toko Online', color: '#0F766E', iconType: 'web' };
+}
+
+export function detectMarketplace(url: string): StoreLinkInfo {
+  return parseStoreLink(url);
+}
+
+export function normalizeWhatsAppNumber(phone: string): string {
+  const digits = String(phone || '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('62')) return digits;
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  return `62${digits}`;
+}
+
+export function formatWhatsAppLink(phone: string, umkmName: string, productName?: string): string {
+  const clean = normalizeWhatsAppNumber(phone);
+  if (!clean) return '';
+  const text = productName
+    ? `Halo ${umkmName}, saya tertarik memesan ${productName} yang saya lihat di Portal UMKM Kelurahan Mangga.`
+    : `Halo ${umkmName}, saya melihat toko Anda di Portal UMKM Kelurahan Mangga dan ingin bertanya informasi produk. Terima kasih!`;
+  return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
+}
+
+export function formatWhatsAppProductOrderLink(
+  phone: string,
+  umkmName: string,
+  productName: string
+): string {
+  const clean = normalizeWhatsAppNumber(phone);
+  if (!clean) return '';
+  const text = `Halo ${umkmName}, saya tertarik memesan ${productName} yang saya lihat di Portal UMKM Kelurahan Mangga.`;
+  return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
+}
+
+export function formatHargaProduk(hargaStr?: string): string {
+  if (!hargaStr || !hargaStr.trim()) return '';
+  const trimmed = hargaStr.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const num = Number(trimmed);
+    if (!Number.isNaN(num) && num > 0) {
+      return `Rp ${num.toLocaleString('id-ID')}`;
+    }
+  }
+  return trimmed;
+}
+
+/**
+ * Mengambil nilai rupiah tunggal yang valid dari teks harga produk.
+ * Mengembalikan `null` jika kosong, berupa kisaran harga (mis. 15.000 - 25.000 / mulai 10rb),
+ * atau teks non-angka agar perhitungan total tidak pernah menghasilkan NaN.
+ */
+export function parseHarga(hargaText?: string): number | null {
+  if (!hargaText || !hargaText.trim()) return null;
+  const raw = hargaText.trim();
+  const lower = raw.toLowerCase();
+
+  // Hapus sufiks penulisan rupiah standar ",-" terlebih dahulu sebelum cek rentang tanda "-"
+  const withoutDashSuffix = lower.replace(/,\s*-/g, '');
+
+  // Tolak teks kisaran atau harga tidak pasti
+  if (
+    /\b(mulai|start|dari|kisaran|sekitar|sampai|hingga|s\/d|sd|nego|tanya|hubungi|tergantung)\b/i.test(
+      withoutDashSuffix
+    ) ||
+    /[-–—~]/.test(withoutDashSuffix)
+  ) {
+    return null;
+  }
+
+  // Hapus desimal sen ",00" di akhir angka
+  const cleaned = withoutDashSuffix.replace(/,00\b/g, '');
+
+  // Cek format singkat ribuan seperti "25rb", "25 ribu", "25k", "12,5rb"
+  const shortMatches = cleaned.match(/(\d+(?:[.,]\d+)?)\s*(rb|ribu|k)\b/gi);
+  if (shortMatches) {
+    if (shortMatches.length > 1) return null;
+    const m = /(\d+(?:[.,]\d+)?)\s*(rb|ribu|k)\b/i.exec(shortMatches[0]);
+    if (!m) return null;
+    const base = Number(m[1].replace(',', '.'));
+    if (!Number.isFinite(base) || base <= 0) return null;
+    return Math.round(base * 1000);
+  }
+
+  // Ekstrak kelompok angka (termasuk pemisah ribuan titik/koma, mis. 25.000 atau 1.500.000)
+  const numMatches = cleaned.match(/\d+(?:[.,]\d{3})*/g);
+  if (!numMatches || numMatches.length !== 1) {
+    return null;
+  }
+
+  const digitsOnly = numMatches[0].replace(/[.,]/g, '');
+  const parsed = Number(digitsOnly);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+export type UmkmDeliveryMethod = 'pickup' | 'delivery';
+
+export interface UmkmOrderLineItem {
+  nama: string;
+  harga?: string;
+  qty: number;
+}
+
+export interface UmkmWhatsAppOrderParams {
+  store: UmkmItem;
+  orderItems: UmkmOrderLineItem[];
+  deliveryMethod: UmkmDeliveryMethod;
+  requestShareLocation: boolean;
+}
+
+export function buildUmkmWhatsAppOrderUrl({
+  store,
+  orderItems,
+  deliveryMethod,
+  requestShareLocation,
+}: UmkmWhatsAppOrderParams): string {
+  const cleanPhone = normalizeWhatsAppNumber(store.nomorWhatsApp);
+  if (!cleanPhone) return '';
+
+  const categoryLabel = normalizeJenisProdukLabel(store.jenisProduk);
+  const halalSuffix =
+    store.statusHalal === 'halal'
+      ? ' (Halal)'
+      : store.statusHalal === 'non_halal'
+      ? ' (Non-Halal)'
+      : '';
+
+  const validLines = orderItems.filter((item) => item.qty > 0);
+  const totalItems = validLines.reduce((acc, item) => acc + item.qty, 0);
+
+  let allHaveExactPrice = validLines.length > 0;
+  let totalRupiah = 0;
+
+  const formattedLines = validLines.map((item, idx) => {
+    const unitPrice = parseHarga(item.harga);
+    if (unitPrice === null) {
+      allHaveExactPrice = false;
+    } else {
+      totalRupiah += unitPrice * item.qty;
+    }
+    const priceDisplay = item.harga?.trim()
+      ? formatHargaProduk(item.harga)
+      : 'Harga sesuai konfirmasi';
+    return `${idx + 1}. ${item.nama} — ${item.qty} pcs (${priceDisplay})`;
+  });
+
+  const totalLabel =
+    allHaveExactPrice && totalRupiah > 0
+      ? `Rp ${totalRupiah.toLocaleString('id-ID')}`
+      : 'Menyesuaikan konfirmasi penjual';
+
+  const totalLine =
+    deliveryMethod === 'delivery'
+      ? `• Taksiran Total Pembelian: *${totalLabel}* (belum termasuk ongkir)`
+      : `• Taksiran Total Pembelian: *${totalLabel}*`;
+
+  const methodLine =
+    deliveryMethod === 'delivery'
+      ? '• Metode: Minta Diantar (biaya pengiriman dibebankan kepada Pembeli)'
+      : '• Metode: Ambil Sendiri di Toko';
+
+  let closingLine = '';
+  if (deliveryMethod === 'pickup') {
+    closingLine = requestShareLocation
+      ? 'Mohon info ketersediaan serta kirimkan Share Lokasi (Google Maps) alamat toko agar saya mudah menuju ke lokasi. Terima kasih!'
+      : 'Mohon info ketersediaan dan jam buka toko untuk pengambilan langsung. Terima kasih!';
+  } else {
+    closingLine =
+      'Mohon info ketersediaan, estimasi biaya ongkir (ditanggung pembeli), dan waktu pengirimannya. Terima kasih!';
+  }
+
+  const message = [
+    `Halo Kak/Bapak/Ibu owner *${store.namaUmkm}*, saya ingin memesan dari Portal UMKM Kelurahan Mangga:`,
+    '',
+    `• Jenis Produk: ${categoryLabel}${halalSuffix}`,
+    '• Rincian Pesanan:',
+    ...formattedLines,
+    `• Total Jumlah Pesanan: ${totalItems} item`,
+    totalLine,
+    methodLine,
+    '',
+    closingLine,
+  ].join('\n');
+
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+}
+

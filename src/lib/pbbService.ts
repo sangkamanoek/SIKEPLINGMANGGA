@@ -18,8 +18,7 @@ import {
   isFirestoreQuotaCooldownActive,
   markFirestoreQuotaExhausted,
 } from './firebase';
-import { SpptPbbItem, INITIAL_PBB_SUMMARY, SAMPLE_SPPT_ITEMS } from '../data/pbbSampleData';
-import { safeGetLocalStorage, safeSetLocalStorage, safeRemoveLocalStorage } from './safeStorage';
+import { SpptPbbItem, INITIAL_PBB_SUMMARY } from '../data/pbbSampleData';
 import { cleanFirestoreData } from './firestoreService';
 import { KEPLING_ACCOUNTS } from '../data/keplingList';
 import {
@@ -67,12 +66,14 @@ export const getPbbStorageKey = (year: number): string => {
   return `${STORAGE_KEY_PREFIX}${year}_v3`;
 };
 
+const memoryPbbOverviewCache = new Map<number, KelurahanPbbOverview>();
+const memoryPbbSpptCache = new Map<number, SpptPbbItem[]>();
+
 /**
- * Get synchronously cached PBB overview. Eliminates 0 (NOL) flickering on mobile devices.
+ * Get synchronously cached PBB overview from memory. Eliminates 0 (NOL) flickering on mobile devices.
  */
 export function getCachedPbbOverview(year: number = DEFAULT_PBB_YEAR): KelurahanPbbOverview {
-  const key = `${PBB_SUMMARY_STORAGE_KEY_PREFIX}${year}`;
-  const cached = safeGetLocalStorage<KelurahanPbbOverview | null>(key, null);
+  const cached = memoryPbbOverviewCache.get(year);
   if (cached && cached.totalWp > 0) {
     return cached;
   }
@@ -99,8 +100,6 @@ export function getCachedPbbOverview(year: number = DEFAULT_PBB_YEAR): Kelurahan
  * Only downloads 1 lightweight JSON document (~5KB) instead of 22,585 records (~18MB).
  */
 export async function fetchPbbSummaryFromFirestore(year: number = DEFAULT_PBB_YEAR): Promise<KelurahanPbbOverview> {
-  const key = `${PBB_SUMMARY_STORAGE_KEY_PREFIX}${year}`;
-
   // 1. Try Firestore doc `pbb_summary/{year}` when quota cooldown is not active
   if (!isFirestoreQuotaCooldownActive()) {
     try {
@@ -109,7 +108,7 @@ export async function fetchPbbSummaryFromFirestore(year: number = DEFAULT_PBB_YE
       if (snap.exists()) {
         const data = snap.data() as KelurahanPbbOverview;
         if (data && data.totalWp > 0) {
-          safeSetLocalStorage(key, JSON.stringify(data), { skipIdbMirror: true });
+          memoryPbbOverviewCache.set(year, data);
           return data;
         }
       }
@@ -128,7 +127,7 @@ export async function fetchPbbSummaryFromFirestore(year: number = DEFAULT_PBB_YE
     if (res.ok) {
       const json = await res.json();
       if (json.success && json.data && json.data.totalWp > 0) {
-        safeSetLocalStorage(key, JSON.stringify(json.data));
+        memoryPbbOverviewCache.set(year, json.data as KelurahanPbbOverview);
         return json.data as KelurahanPbbOverview;
       }
     }
@@ -140,16 +139,14 @@ export async function fetchPbbSummaryFromFirestore(year: number = DEFAULT_PBB_YE
 }
 
 /**
- * Real-time listener for PBB overview summary.
- * Instantly supplies cached numbers to mobile UI, then silently syncs updates.
+ * Real-time listener for PBB overview summary directly from Firestore.
  */
 export function subscribePbbSummary(
   year: number = DEFAULT_PBB_YEAR,
   onData: (overview: KelurahanPbbOverview) => void
 ): Unsubscribe {
-  const key = `${PBB_SUMMARY_STORAGE_KEY_PREFIX}${year}`;
   let isActive = true;
-  // 1. Immediately provide cached overview (0ms latency, never NOL)
+  // 1. Immediately provide in-memory overview if available
   const initial = getCachedPbbOverview(year);
   onData(initial);
 
@@ -158,7 +155,7 @@ export function subscribePbbSummary(
     if (!isActive) return;
     const detail = (e as CustomEvent)?.detail;
     if (!detail?.year || detail.year === year) {
-      const latestCached = safeGetLocalStorage<KelurahanPbbOverview | null>(key, null);
+      const latestCached = memoryPbbOverviewCache.get(year);
       if (latestCached && latestCached.totalWp > 0) {
         onData(latestCached);
       }
@@ -168,14 +165,14 @@ export function subscribePbbSummary(
     window.addEventListener('pbb-data-updated', handlePbbUpdated);
   }
 
-  // 3. Background refresh from Firestore `pbb_summary/{year}` only if not superseded by fuller local SPPT cache
+  // 3. Background refresh from Firestore `pbb_summary/{year}`
   fetchPbbSummaryFromFirestore(year).then((latest) => {
     if (!isActive) return;
     const localSppt = getLocalSpptForYear(year);
-    if (localSppt.length > 100 && !SAMPLE_SPPT_ITEMS.some((s) => s.id === localSppt[0]?.id)) {
+    if (localSppt.length > 100) {
       const computed = computePbbOverview(localSppt, year);
       if (computed.totalWp >= (latest?.totalWp || 0)) {
-        safeSetLocalStorage(key, JSON.stringify(computed));
+        memoryPbbOverviewCache.set(year, computed);
         onData(computed);
         return;
       }
@@ -197,16 +194,16 @@ export function subscribePbbSummary(
           if (snap.exists()) {
             const data = snap.data() as KelurahanPbbOverview;
             const localSppt = getLocalSpptForYear(year);
-            if (localSppt.length > 100 && !SAMPLE_SPPT_ITEMS.some((s) => s.id === localSppt[0]?.id)) {
+            if (localSppt.length > 100) {
               const computed = computePbbOverview(localSppt, year);
               if (computed.totalWp > (data?.totalWp || 0)) {
-                safeSetLocalStorage(key, JSON.stringify(computed));
+                memoryPbbOverviewCache.set(year, computed);
                 onData(computed);
                 return;
               }
             }
             if (data && data.totalWp > 0) {
-              safeSetLocalStorage(key, JSON.stringify(data));
+              memoryPbbOverviewCache.set(year, data);
               onData(data);
             }
           }
@@ -235,39 +232,25 @@ export function subscribePbbSummary(
 }
 
 /**
- * Save updated overview summary to Firestore and LocalStorage
+ * Save updated overview summary strictly to Firestore and update in-memory cache
  */
 export async function savePbbSummaryToFirestore(overview: KelurahanPbbOverview, year: number = DEFAULT_PBB_YEAR): Promise<void> {
-  const key = `${PBB_SUMMARY_STORAGE_KEY_PREFIX}${year}`;
-  safeSetLocalStorage(key, JSON.stringify(overview), { skipIdbMirror: true });
-  try {
-    await resilientSetDoc(
-      'pbb_summary',
-      String(year),
-      { ...overview, updatedAt: new Date().toISOString() },
-      { merge: true }
-    );
-  } catch (e) {
-    console.warn(`[PBB Summary] Error saving summary to Firestore:`, e);
-  }
+  await resilientSetDoc(
+    'pbb_summary',
+    String(year),
+    { ...overview, updatedAt: new Date().toISOString() },
+    { merge: true }
+  );
+  memoryPbbOverviewCache.set(year, overview);
 }
 
 /**
- * Load SPPT items from localStorage or IndexedDB fallback
+ * Load SPPT items from in-memory cache (no localStorage fallback)
  */
 export function getLocalSpptForYear(year: number): SpptPbbItem[] {
-  const key = getPbbStorageKey(year);
-  const res = safeGetLocalStorage<SpptPbbItem[]>(key, []);
+  const res = memoryPbbSpptCache.get(year);
   if (Array.isArray(res) && res.length > 0) return res;
-
-  // Check fallback storage keys (e.g. legacy master data key)
-  const legacyMaster = safeGetLocalStorage<SpptPbbItem[]>(`sikepling_pbb_master_data_${year}`, []);
-  if (Array.isArray(legacyMaster) && legacyMaster.length > 0) {
-    safeSetLocalStorage(key, JSON.stringify(legacyMaster));
-    return legacyMaster;
-  }
-
-  return year === 2026 ? SAMPLE_SPPT_ITEMS : [];
+  return [];
 }
 
 /**
@@ -277,6 +260,7 @@ export async function getPbbSpptFromIndexedDb(year: number = DEFAULT_PBB_YEAR): 
   try {
     const idbData = await getPbbFromIndexedDB();
     if (Array.isArray(idbData) && idbData.length > 0) {
+      memoryPbbSpptCache.set(year, idbData);
       return idbData;
     }
   } catch (err) {
@@ -286,23 +270,16 @@ export async function getPbbSpptFromIndexedDb(year: number = DEFAULT_PBB_YEAR): 
 }
 
 /**
- * Save SPPT items to localStorage AND IndexedDB and notify all components
+ * Cache SPPT items in memory AND IndexedDB (never localStorage) and notify all components
  */
 export function saveLocalSpptForYear(items: SpptPbbItem[], year: number): void {
-  const key = getPbbStorageKey(year);
+  memoryPbbSpptCache.set(year, items);
   if (Array.isArray(items) && items.length >= 100) {
     const computed = computePbbOverview(items, year);
     if (computed && computed.totalWp > 0) {
-      safeSetLocalStorage(`${PBB_SUMMARY_STORAGE_KEY_PREFIX}${year}`, JSON.stringify(computed), { skipIdbMirror: true });
+      memoryPbbOverviewCache.set(year, computed);
     }
   }
-  // Avoid allocating & double-stringifying multi-MB (18MB+) SPPT arrays into localStorage
-  if (Array.isArray(items) && items.length <= 500) {
-    safeSetLocalStorage(key, JSON.stringify(items), { skipIdbMirror: true });
-  } else {
-    safeRemoveLocalStorage(key);
-  }
-  safeRemoveLocalStorage(`sikepling_pbb_master_data_${year}`);
 
   // Safely persist complete dataset directly to IndexedDB (prevents mobile quota drop & OOM)
   savePbbToIndexedDB(items).catch(() => {});
@@ -966,19 +943,16 @@ export function cleanPbbItemForFirestore(item: SpptPbbItem): Record<string, any>
 export async function savePbbSpptToFirestore(item: SpptPbbItem, year: number = DEFAULT_PBB_YEAR): Promise<boolean> {
   const safePayload = cleanPbbItemForFirestore(item) as unknown as SpptPbbItem;
 
-  // 0. Persist delta directly to IndexedDB so it stays safe offline/weak signal
-  saveSinglePbbToIndexedDB(safePayload).catch(() => {});
-
-  // 1. Broadcast to other open tabs on same device (e.g. Super Admin vs Kasi Pem)
-  broadcastPbbChange(safePayload, year);
-
-  // 2. Save to Express Server Buffer (/api/pbb) for zero-latency multi-user sync
-  savePbbToApi(safePayload, year).catch(() => {});
-
-  // 3. Save to Cloud Firestore with timeout & persistent retry queue
+  // 1. Write strictly to Cloud Firestore FIRST — throws real [err.code] err.message on failure
   const colName = `${PBB_COLLECTION_PREFIX}${year}`;
   const res = await resilientSetDoc(colName, String(safePayload.id), safePayload as unknown as Record<string, any>, { merge: true });
-  return res.synced || res.queued;
+
+  // 2. Sync IndexedDB, broadcast, and optional server mirror only after Firestore succeeds
+  saveSinglePbbToIndexedDB(safePayload).catch(() => {});
+  broadcastPbbChange(safePayload, year);
+  savePbbToApi(safePayload, year).catch(() => {});
+
+  return Boolean(res.synced);
 }
 
 /**
@@ -1023,16 +997,15 @@ export async function batchSavePbbSpptToFirestore(items: SpptPbbItem[], year: nu
  * Delete SPPT item from Firebase Firestore & Server Buffer
  */
 export async function deletePbbSpptFromFirestore(id: string, year: number = DEFAULT_PBB_YEAR): Promise<boolean> {
-  // 0. Remove from IndexedDB
-  deleteSinglePbbFromIndexedDB(id).catch(() => {});
-
-  // 1. Remove from Server Buffer
-  deletePbbFromApi(id, year).catch(() => {});
-
-  // 2. Remove from Firestore with timeout & retry queue
+  // 1. Delete from Cloud Firestore FIRST — throws real [err.code] err.message on failure
   const colName = `${PBB_COLLECTION_PREFIX}${year}`;
   const res = await resilientDeleteDoc(colName, id);
-  return res.synced || res.queued;
+
+  // 2. Remove from IndexedDB and optional server buffer only after Firestore succeeds
+  deleteSinglePbbFromIndexedDB(id).catch(() => {});
+  deletePbbFromApi(id, year).catch(() => {});
+
+  return Boolean(res.synced);
 }
 
 /**
@@ -1181,12 +1154,11 @@ export function subscribePbbSpptFromFirestore(
  */
 export async function wipeAllPbbSpptEverywhere(years: number[] = [2025, 2026, 2027]): Promise<{ success: boolean; message: string }> {
   try {
-    // 1. Clear LocalStorage & IndexedDB
+    // 1. Clear in-memory cache & IndexedDB
     years.forEach((yr) => {
-      safeRemoveLocalStorage(getPbbStorageKey(yr));
-      safeRemoveLocalStorage(`sikepling_pbb_master_data_${yr}`);
+      memoryPbbSpptCache.delete(yr);
+      memoryPbbOverviewCache.delete(yr);
     });
-    safeRemoveLocalStorage('sikepling_sppt_pbb_records_v1');
     await savePbbToIndexedDB([]).catch(() => {});
 
     // 2. Clear Server API buffer
@@ -1288,7 +1260,7 @@ export async function resetAllPbbStatusEverywhere(year: number = DEFAULT_PBB_YEA
       }
     }
 
-    // 3. Clear/Update IndexedDB & LocalStorage
+    // 3. Clear/Update IndexedDB & in-memory cache
     const idbItems = await getPbbFromIndexedDB().catch(() => null);
     if (Array.isArray(idbItems) && idbItems.length > 0) {
       const updatedIdb = idbItems.map((x) => ({
@@ -1300,17 +1272,8 @@ export async function resetAllPbbStatusEverywhere(year: number = DEFAULT_PBB_YEA
       saveLocalSpptForYear(updatedIdb, year);
       if (totalUpdated === 0) totalUpdated = updatedIdb.length;
     } else {
-      const key = getPbbStorageKey(year);
-      const local = safeGetLocalStorage<SpptPbbItem[]>(key, []);
-      if (Array.isArray(local) && local.length > 0) {
-        const updatedLocal = local.map((x) => ({
-          ...x,
-          status: 'Belum Bayar' as const,
-          jumlahBayar: null,
-          updatedAt: nowIso,
-        }));
-        safeSetLocalStorage(key, JSON.stringify(updatedLocal), { skipIdbMirror: true });
-      }
+      memoryPbbSpptCache.delete(year);
+      memoryPbbOverviewCache.delete(year);
     }
 
     // 4. Dispatch broadcast

@@ -292,6 +292,108 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "tanggal"]
+    },
+    "PermohonanSurat": {
+      "title": "Permohonan Surat Keterangan Warga",
+      "description": "Permohonan surat keterangan online warga (Domisili Usaha, Domisili Diri, Penghasilan) dengan 4 atau 5 berkas lampiran.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100 },
+        "jenisSuratId": { "type": "string", "maxLength": 100 },
+        "namaJenisSurat": { "type": "string", "maxLength": 200 },
+        "prefixNomorSurat": { "type": "string", "maxLength": 40 },
+        "namaPemohon": { "type": "string", "maxLength": 150 },
+        "nikPemohon": { "type": "string", "maxLength": 20 },
+        "jenisKelamin": { "type": "string", "maxLength": 20 },
+        "tempatLahir": { "type": "string", "maxLength": 100 },
+        "tanggalLahir": { "type": "string", "maxLength": 20 },
+        "tempatTanggalLahir": { "type": "string", "maxLength": 150 },
+        "kewarganegaraan": { "type": "string", "maxLength": 50 },
+        "agama": { "type": "string", "maxLength": 40 },
+        "pekerjaan": { "type": "string", "maxLength": 100 },
+        "alamat": { "type": "string", "maxLength": 300 },
+        "lingkungan": { "type": "string", "maxLength": 40 },
+        "nomorLingkungan": { "type": "number" },
+        "nomorSuratPengantar": { "type": "string", "maxLength": 100 },
+        "noWhatsapp": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "maxLength": 50 },
+        "penandatanganBarisAtas": { "type": "string", "maxLength": 120 },
+        "penandatanganJabatan": { "type": "string", "maxLength": 120 },
+        "penandatanganNama": { "type": "string", "maxLength": 150 },
+        "penandatanganPangkat": { "type": "string", "maxLength": 100 },
+        "penandatanganNip": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "namaPemohon", "nikPemohon", "lingkungan", "nomorLingkungan"]
+    },
+    "AduanWarga": {
+      "title": "Aduan Lingkungan Warga",
+      "description": "Laporan pengaduan warga publik dengan koordinat GPS, foto awal, status tindak lanjut, instansi tujuan, riwayat perubahan status, dan foto bukti penyelesaian berkop watermark.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100 },
+        "namaPelapor": { "type": "string", "maxLength": 150 },
+        "noWhatsapp": { "type": "string", "maxLength": 30 },
+        "kategori": { "type": "string", "maxLength": 100 },
+        "lingkungan": { "type": "string", "maxLength": 40 },
+        "nomorLingkungan": { "type": "number" },
+        "deskripsi": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "maxLength": 50 },
+        "instansiTujuan": { "type": "string", "maxLength": 200 },
+        "catatanPetugas": { "type": "string", "maxLength": 1000 },
+        "ditindaklanjutiOleh": { "type": "string", "maxLength": 150 },
+        "ditindaklanjutiRole": { "type": "string", "maxLength": 100 },
+        "riwayatStatus": { "type": "array" },
+        "selesaiAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "namaPelapor", "kategori", "lingkungan", "nomorLingkungan", "deskripsi"]
+    },
+    "MasterJenisSurat": {
+      "title": "Master Jenis Surat Kelurahan",
+      "description": "Konfigurasi jenis surat resmi kelurahan beserta format penomoran dan berkas syarat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "nama": { "type": "string", "maxLength": 150 },
+        "prefixNomor": { "type": "string", "maxLength": 40 },
+        "deskripsi": { "type": "string", "maxLength": 300 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "nama", "prefixNomor"]
+    },
+    "UsulanMusrenbang": {
+      "title": "Usulan Musrenbang Kelurahan Mangga 2027",
+      "description": "Usulan kegiatan Musrenbang warga Kelurahan Mangga Tahun 2027 beserta koordinat GPS dan foto kondisi lapangan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40 },
+        "namaPengusul": { "type": "string", "maxLength": 150 },
+        "alamatDomisili": { "type": "string", "maxLength": 400 },
+        "lingkungan": { "type": "string", "maxLength": 40 },
+        "unsurPengusul": { "type": "string", "maxLength": 80 },
+        "bidangUsulan": { "type": "string", "maxLength": 120 },
+        "judulUsulan": { "type": "string", "maxLength": 250 },
+        "tingkatUrgensi": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "namaPengusul", "lingkungan", "bidangUsulan", "judulUsulan", "tingkatUrgensi"]
+    },
+    "AppSetting": {
+      "title": "Pengaturan Sistem SI-MANGGA",
+      "description": "Status penguncian menu khusus Musrenbang 2027 dan pengaturan umum aplikasi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "isLocked": { "type": "boolean" },
+        "lockedAt": { "type": ["string", "null"] },
+        "lockedBy": { "type": ["string", "null"] },
+        "lockMessage": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id"]
     }
   },
   "firestore": {
@@ -375,6 +477,26 @@
     "jadwal_posko_kelurahan/{docId}": {
       "schema": "JadwalPosko",
       "description": "Koleksi jadwal Posko Trantibum, Posko Kewaspadaan Banjir, Posko Bersih Sampah, Piket Loket Pelayanan, dan Kegiatan Khusus serta daftar hadir dan foto kehadiran Kepling."
+    },
+    "permohonan_surat/{docId}": {
+      "schema": "PermohonanSurat",
+      "description": "Koleksi permohonan surat keterangan warga (Domisili Usaha, Domisili Diri, Penghasilan) dengan berkas lampiran dan status verifikasi."
+    },
+    "aduan_warga/{docId}": {
+      "schema": "AduanWarga",
+      "description": "Koleksi laporan pengaduan lingkungan warga dengan koordinat GPS, foto awal, dan foto bukti tindak lanjut berstempel waktu."
+    },
+    "master_jenis_surat/{docId}": {
+      "schema": "MasterJenisSurat",
+      "description": "Koleksi master jenis surat resmi dan format penomoran Kelurahan Mangga."
+    },
+    "usulan_musrenbang_2027/{docId}": {
+      "schema": "UsulanMusrenbang",
+      "description": "Koleksi usulan Musrenbang Kelurahan Mangga Tahun 2027."
+    },
+    "app_settings/{docId}": {
+      "schema": "AppSetting",
+      "description": "Pengaturan aplikasi dan status penguncian Musrenbang 2027 oleh Admin."
     }
   }
 }

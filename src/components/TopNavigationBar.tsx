@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Compass,
   ShieldCheck,
@@ -8,9 +8,7 @@ import {
   Users,
   History,
   Wrench,
-  Building2,
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
   Wallet,
   Baby,
   BookOpen,
@@ -20,9 +18,25 @@ import {
   UserCheck,
   ShieldAlert,
   Briefcase,
+  Building2,
+  Flower2,
+  ClipboardList,
+  Lock,
+  Sparkles,
+  Store,
+  KeyRound,
+  ExternalLink,
+  LogOut,
+  UserCircle,
 } from 'lucide-react';
 import { AppTabType } from './MobileBottomNav';
 import { UserAccount, isPkkRole } from '../types';
+import { BrandLogo } from './BrandLogo';
+import { toRomanLingkungan } from '../lib/civicFormatters';
+import {
+  getMusrenbangLockStatus,
+  subscribeMusrenbangLockStatus,
+} from '../lib/musrenbangService';
 
 interface TopNavigationBarProps {
   activeTab: AppTabType;
@@ -30,241 +44,554 @@ interface TopNavigationBarProps {
   isAdmin?: boolean;
   activeAccount?: UserAccount;
   unreadCounts?: Record<string, number>;
+  onOpenUbahPassword?: () => void;
+  onViewPortal?: () => void;
+  onLogout?: () => void;
 }
 
-interface MenuItemConfig {
-  id: AppTabType;
+interface RoleBadgeInfo {
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  badge?: string;
-  badgeVariant?: 'mint' | 'rose' | 'default';
+  bg: string;
+  text: string;
 }
 
 export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
   activeTab,
   onNavigate,
-  isAdmin,
   activeAccount,
   unreadCounts,
+  onOpenUbahPassword,
+  onViewPortal,
+  onLogout,
 }) => {
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const isPkk = activeAccount ? isPkkRole(activeAccount.role) : false;
-  const isKepling = activeAccount?.role === 'kepling';
-
-  // Dedicated PKK Navigation Menu Items (Exclusively TP-PKK Structure, Clean of Kelurahan Menus)
-  const pkkMenuItems: MenuItemConfig[] = [
-    { id: 'hub', label: 'Pusat Menu PKK', icon: Compass },
-    { id: 'kegiatan_pkk', label: 'Kegiatan PKK', icon: FileText, badge: 'POKJA', badgeVariant: 'mint' },
-    { id: 'keuangan_pkk', label: 'Keuangan PKK', icon: Wallet, badge: 'BKU', badgeVariant: 'mint' },
-    { id: 'dasa_wisma', label: 'Dasa Wisma', icon: Users, badge: '24 LINGK.', badgeVariant: 'mint' },
-    { id: 'posyandu_pkk', label: 'Laporan Posyandu', icon: Baby, badge: 'POKJA IV', badgeVariant: 'rose' },
-    { id: 'buku_pkk', label: '6 Buku Wajib PKK', icon: BookOpen, badge: 'BUKU I-VI', badgeVariant: 'mint' },
-  ];
-
-  // Dedicated Superadmin Navigation Menu Items (Access to All Kelurahan & PKK Features)
-  const superAdminMenuItems: MenuItemConfig[] = [
-    { id: 'hub', label: 'Pusat Eksekutif', icon: Compass },
-    { id: 'monitoring', label: 'Monitoring Laporan', icon: ShieldCheck, badge: 'MONITORING', badgeVariant: 'mint' },
-    { id: 'realisasi_pembangunan', label: 'Realisasi Pembangunan', icon: Wrench, badge: 'SARPRAS', badgeVariant: 'rose' },
-    { id: 'agenda', label: 'Agenda Kelurahan', icon: Calendar, badge: 'AGENDA', badgeVariant: 'mint' },
-    { id: 'jadwal_posko', label: 'Jadwal Posko', icon: ShieldAlert, badge: '21.00 WIB', badgeVariant: 'rose' },
-    { id: 'kegiatan_lurah', label: 'Kegiatan Lurah', icon: Briefcase, badge: 'LURAH', badgeVariant: 'mint' },
-    { id: 'absensi_kepling', label: 'Absensi Kepling', icon: UserCheck, badge: 'PDF', badgeVariant: 'mint' },
-    { id: 'capaian_admin', label: 'Capaian Target', icon: Trophy, badge: 'TARGET', badgeVariant: 'mint' },
-    { id: 'rekap_pbb', label: 'Realisasi PBB', icon: FileSpreadsheet, badge: '2026', badgeVariant: 'default' },
-    { id: 'surat_kedinasan', label: 'Surat Kedinasan', icon: Mail, badge: 'SURAT', badgeVariant: 'mint' },
-    { id: 'kegiatan_pkk', label: 'Kegiatan PKK', icon: FileText, badge: 'PKK', badgeVariant: 'mint' },
-    { id: 'keuangan_pkk', label: 'Keuangan PKK', icon: Wallet, badge: 'BKU PKK', badgeVariant: 'mint' },
-    { id: 'dasa_wisma', label: 'Dasa Wisma', icon: Users, badge: 'DAWIS', badgeVariant: 'mint' },
-    { id: 'posyandu_pkk', label: 'Laporan Posyandu', icon: Baby, badge: 'POSYANDU', badgeVariant: 'rose' },
-    { id: 'buku_pkk', label: '6 Buku Wajib PKK', icon: BookOpen, badge: 'BUKU PKK', badgeVariant: 'mint' },
-    { id: 'kunjungan', label: 'Kunjungan Warga', icon: Users },
-    { id: 'riwayat', label: 'Arsip Riwayat', icon: History },
-  ];
-
-  // Dedicated Kepling Navigation Menu Items (Excludes Monitoring)
-  const keplingMenuItems: MenuItemConfig[] = [
-    { id: 'hub', label: 'Pusat Menu', icon: Compass },
-    { id: 'realisasi_pembangunan', label: 'Realisasi Pembangunan', icon: Wrench, badge: 'SARPRAS', badgeVariant: 'rose' },
-    { id: 'agenda', label: 'Agenda Kelurahan', icon: Calendar, badge: 'AGENDA', badgeVariant: 'mint' },
-    { id: 'jadwal_posko', label: 'Jadwal Posko', icon: ShieldAlert, badge: '21.00 WIB', badgeVariant: 'rose' },
-    { id: 'capaian', label: 'Capaian Target', icon: Trophy },
-    { id: 'rekap_pbb', label: 'Realisasi PBB', icon: FileSpreadsheet, badge: '2026', badgeVariant: 'default' },
-    { id: 'form', label: 'Input Laporan', icon: FileText },
-    { id: 'kunjungan', label: 'Kunjungan Warga', icon: Users },
-    { id: 'riwayat', label: 'Arsip Riwayat', icon: History },
-  ];
-
-  // Dedicated Kasi Tata Pemerintahan Navigation Menu Items (PBB-P2, IKD, Apel Pagi, Arsip Pemerintahan)
-  const kasiPemMenuItems: MenuItemConfig[] = [
-    { id: 'hub', label: 'Pusat Menu', icon: Compass },
-    { id: 'dashboard_kasi', label: 'Dashboard Pemerintahan', icon: Award, badge: 'PBB & IKD', badgeVariant: 'mint' },
-    { id: 'absensi_kepling', label: 'Absensi Apel Pagi', icon: UserCheck, badge: 'APEL PAGI', badgeVariant: 'mint' },
-    { id: 'rekap_pbb', label: 'Realisasi PBB', icon: FileSpreadsheet, badge: '2026', badgeVariant: 'default' },
-    { id: 'riwayat', label: 'Arsip Pemerintahan', icon: History },
-  ];
-
-  // Dedicated Kasi Pembangunan & Kesos Navigation Menu Items (Perlinsos, Posyandu, Sarpras, Kunjungan Warga)
-  const kasiBangMenuItems: MenuItemConfig[] = [
-    { id: 'hub', label: 'Pusat Menu', icon: Compass },
-    { id: 'dashboard_kasi', label: 'Dashboard Kesos', icon: Award, badge: 'PERLINSOS', badgeVariant: 'mint' },
-    { id: 'realisasi_pembangunan', label: 'Realisasi Pembangunan', icon: Wrench, badge: 'SARPRAS', badgeVariant: 'rose' },
-    { id: 'kunjungan', label: 'Kunjungan Warga', icon: Users },
-    { id: 'riwayat', label: 'Arsip Pembangunan', icon: History },
-  ];
-
-  // Dedicated Kasi Trantibum & Linmas Navigation Menu Items (7 Bidang Trantibum, Jadwal Posko, Arsip Trantibum)
-  const kasiTrantibMenuItems: MenuItemConfig[] = [
-    { id: 'hub', label: 'Pusat Menu', icon: Compass },
-    { id: 'dashboard_kasi', label: 'Dashboard Trantibum', icon: Award, badge: '7 BIDANG', badgeVariant: 'rose' },
-    { id: 'jadwal_posko', label: 'Jadwal Posko', icon: ShieldAlert, badge: 'POSKO MALAM', badgeVariant: 'rose' },
-    { id: 'riwayat', label: 'Arsip Trantibum', icon: History },
-  ];
-
-  // Dedicated Petugas Bapenda Navigation Menu Items (Read-Only PBB)
-  const bapendaMenuItems: MenuItemConfig[] = [
-    { id: 'hub', label: 'Pusat Menu', icon: Compass },
-    { id: 'rekap_pbb', label: 'Realisasi PBB', icon: FileSpreadsheet, badge: '2026', badgeVariant: 'default' },
-  ];
-
-  // Sekretaris Kelurahan (Seklur) Navigation Menu Items (Excludes Kegiatan Lurah & Input Laporan Kepling)
-  const seklurMenuItems: MenuItemConfig[] = [
-    { id: 'hub', label: 'Pusat Menu', icon: Compass },
-    { id: 'monitoring', label: 'Monitoring Laporan', icon: ShieldCheck, badge: 'MONITORING', badgeVariant: 'mint' },
-    { id: 'realisasi_pembangunan', label: 'Realisasi Pembangunan', icon: Wrench, badge: 'SARPRAS', badgeVariant: 'rose' },
-    { id: 'agenda', label: 'Agenda Kelurahan', icon: Calendar, badge: 'AGENDA', badgeVariant: 'mint' },
-    { id: 'jadwal_posko', label: 'Jadwal Posko', icon: ShieldAlert, badge: 'POSKO MALAM', badgeVariant: 'rose' },
-    { id: 'absensi_kepling', label: 'Absensi Kepling', icon: UserCheck, badge: 'PDF', badgeVariant: 'mint' },
-    { id: 'capaian_admin', label: 'Capaian Target', icon: Trophy },
-    { id: 'rekap_pbb', label: 'Realisasi PBB', icon: FileSpreadsheet, badge: '2026', badgeVariant: 'default' },
-    { id: 'surat_kedinasan', label: 'Surat Kedinasan', icon: Mail, badge: 'SURAT', badgeVariant: 'mint' },
-    { id: 'kunjungan', label: 'Kunjungan Warga', icon: Users },
-    { id: 'riwayat', label: 'Arsip Riwayat', icon: History },
-  ];
-
   const role = activeAccount?.role;
-  const menuItems =
-    role === 'super_admin'
-      ? superAdminMenuItems
-      : isPkk
-      ? pkkMenuItems
-      : isKepling
-      ? keplingMenuItems
-      : role === 'kasi_pemerintahan'
-      ? kasiPemMenuItems
-      : role === 'kasi_pembangunan'
-      ? kasiBangMenuItems
-      : role === 'kasi_trantibum'
-      ? kasiTrantibMenuItems
-      : role === 'petugas_bapenda'
-      ? bapendaMenuItems
-      : role === 'sekretaris'
-      ? seklurMenuItems
-      : keplingMenuItems;
+  const isPkk = activeAccount ? isPkkRole(role) : false;
+  const isSuperAdmin = role === 'super_admin';
+  const isSekretaris = role === 'sekretaris';
+  const isKasi = role?.startsWith('kasi_');
+  const isKepling = role === 'kepling';
+  const isBapenda = role === 'petugas_bapenda';
 
-  const scroll = (direction: 'left' | 'right') => {
-    if (scrollContainerRef.current) {
-      const amount = direction === 'left' ? -260 : 260;
-      scrollContainerRef.current.scrollBy({ left: amount, behavior: 'smooth' });
-    }
+  const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
+
+  const [isMusrenbangLocked, setIsMusrenbangLocked] = useState<boolean>(
+    () => getMusrenbangLockStatus().isLocked
+  );
+
+  useEffect(() => {
+    const unsub = subscribeMusrenbangLockStatus((status) => {
+      setIsMusrenbangLocked(status.isLocked);
+    });
+    return () => unsub();
+  }, []);
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setActiveDropdown(null);
+      }
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Role Badge Helper
+  const getRoleBadge = (): RoleBadgeInfo => {
+    if (isSuperAdmin) return { label: 'Lurah Mangga', bg: 'bg-teal-50 border-teal-200', text: 'text-[#0F766E]' };
+    if (isSekretaris) return { label: 'Sekretaris Kelurahan', bg: 'bg-blue-50 border-blue-200', text: 'text-blue-800' };
+    if (role === 'kasi_pemerintahan') return { label: 'Kasi Pemerintahan', bg: 'bg-indigo-50 border-indigo-200', text: 'text-indigo-800' };
+    if (role === 'kasi_pembangunan') return { label: 'Kasi Pembangunan', bg: 'bg-amber-50 border-amber-200', text: 'text-amber-800' };
+    if (role === 'kasi_trantibum') return { label: 'Kasi Trantibum', bg: 'bg-rose-50 border-rose-200', text: 'text-rose-800' };
+    if (isKepling) return { label: `Lingkungan ${activeAccount?.nomorLingkungan ? toRomanLingkungan(activeAccount.nomorLingkungan) : ''}`, bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-800' };
+    if (isBapenda) return { label: 'Petugas Bapenda', bg: 'bg-purple-50 border-purple-200', text: 'text-purple-800' };
+    if (isPkk) return { label: 'TP PKK Kelurahan', bg: 'bg-rose-50 border-rose-200', text: 'text-rose-800' };
+    return { label: 'Aparatur Kelurahan', bg: 'bg-slate-100 border-slate-200', text: 'text-slate-700' };
   };
+
+  const badgeInfo = getRoleBadge();
 
   return (
     <nav
-      aria-label={isPkk ? 'Navigasi Utama TP-PKK' : 'Navigasi Utama Aplikasi'}
-      className="w-full bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-2xs print:hidden sticky top-0 z-30"
+      aria-label="Navigasi Internal Petugas"
+      className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] print:hidden"
     >
-      <div className="max-w-7xl mx-auto px-2 sm:px-4 flex items-center relative py-1.5 min-w-0">
-        {/* Scroll Left Button (Desktop & Tablet) */}
-        <button
-          type="button"
-          onClick={() => scroll('left')}
-          aria-label="Geser navigasi ke kiri"
-          className="hidden sm:flex items-center justify-center w-7 h-7 rounded-xl shrink-0 transition-colors cursor-pointer mr-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-
-        {/* Scrollable Navigation List */}
-        <div
-          ref={scrollContainerRef}
-          className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-1 no-scrollbar scroll-smooth px-0.5"
-        >
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-            const isActive =
-              activeTab === item.id ||
-              (!isPkk && item.id === 'capaian' && (activeTab === 'capaian_admin' || activeTab === 'capaian'));
-
-            // Clean, professional styling
-            const activeClass = isPkk
-              ? 'bg-pkk-teal text-white border-pkk-teal shadow-sm font-bold'
-              : 'bg-emerald-600 text-white border-emerald-600 font-bold shadow-xs';
-
-            const inactiveClass = 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border-slate-200 shadow-2xs';
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigate(item.id)}
-                className={`group flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs sm:text-[13px] font-bold whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer border ${
-                  isActive ? activeClass : inactiveClass
-                }`}
-              >
-                <Icon
-                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-colors ${
-                    isActive
-                      ? 'text-white'
-                      : 'text-slate-400 group-hover:text-slate-700'
-                  }`}
-                />
-                <span className="tracking-tight">{item.label}</span>
-
-                {(() => {
-                  const unread = unreadCounts?.[item.id] || 0;
-                  if (unread > 0) {
-                    return (
-                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-rose-600 text-white shadow-xs animate-pulse">
-                        {unread > 99 ? '99+' : unread} Baru
-                      </span>
-                    );
-                  }
-                  if (item.badge) {
-                    return (
-                      <span
-                        className={`hidden sm:inline-flex text-[9px] font-black px-1.5 py-0.5 rounded-lg transition-colors border ${
-                          isActive
-                            ? 'bg-white/20 text-white border-white/20'
-                            : item.badgeVariant === 'rose'
-                            ? 'bg-rose-50 text-rose-700 border-rose-200 group-hover:bg-rose-100'
-                            : item.badgeVariant === 'mint'
-                            ? 'bg-teal-50 text-teal-700 border-teal-200 group-hover:bg-teal-100'
-                            : 'bg-slate-100 text-slate-500 border-slate-200 group-hover:bg-slate-200'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    );
-                  }
-                  return null;
-                })()}
-              </button>
-            );
-          })}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        {/* Left: Brand Identity & Role Badge */}
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-teal-50/70 border border-teal-200/70 p-1.5 flex items-center justify-center shrink-0">
+            <BrandLogo size="sm" />
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-display text-base font-extrabold tracking-tight text-[#0F172A] hidden sm:inline">
+              SI-MANGGA
+            </span>
+            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${badgeInfo.bg} ${badgeInfo.text}`}>
+              {badgeInfo.label}
+            </span>
+          </div>
         </div>
 
-        {/* Scroll Right Button (Desktop & Tablet) */}
-        <button
-          type="button"
-          onClick={() => scroll('right')}
-          aria-label="Geser navigasi ke kanan"
-          className="hidden sm:flex items-center justify-center w-7 h-7 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-xl shrink-0 transition-colors cursor-pointer ml-1.5"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
+        {/* Center: Role-Based Clean Navigation (Max 5 items with Dropdowns) */}
+        <div ref={dropdownRef} className="hidden lg:flex items-center gap-1.5 relative">
+          {/* 1. Ringkasan / Hub */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveDropdown(null);
+              onNavigate('hub');
+            }}
+            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+              activeTab === 'hub'
+                ? 'bg-teal-50 text-[#0F766E]'
+                : 'text-slate-600 hover:text-[#0F766E] hover:bg-slate-100/80'
+            }`}
+          >
+            <Compass className="w-4 h-4 shrink-0" />
+            <span>Ringkasan</span>
+          </button>
+
+          {/* SUPER ADMIN / LURAH & SEKRETARIS */}
+          {(isSuperAdmin || isSekretaris) && (
+            <>
+              {/* Dropdown 2: Layanan Warga */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setActiveDropdown(activeDropdown === 'layanan' ? null : 'layanan')}
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    ['layanan_warga', 'musrenbang_2027', 'umkm_admin'].includes(activeTab)
+                      ? 'bg-teal-50 text-[#0F766E]'
+                      : 'text-slate-600 hover:text-[#0F766E] hover:bg-slate-100/80'
+                  }`}
+                >
+                  <FileText className="w-4 h-4 shrink-0" />
+                  <span>Layanan Warga</span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                </button>
+
+                {activeDropdown === 'layanan' && (
+                  <div className="absolute left-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('layanan_warga');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <ClipboardList className="w-4 h-4 text-[#0F766E]" />
+                      <span>Surat &amp; Pengaduan Warga</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('musrenbang_2027');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#D97706]" />
+                      <span>Musrenbang 2027</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('umkm_admin');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Store className="w-4 h-4 text-emerald-600" />
+                      <span>Kelola Portal UMKM</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Dropdown 3: Wilayah & PBB */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setActiveDropdown(activeDropdown === 'wilayah' ? null : 'wilayah')}
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    ['monitoring', 'kunjungan', 'rekap_pbb', 'realisasi_pembangunan'].includes(activeTab)
+                      ? 'bg-teal-50 text-[#0F766E]'
+                      : 'text-slate-600 hover:text-[#0F766E] hover:bg-slate-100/80'
+                  }`}
+                >
+                  <Building2 className="w-4 h-4 shrink-0" />
+                  <span>Wilayah &amp; PBB</span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                </button>
+
+                {activeDropdown === 'wilayah' && (
+                  <div className="absolute left-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('monitoring');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
+                      <span>Monitoring Laporan Kepling</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('kunjungan');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Users className="w-4 h-4 text-[#0F766E]" />
+                      <span>Kunjungan Warga</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('rekap_pbb');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                      <span>Realisasi PBB SPPT</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('realisasi_pembangunan');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Wrench className="w-4 h-4 text-amber-600" />
+                      <span>Realisasi Pembangunan</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Item 4: TP PKK */}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveDropdown(null);
+                  onNavigate('kegiatan_pkk');
+                }}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  ['kegiatan_pkk', 'keuangan_pkk', 'dasa_wisma', 'posyandu_pkk', 'buku_pkk'].includes(activeTab)
+                    ? 'bg-teal-50 text-[#0F766E]'
+                    : 'text-slate-600 hover:text-[#0F766E] hover:bg-slate-100/80'
+                }`}
+              >
+                <Flower2 className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>TP PKK</span>
+              </button>
+
+              {/* Dropdown 5: Kantor */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setActiveDropdown(activeDropdown === 'kantor' ? null : 'kantor')}
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    ['surat_kedinasan', 'agenda', 'jadwal_posko', 'absensi_kepling', 'capaian_admin', 'kegiatan_lurah'].includes(activeTab)
+                      ? 'bg-teal-50 text-[#0F766E]'
+                      : 'text-slate-600 hover:text-[#0F766E] hover:bg-slate-100/80'
+                  }`}
+                >
+                  <Briefcase className="w-4 h-4 shrink-0" />
+                  <span>Kantor</span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                </button>
+
+                {activeDropdown === 'kantor' && (
+                  <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('surat_kedinasan');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Mail className="w-4 h-4 text-[#0F766E]" />
+                      <span>Surat Kedinasan</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('agenda');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Calendar className="w-4 h-4 text-[#0F766E]" />
+                      <span>Agenda &amp; Posko Malam</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('absensi_kepling');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <UserCheck className="w-4 h-4 text-[#0F766E]" />
+                      <span>Absensi Apel Kepling</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onNavigate('capaian_admin');
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Trophy className="w-4 h-4 text-amber-600" />
+                      <span>Capaian Target Kinerja</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* KASI ROLES */}
+          {isKasi && (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('layanan_warga')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'layanan_warga' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                <span>Layanan Warga</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard_kasi')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'dashboard_kasi' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <Award className="w-4 h-4" />
+                <span>Dashboard Seksional</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('musrenbang_2027')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'musrenbang_2027' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 text-[#D97706]" />
+                <span>Musrenbang 2027</span>
+              </button>
+            </>
+          )}
+
+          {/* KEPLING ROLE */}
+          {isKepling && (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('form')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'form' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                <span>Laporan Harian</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('layanan_warga')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'layanan_warga' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <ClipboardList className="w-4 h-4" />
+                <span>Surat &amp; Aduan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('rekap_pbb')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'rekap_pbb' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Realisasi PBB</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('musrenbang_2027')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'musrenbang_2027' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 text-[#D97706]" />
+                <span>Musrenbang 2027</span>
+              </button>
+            </>
+          )}
+
+          {/* BAPENDA ROLE */}
+          {isBapenda && (
+            <button
+              type="button"
+              onClick={() => onNavigate('rekap_pbb')}
+              className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                activeTab === 'rekap_pbb' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+              }`}
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Realisasi PBB</span>
+            </button>
+          )}
+
+          {/* TP PKK ROLE */}
+          {isPkk && !isSuperAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('dasa_wisma')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'dasa_wisma' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                <span>Dasawisma</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('posyandu_pkk')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'posyandu_pkk' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <Baby className="w-4 h-4" />
+                <span>Posyandu</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('kegiatan_pkk')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'kegiatan_pkk' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                <span>Kegiatan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('keuangan_pkk')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'keuangan_pkk' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <Wallet className="w-4 h-4" />
+                <span>Keuangan</span>
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Right: Compact Profile Dropdown */}
+        <div ref={profileRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
+            className="min-h-[42px] px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 flex items-center gap-2.5 transition-colors cursor-pointer shadow-xs"
+            aria-label="Menu Profil Petugas"
+          >
+            <div className="w-8 h-8 rounded-lg bg-teal-100 text-[#0F766E] font-bold text-xs flex items-center justify-center shrink-0">
+              {(activeAccount?.nama || 'A').charAt(0).toUpperCase()}
+            </div>
+            <div className="text-left hidden sm:block max-w-[140px]">
+              <p className="text-xs font-bold text-slate-900 truncate">
+                {activeAccount?.nama || 'Petugas'}
+              </p>
+              <p className="text-[10px] text-slate-500 truncate">
+                {badgeInfo.label}
+              </p>
+            </div>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </button>
+
+          {profileDropdownOpen && (
+            <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50 space-y-1">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-0.5">
+                <p className="text-xs font-bold text-slate-900 truncate">
+                  {activeAccount?.nama || 'Petugas Kelurahan'}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {activeAccount?.id}
+                </p>
+                <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeInfo.bg} ${badgeInfo.text}`}>
+                  {badgeInfo.label}
+                </span>
+              </div>
+
+              {onOpenUbahPassword && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileDropdownOpen(false);
+                    onOpenUbahPassword();
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4 text-slate-500" />
+                  <span>Ubah Kata Sandi</span>
+                </button>
+              )}
+
+              {onViewPortal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileDropdownOpen(false);
+                    onViewPortal();
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <ExternalLink className="w-4 h-4 text-[#0F766E]" />
+                  <span>Lihat Portal Warga</span>
+                </button>
+              )}
+
+              <div className="border-t border-slate-100 my-1" />
+
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileDropdownOpen(false);
+                    onLogout();
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 text-rose-500" />
+                  <span>Keluar Akun</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </nav>
-
   );
 };

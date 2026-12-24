@@ -18,8 +18,9 @@ import {
 } from './firebase';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc } from './firestoreWriteQueue';
-import { safeGetLocalStorage, safeSetLocalStorage } from './safeStorage';
 import { UserAccount } from '../types';
+
+let memoryPbbPindahNotifs: PbbPindahNotifItem[] = [];
 
 export interface PbbPindahNotifItem {
   id: string;
@@ -116,9 +117,7 @@ function mergeNotifLists(
 }
 
 export function getLocalPbbPindahNotifs(): PbbPindahNotifItem[] {
-  const local = safeGetLocalStorage<PbbPindahNotifItem[]>(PBB_PINDAH_NOTIF_STORAGE_KEY, []);
-  if (!Array.isArray(local)) return [];
-  return sortNotifsNewestFirst(local.filter((item) => item && item.id));
+  return sortNotifsNewestFirst(memoryPbbPindahNotifs.filter((item) => item && item.id));
 }
 
 function emitPbbPindahUpdated(): void {
@@ -155,17 +154,13 @@ export async function savePbbPindahNotif(
     readBy: Array.isArray(input.readBy) ? Array.from(new Set(input.readBy)) : [],
   };
 
-  const current = getLocalPbbPindahNotifs();
-  const merged = mergeNotifLists([notif], current);
-  safeSetLocalStorage(PBB_PINDAH_NOTIF_STORAGE_KEY, JSON.stringify(merged), {
-    skipIdbMirror: true,
-  });
-  emitPbbPindahUpdated();
-
   const cleaned = cleanFirestoreData(notif);
   await resilientSetDoc(PBB_PINDAH_NOTIF_COLLECTION, notif.id, cleaned, {
     merge: true,
   });
+
+  memoryPbbPindahNotifs = mergeNotifLists([notif], memoryPbbPindahNotifs);
+  emitPbbPindahUpdated();
 
   return notif;
 }
@@ -187,9 +182,7 @@ export async function markPbbPindahNotifRead(
     return updatedTarget;
   });
 
-  safeSetLocalStorage(PBB_PINDAH_NOTIF_STORAGE_KEY, JSON.stringify(updated), {
-    skipIdbMirror: true,
-  });
+  memoryPbbPindahNotifs = updated;
   emitPbbPindahUpdated();
 
   const fallbackPayload = updatedTarget
@@ -238,9 +231,7 @@ export async function markAllPbbPindahNotifsRead(
     return { ...item, readBy: nextReadBy };
   });
 
-  safeSetLocalStorage(PBB_PINDAH_NOTIF_STORAGE_KEY, JSON.stringify(updated), {
-    skipIdbMirror: true,
-  });
+  memoryPbbPindahNotifs = updated;
   emitPbbPindahUpdated();
 
   await Promise.all(
@@ -304,10 +295,8 @@ export async function fetchPbbPindahNotifsFromFirestore(): Promise<PbbPindahNoti
       }
     });
 
-    const merged = mergeNotifLists(remoteList, local);
-    safeSetLocalStorage(PBB_PINDAH_NOTIF_STORAGE_KEY, JSON.stringify(merged), {
-      skipIdbMirror: true,
-    });
+    const merged = sortNotifsNewestFirst(remoteList).slice(0, 200);
+    memoryPbbPindahNotifs = merged;
     emitPbbPindahUpdated();
     return merged;
   } catch (err) {
@@ -369,10 +358,8 @@ export function subscribePbbPindahNotifs(
           }
         });
 
-        const merged = mergeNotifLists(remoteItems, getLocalPbbPindahNotifs());
-        safeSetLocalStorage(PBB_PINDAH_NOTIF_STORAGE_KEY, JSON.stringify(merged), {
-          skipIdbMirror: true,
-        });
+        const merged = sortNotifsNewestFirst(remoteItems).slice(0, 200);
+        memoryPbbPindahNotifs = merged;
         cb(merged);
       },
       (err) => {

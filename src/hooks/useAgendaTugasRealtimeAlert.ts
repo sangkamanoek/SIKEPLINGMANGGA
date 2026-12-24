@@ -9,22 +9,31 @@ import {
 import {
   notifyAgendaKelurahan,
   notifyPbbPindahNop,
+  notifyLayananWarga,
   playAgendaKelurahanSound,
   playPbbPindahNopSound,
+  playLayananWargaSound,
   triggerDeviceVibration,
 } from '../lib/soundVibrationService';
 import { safeGetLocalStorage, safeSetLocalStorage } from '../lib/safeStorage';
 import { subscribeJadwalPoskoFromFirestore, getLocalJadwalPoskoList } from '../lib/jadwalPoskoService';
-import { JadwalPoskoItem } from '../types';
+import { JadwalPoskoItem, PermohonanSurat, AduanWarga } from '../types';
+import {
+  subscribePermohonanSurat,
+  subscribeAduanWarga,
+  normalizeAduanStatus,
+} from '../lib/layananWargaService';
 
 const SEEN_AGENDA_KEY = 'sikepling_alert_seen_agenda_ids_v1';
 const ALERTED_PBB_PINDAH_PREFIX = 'sikepling_alerted_pbb_pindah_v1_';
 const ALERTED_POSKO_PREFIX = 'sikepling_alerted_posko_v1_';
+const ALERTED_SURAT_PREFIX = 'sikepling_alerted_surat_v1_';
+const ALERTED_ADUAN_PREFIX = 'sikepling_alerted_aduan_v1_';
 const MAX_PBB_ALERT_AGE_MS = 14 * 24 * 60 * 60 * 1000; // 14 hari
 
 export interface AlertNotificationItem {
   id: string;
-  type: 'agenda' | 'pbb_pindah' | 'posko';
+  type: 'agenda' | 'pbb_pindah' | 'posko' | 'layanan_warga_surat' | 'layanan_warga_aduan';
   title: string;
   subTitle: string;
   detail: string;
@@ -53,6 +62,10 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
   const userId = currentUser?.id || '';
   const userRole = currentUser?.role || '';
   const userLingkungan = currentUser?.nomorLingkungan;
+  const currentUserRef = useRef<UserAccount | null>(currentUser);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
 
   // Per-account alerted Pindah NOP IDs (so switching accounts / logging in later still triggers unread alerts once)
   const alertedPbbIdsRef = useRef<Set<string>>(new Set());
@@ -170,16 +183,18 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
 
   // Listen to PBB Pindah NOP notifications (Kasi Pem, Super Admin, & Kepling Tujuan)
   useEffect(() => {
-    if (!userId || !currentUser) return;
+    const activeUser = currentUserRef.current;
+    if (!userId || !activeUser) return;
 
     const nowMs = Date.now();
     const handlePbbMoveNotifs = (notifs: PbbPindahNotifItem[]) => {
-      if (!Array.isArray(notifs) || notifs.length === 0) return;
+      const latestUser = currentUserRef.current;
+      if (!latestUser || !Array.isArray(notifs) || notifs.length === 0) return;
 
       const unalertedForUser = notifs.filter((n) => {
         if (!n || !n.id) return false;
         if (alertedPbbIdsRef.current.has(n.id)) return false;
-        if (!isPbbPindahNotifUnreadForAccount(n, currentUser)) return false;
+        if (!isPbbPindahNotifUnreadForAccount(n, latestUser)) return false;
         if (n.createdAt) {
           const ts = Date.parse(n.createdAt);
           if (Number.isFinite(ts) && nowMs - ts > MAX_PBB_ALERT_AGE_MS) {
@@ -225,14 +240,14 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
     return () => {
       unsubPbbNotifs();
     };
-  }, [userId, userRole, userLingkungan, currentUser, saveAlertedPbbIds]);
+  }, [userId, userRole, userLingkungan, saveAlertedPbbIds]);
 
   // Listen to Jadwal Posko for designated Kepling
   useEffect(() => {
-    if (!userId || !currentUser || currentUser.role !== 'kepling') return;
+    if (!userId || userRole !== 'kepling') return;
 
-    const noLing = currentUser.nomorLingkungan;
-    const uid = currentUser.id;
+    const noLing = userLingkungan;
+    const uid = userId;
 
     const handlePoskoList = (items: JadwalPoskoItem[]) => {
       if (!Array.isArray(items) || items.length === 0) return;
@@ -290,7 +305,123 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
       if (typeof unsubPosko === 'function') unsubPosko();
       window.removeEventListener('jadwal-posko-updated', handleLocalPoskoUpdate);
     };
-  }, [userId, currentUser]);
+  }, [userId, userRole, userLingkungan]);
+
+  // Listen to Permohonan Surat & Aduan Warga Real-time for Kepling, Kasi, Seklur, and Lurah
+  useEffect(() => {
+    if (!userId || !userRole) return;
+
+    const role = userRole;
+    const noLing = userLingkungan;
+    const uid = userId;
+
+    const isSupervisor = [
+      'super_admin',
+      'sekretaris',
+      'kasi_pemerintahan',
+      'kasi_trantibum',
+      'kasi_pembangunan',
+    ].includes(role);
+    const isKepling = role === 'kepling';
+
+    if (!isSupervisor && !isKepling) return;
+
+    const handleSuratList = (items: PermohonanSurat[]) => {
+      if (!Array.isArray(items) || items.length === 0) return;
+
+      const alertedSurat = new Set(
+        safeGetLocalStorage<string[]>(`${ALERTED_SURAT_PREFIX}${uid}`, [])
+      );
+
+      // Cari surat baru yang belum dibunyikan
+      const unalerted = items.find((s) => {
+        if (!s || alertedSurat.has(s.id)) return false;
+        if (isKepling) {
+          return s.nomorLingkungan === noLing && s.status === 'Menunggu Validasi Kepling';
+        }
+        if (isSupervisor) {
+          return s.status === 'Menunggu Validasi Kepling' || s.status === 'Tervalidasi Kepling';
+        }
+        return false;
+      });
+
+      if (unalerted) {
+        alertedSurat.add(unalerted.id);
+        safeSetLocalStorage(
+          `${ALERTED_SURAT_PREFIX}${uid}`,
+          JSON.stringify(Array.from(alertedSurat).slice(-100))
+        );
+
+        const subTitle = `${unalerted.namaPemohon} • ${unalerted.namaJenisSurat}`;
+        const detail = `Tiket: ${unalerted.id} • ${unalerted.lingkungan}. Mohon periksa lampiran berkas pemohon!`;
+
+        notifyLayananWarga('PERMOHONAN SURAT WARGA BARU', subTitle);
+
+        setActiveAlert({
+          id: `alert_surat_${unalerted.id}`,
+          type: 'layanan_warga_surat',
+          title: 'PERMOHONAN SURAT WARGA BARU',
+          subTitle,
+          detail,
+          timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+          rawItem: unalerted,
+        });
+      }
+    };
+
+    const handleAduanList = (items: AduanWarga[]) => {
+      if (!Array.isArray(items) || items.length === 0) return;
+
+      const alertedAduan = new Set(
+        safeGetLocalStorage<string[]>(`${ALERTED_ADUAN_PREFIX}${uid}`, [])
+      );
+
+      const isIncomingAduan = (a: AduanWarga) =>
+        normalizeAduanStatus(a.status) === 'baru' || a.status === 'Diterima';
+
+      const unalerted = items.find((a) => {
+        if (!a || alertedAduan.has(a.id)) return false;
+        if (isKepling) {
+          return a.nomorLingkungan === noLing && isIncomingAduan(a);
+        }
+        if (isSupervisor) {
+          return isIncomingAduan(a);
+        }
+        return false;
+      });
+
+      if (unalerted) {
+        alertedAduan.add(unalerted.id);
+        safeSetLocalStorage(
+          `${ALERTED_ADUAN_PREFIX}${uid}`,
+          JSON.stringify(Array.from(alertedAduan).slice(-100))
+        );
+
+        const subTitle = `Aduan ${unalerted.kategori} • ${unalerted.namaPelapor}`;
+        const detail = `Tiket: ${unalerted.id} • ${unalerted.lingkungan}. Mohon segera ditindaklanjuti & unggah foto penyelesaian!`;
+
+        notifyLayananWarga('PENGADUAN WARGA MASUK', subTitle);
+
+        setActiveAlert({
+          id: `alert_aduan_${unalerted.id}`,
+          type: 'layanan_warga_aduan',
+          title: 'PENGADUAN WARGA MASUK',
+          subTitle,
+          detail,
+          timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+          rawItem: unalerted,
+        });
+      }
+    };
+
+    const unsubSurat = subscribePermohonanSurat(handleSuratList, isKepling ? noLing : undefined, 15);
+    const unsubAduan = subscribeAduanWarga(handleAduanList, isKepling ? noLing : undefined, 15);
+
+    return () => {
+      if (typeof unsubSurat === 'function') unsubSurat();
+      if (typeof unsubAduan === 'function') unsubAduan();
+    };
+  }, [userId, userRole, userLingkungan]);
 
   return {
     activeAlert,
@@ -303,6 +434,12 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
       } else if (activeAlert?.type === 'pbb_pindah') {
         playPbbPindahNopSound();
         triggerDeviceVibration([220, 80, 220, 80, 420]);
+      } else if (
+        activeAlert?.type === 'layanan_warga_surat' ||
+        activeAlert?.type === 'layanan_warga_aduan'
+      ) {
+        playLayananWargaSound();
+        triggerDeviceVibration([200, 100, 200, 100, 350]);
       }
     },
   };
