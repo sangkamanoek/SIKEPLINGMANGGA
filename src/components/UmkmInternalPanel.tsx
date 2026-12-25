@@ -32,6 +32,7 @@ import {
   GitMerge,
   RefreshCw,
   AlertTriangle,
+  ShieldCheck,
 } from 'lucide-react';
 import { JenisProdukUmkm, UmkmItem, UserAccount } from '../types';
 import {
@@ -40,6 +41,8 @@ import {
   buildUmkmApprovalWhatsAppUrl,
   compressUmkmPhotoFile,
   deleteUmkmItemServer,
+  deleteUmkmKtpPrivat,
+  fetchUmkmKtpPrivat,
   findMatchingApprovedStore,
   formatHargaProduk,
   getSatuanHargaSuggestions,
@@ -115,6 +118,15 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     namaUmkm: string;
     noSertifikatHalal: string;
     fotoUrl: string;
+  } | null>(null);
+  const [ktpModal, setKtpModal] = useState<{
+    tokoId: string;
+    namaUmkm: string;
+    namaPemilik: string;
+    loading: boolean;
+    fotoKtp: string;
+    error: string;
+    isDeleting: boolean;
   } | null>(null);
 
   // Form State — Blok 1 Profil Usaha
@@ -495,6 +507,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
         !editingItem && isLurah ? currentUser.nama || 'Lurah Kelurahan Mangga' : editingItem?.approvedBy || '',
       approvedAt: !editingItem && isLurah ? nowIso : editingItem?.approvedAt || '',
       isVisible: nextVisible,
+      hasKtp: editingItem ? editingItem.hasKtp === true : false,
       createdAt: editingItem ? editingItem.createdAt : nowIso,
       updatedAt: nowIso,
     };
@@ -634,6 +647,65 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       const code = res.error?.code || 'firestore-error';
       const msg = res.error?.message || 'Gagal menghapus UMKM.';
       onShowToast(`Gagal menghapus UMKM [${code}]: ${msg}`, 'error');
+    }
+  };
+
+  const handleOpenKtpModal = async (item: UmkmItem) => {
+    if (!isLurah) return;
+    setKtpModal({
+      tokoId: item.id,
+      namaUmkm: item.namaUmkm,
+      namaPemilik: item.namaPemilik,
+      loading: true,
+      fotoKtp: '',
+      error: '',
+      isDeleting: false,
+    });
+    const res = await fetchUmkmKtpPrivat(item.id);
+    if (!res.success) {
+      setKtpModal((prev) =>
+        prev && prev.tokoId === item.id
+          ? {
+              ...prev,
+              loading: false,
+              error: res.error?.message || 'Gagal memuat foto KTP dari Firestore.',
+            }
+          : prev
+      );
+      return;
+    }
+    if (!res.data?.fotoKtp) {
+      setKtpModal((prev) =>
+        prev && prev.tokoId === item.id
+          ? {
+              ...prev,
+              loading: false,
+              error: 'Foto KTP tidak ditemukan atau sudah dihapus sebelumnya.',
+            }
+          : prev
+      );
+      return;
+    }
+    setKtpModal((prev) =>
+      prev && prev.tokoId === item.id
+        ? { ...prev, loading: false, fotoKtp: res.data?.fotoKtp || '' }
+        : prev
+    );
+  };
+
+  const handleDeleteKtpPrivat = async () => {
+    if (!isLurah || !ktpModal) return;
+    const targetId = ktpModal.tokoId;
+    const targetName = ktpModal.namaUmkm;
+    setKtpModal((prev) => (prev ? { ...prev, isDeleting: true, error: '' } : prev));
+    const res = await deleteUmkmKtpPrivat(targetId);
+    if (res.success) {
+      setKtpModal(null);
+      onShowToast(`Foto KTP pemilik "${targetName}" telah dihapus permanen setelah verifikasi.`, 'success');
+    } else {
+      const msg = res.error?.message || 'Gagal menghapus foto KTP.';
+      setKtpModal((prev) => (prev ? { ...prev, isDeleting: false, error: msg } : prev));
+      onShowToast(msg, 'error');
     }
   };
 
@@ -1004,7 +1076,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                         </div>
                       </td>
 
-                      <td className="p-4 space-y-0.5 align-top">
+                      <td className="p-4 space-y-1 align-top">
                         <span className="font-semibold block text-slate-800">
                           {item.namaPemilik}
                         </span>
@@ -1012,6 +1084,16 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                           <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           <span>{item.nomorWhatsApp}</span>
                         </span>
+                        {isLurah && item.hasKtp && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenKtpModal(item)}
+                            className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#0F766E] text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                            <span>Lihat KTP Pemilik</span>
+                          </button>
+                        )}
                       </td>
 
                       <td className="p-4 align-top">
@@ -1926,6 +2008,86 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                 alt={`Sertifikat Halal ${sertifikatPreviewModal.namaUmkm}`}
                 className="max-h-[72dvh] w-full object-contain mx-auto rounded-lg"
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Verifikasi Foto KTP Pemilik (Privat — Khusus Lurah) */}
+      {isLurah && ktpModal && (
+        <div
+          onClick={() => !ktpModal.isDeleting && setKtpModal(null)}
+          className="fixed inset-0 z-[70] bg-slate-900/90 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-teal-50">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[#0F766E]">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <h3 className="font-display font-bold text-slate-900 text-sm sm:text-base truncate">
+                    Verifikasi KTP Pemilik — {ktpModal.namaUmkm}
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-600 truncate">
+                  Pemilik: <span className="font-semibold text-slate-800">{ktpModal.namaPemilik}</span> · Dokumen privat khusus verifikasi domisili Kelurahan Mangga
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={ktpModal.isDeleting}
+                onClick={() => setKtpModal(null)}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl hover:bg-teal-100 text-slate-700 cursor-pointer shrink-0 disabled:opacity-50"
+                aria-label="Tutup pratinjau KTP"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 p-4 bg-slate-100 flex items-center justify-center overflow-auto">
+              {ktpModal.loading ? (
+                <div className="py-12 text-center space-y-2 text-slate-600">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#0F766E] mx-auto" />
+                  <p className="text-xs font-medium">Mengambil foto KTP privat dari Firestore...</p>
+                </div>
+              ) : ktpModal.error ? (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs font-medium text-rose-800 flex items-center gap-2 max-w-md">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{ktpModal.error}</span>
+                </div>
+              ) : (
+                <img
+                  src={ktpModal.fotoKtp}
+                  alt={`Foto KTP ${ktpModal.namaPemilik}`}
+                  className="max-h-[65dvh] w-full object-contain mx-auto rounded-lg"
+                />
+              )}
+            </div>
+
+            <div className="shrink-0 px-4 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={ktpModal.isDeleting}
+                onClick={() => setKtpModal(null)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                disabled={ktpModal.loading || ktpModal.isDeleting}
+                onClick={handleDeleteKtpPrivat}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {ktpModal.isDeleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>Hapus Foto KTP (Sudah Diverifikasi)</span>
+              </button>
             </div>
           </div>
         </div>

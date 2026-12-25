@@ -1127,8 +1127,17 @@ export interface UmkmItem {
   approvedBy?: string;
   approvedAt?: string;
   isVisible?: boolean;
+  hasKtp?: boolean;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface UmkmKtpPrivatRecord {
+  tokoId: string;
+  namaToko: string;
+  namaPemilik: string;
+  fotoKtp: string;
+  uploadedAt?: unknown;
 }
 
 export type KategoriKegiatanKelurahan =

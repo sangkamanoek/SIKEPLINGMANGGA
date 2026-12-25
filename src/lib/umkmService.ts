@@ -11,10 +11,13 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
   query,
+  serverTimestamp,
+  setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import {
@@ -24,9 +27,17 @@ import {
   markFirestoreQuotaExhausted,
   sanitizeFirestorePayload,
 } from './firebase';
-import { JenisProdukUmkm, StatusHalalUmkm, UmkmItem, UmkmProdukItem, UmkmStatus } from '../types';
+import {
+  JenisProdukUmkm,
+  StatusHalalUmkm,
+  UmkmItem,
+  UmkmKtpPrivatRecord,
+  UmkmProdukItem,
+  UmkmStatus,
+} from '../types';
 
 export const UMKM_COLLECTION = 'umkm_mangga';
+export const UMKM_KTP_COLLECTION = 'umkm_ktp_privat';
 export const UMKM_PUBLIC_PAGE_SIZE = 12;
 export const MAX_UMKM_PRODUCTS = 5;
 export const MAX_UMKM_PHOTO_WIDTH = 500;
@@ -305,6 +316,7 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
     approvedBy: raw.approvedBy ? String(raw.approvedBy) : '',
     approvedAt: raw.approvedAt ? String(raw.approvedAt) : '',
     isVisible: raw.isVisible !== false,
+    hasKtp: raw.hasKtp === true,
     createdAt: raw.createdAt ? String(raw.createdAt) : '',
     updatedAt: raw.updatedAt ? String(raw.updatedAt) : '',
   };
@@ -499,6 +511,7 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
     approvedBy: item.approvedBy ? String(item.approvedBy).trim() : '',
     approvedAt: item.approvedAt ? String(item.approvedAt).trim() : '',
     isVisible: resolvedStatus === 'approved' ? item.isVisible !== false : false,
+    hasKtp: item.hasKtp === true,
     createdAt: item.createdAt ? String(item.createdAt) : nowIso,
     updatedAt: nowIso,
   });
@@ -700,6 +713,177 @@ export async function saveUmkmItemServer(
   }
 }
 
+export async function saveUmkmKtpPrivat(params: {
+  tokoId: string;
+  namaToko: string;
+  namaPemilik: string;
+  fotoKtp: string;
+}): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+  const cleanId = params.tokoId?.trim();
+  if (!cleanId || !params.fotoKtp) {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-argument',
+        message: 'ID toko atau foto KTP tidak valid.',
+      },
+    };
+  }
+
+  try {
+    const ref = doc(db, UMKM_KTP_COLLECTION, cleanId);
+    await setDoc(ref, {
+      tokoId: cleanId,
+      namaToko: String(params.namaToko || '').trim(),
+      namaPemilik: String(params.namaPemilik || '').trim(),
+      fotoKtp: params.fotoKtp,
+      uploadedAt: serverTimestamp(),
+    });
+    return { success: true, id: cleanId };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('saveUmkmKtpPrivat error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+export async function fetchUmkmKtpPrivat(tokoId: string): Promise<{
+  success: boolean;
+  data?: UmkmKtpPrivatRecord | null;
+  error?: { code?: string; message?: string };
+}> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+  const cleanId = tokoId?.trim();
+  if (!cleanId) {
+    return {
+      success: false,
+      error: { code: 'invalid-argument', message: 'ID toko tidak valid.' },
+    };
+  }
+
+  try {
+    const snap = await getDoc(doc(db, UMKM_KTP_COLLECTION, cleanId));
+    if (!snap.exists()) {
+      return { success: true, data: null };
+    }
+    const raw = snap.data() || {};
+    return {
+      success: true,
+      data: {
+        tokoId: String(raw.tokoId || cleanId),
+        namaToko: String(raw.namaToko || ''),
+        namaPemilik: String(raw.namaPemilik || ''),
+        fotoKtp: String(raw.fotoKtp || ''),
+        uploadedAt: raw.uploadedAt,
+      },
+    };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('fetchUmkmKtpPrivat error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+export async function deleteUmkmKtpPrivat(tokoId: string): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+  const cleanId = tokoId?.trim();
+  if (!cleanId) {
+    return {
+      success: false,
+      error: { code: 'invalid-argument', message: 'ID toko tidak valid.' },
+    };
+  }
+
+  try {
+    await deleteDoc(doc(db, UMKM_KTP_COLLECTION, cleanId));
+    await updateDoc(doc(db, UMKM_COLLECTION, cleanId), {
+      hasKtp: false,
+      updatedAt: new Date().toISOString(),
+    });
+    return { success: true, id: cleanId };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('deleteUmkmKtpPrivat error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
 export async function updateUmkmStatusServer(
   id: string,
   status: UmkmStatus,
@@ -799,6 +983,12 @@ export async function deleteUmkmItemServer(id: string): Promise<UmkmMutationResu
       }
     } catch (subErr) {
       console.warn('Subcollection cleanup warning:', subErr);
+    }
+
+    try {
+      await deleteDoc(doc(db, UMKM_KTP_COLLECTION, targetId));
+    } catch (ktpErr) {
+      console.warn('KTP privat cleanup warning:', ktpErr);
     }
 
     const ref = doc(db, UMKM_COLLECTION, targetId);
