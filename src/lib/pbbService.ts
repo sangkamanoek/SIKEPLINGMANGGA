@@ -4,6 +4,8 @@ import {
   getDoc,
   getDocs,
   getDocsFromServer,
+  setDoc,
+  updateDoc,
   writeBatch,
   onSnapshot,
   query,
@@ -18,7 +20,7 @@ import {
   isFirestoreQuotaCooldownActive,
   markFirestoreQuotaExhausted,
 } from './firebase';
-import { SpptPbbItem, INITIAL_PBB_SUMMARY } from '../data/pbbSampleData';
+import { SpptPbbItem, PbbRiwayatBayarEntry, INITIAL_PBB_SUMMARY } from '../data/pbbSampleData';
 import { cleanFirestoreData } from './firestoreService';
 import { KEPLING_ACCOUNTS } from '../data/keplingList';
 import {
@@ -56,29 +58,197 @@ export interface KelurahanPbbOverview {
   lingkunganSummaries: LingkunganPbbSummary[];
 }
 
-export const AVAILABLE_PBB_YEARS = [2024, 2025, 2026, 2027, 2028];
-export const DEFAULT_PBB_YEAR = 2026;
+export type EffectivePbbStatus = 'Sudah Bayar' | 'Belum Bayar' | 'Bermasalah';
+
+/**
+ * Hitung tahun berjalan berdasarkan zona waktu WIB (Asia/Jakarta).
+ * Otomatis berpindah dari 2026 -> 2027 tepat pada 1 Januari 2027 pukul 00:00 WIB.
+ */
+export function getCurrentWibYear(): number {
+  const num = Number(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+    }).format(new Date())
+  );
+  return Number.isFinite(num) && num >= 2026 ? num : 2026;
+}
+
+/**
+ * Daftar pilihan tahun PBB dinamis mulai 2026 hingga Math.max(2027, currentWibYear).
+ */
+export function getSelectablePbbYears(currentYear: number = getCurrentWibYear()): number[] {
+  const startYear = 2026;
+  const endYear = Math.max(2027, currentYear);
+  const years: number[] = [];
+  for (let y = startYear; y <= endYear; y++) {
+    years.push(y);
+  }
+  return years;
+}
+
+export const DEFAULT_PBB_YEAR = getCurrentWibYear();
+export const AVAILABLE_PBB_YEARS = getSelectablePbbYears(DEFAULT_PBB_YEAR);
+
+/**
+ * Status efektif objek PBB untuk tahun pajak terpilih (Virtual Reset Tahunan):
+ * a) Jika `isBermasalah` / `status === 'Bermasalah'` / `riwayatStatus[year] === 'Bermasalah'`,
+ *    SELALU kembalikan `'Bermasalah'` di semua tahun hingga diselesaikan.
+ * b) Jika `riwayatStatus[String(selectedYear)]` sudah ada, kembalikan nilai tersebut.
+ * c) Jika `selectedYear === 2026` dan `riwayatStatus['2026']` belum ada, kembalikan `item.status` asli.
+ * d) Jika `selectedYear >= 2027` dan `riwayatStatus[String(selectedYear)]` belum ada, kembalikan `'Belum Bayar'`.
+ */
+export function getEffectivePbbStatus(
+  item: Partial<SpptPbbItem> | null | undefined,
+  selectedYear: number
+): EffectivePbbStatus {
+  if (!item) return 'Belum Bayar';
+  const yearKey = String(selectedYear);
+  const historyStatus = item.riwayatStatus?.[yearKey];
+
+  // a) Status Bermasalah selalu dipertahankan di semua tahun
+  if (
+    item.isBermasalah ||
+    item.status === 'Bermasalah' ||
+    historyStatus === 'Bermasalah'
+  ) {
+    return 'Bermasalah';
+  }
+
+  // b) Riwayat status spesifik tahun sudah tercatat
+  if (historyStatus === 'Sudah Bayar' || historyStatus === 'Belum Bayar') {
+    return historyStatus;
+  }
+
+  // c) Kompatibilitas 100% data lama tahun 2026
+  if (selectedYear === 2026) {
+    return item.status === 'Sudah Bayar' || item.status === 'LUNAS'
+      ? 'Sudah Bayar'
+      : 'Belum Bayar';
+  }
+
+  // d) Virtual reset untuk tahun >= 2027
+  return 'Belum Bayar';
+}
+
+export function isEffectivePbbBermasalah(
+  item: Partial<SpptPbbItem> | null | undefined,
+  selectedYear: number
+): boolean {
+  return getEffectivePbbStatus(item, selectedYear) === 'Bermasalah';
+}
+
+export function getEffectivePbbJumlahBayar(
+  item: Partial<SpptPbbItem> | null | undefined,
+  selectedYear: number
+): number | null {
+  if (!item) return null;
+  if (getEffectivePbbStatus(item, selectedYear) !== 'Sudah Bayar') return null;
+  const yearKey = String(selectedYear);
+  const entry = item.riwayatBayar?.[yearKey];
+  if (
+    entry &&
+    entry.jumlahBayar !== undefined &&
+    entry.jumlahBayar !== null &&
+    Number(entry.jumlahBayar) > 0
+  ) {
+    return Number(entry.jumlahBayar);
+  }
+  if (
+    selectedYear === 2026 &&
+    item.jumlahBayar !== undefined &&
+    item.jumlahBayar !== null &&
+    Number(item.jumlahBayar) > 0
+  ) {
+    return Number(item.jumlahBayar);
+  }
+  return Number(item.pbbTerutang) || 0;
+}
+
+export function getEffectivePbbTglBayar(
+  item: Partial<SpptPbbItem> | null | undefined,
+  selectedYear: number
+): string | null {
+  if (!item) return null;
+  if (getEffectivePbbStatus(item, selectedYear) !== 'Sudah Bayar') return null;
+  const yearKey = String(selectedYear);
+  const entry = item.riwayatBayar?.[yearKey];
+  if (entry?.tglBayar) return String(entry.tglBayar);
+  if (selectedYear === 2026 && item.tglBayar) return String(item.tglBayar);
+  return null;
+}
+
+export function getCanonicalPbbYear(year: number = DEFAULT_PBB_YEAR): number {
+  return year >= 2026 ? 2026 : year;
+}
+
+export function getPbbMasterCollectionName(year: number = DEFAULT_PBB_YEAR): string {
+  return `${PBB_COLLECTION_PREFIX}${getCanonicalPbbYear(year)}`;
+}
 
 const STORAGE_KEY_PREFIX = 'sikepling_sppt_pbb_records_';
 export const PBB_SUMMARY_STORAGE_KEY_PREFIX = 'sikepling_pbb_summary_';
 
 export const getPbbStorageKey = (year: number): string => {
-  return `${STORAGE_KEY_PREFIX}${year}_v3`;
+  return `${STORAGE_KEY_PREFIX}${getCanonicalPbbYear(year)}_v3`;
 };
 
 const memoryPbbOverviewCache = new Map<number, KelurahanPbbOverview>();
 const memoryPbbSpptCache = new Map<number, SpptPbbItem[]>();
 
+function buildVirtualResetOverview(
+  baseOverview: KelurahanPbbOverview,
+  targetYear: number
+): KelurahanPbbOverview {
+  const lingkunganSummaries = (baseOverview.lingkunganSummaries || []).map((lk) => ({
+    lingkungan: lk.lingkungan,
+    targetNominal: lk.targetNominal,
+    realisasiNominal: 0,
+    totalWp: lk.totalWp,
+    wpLunas: 0,
+    persentaseRealisasi: 0,
+    persentaseWpLunas: 0,
+    sisaNominal: lk.targetNominal,
+    totalBermasalah: lk.totalBermasalah || 0,
+  }));
+  const totalBermasalah = baseOverview.totalBermasalah || 0;
+  return {
+    year: targetYear,
+    totalTargetNominal: baseOverview.totalTargetNominal,
+    totalRealisasiNominal: 0,
+    totalSisaNominal: baseOverview.totalTargetNominal,
+    totalWp: baseOverview.totalWp,
+    totalWpLunas: 0,
+    totalWpBelumLunas: Math.max(0, baseOverview.totalWp - totalBermasalah),
+    totalBermasalah,
+    persentaseRealisasiNominal: 0,
+    persentaseWpLunas: 0,
+    lingkunganSummaries,
+  };
+}
+
 /**
  * Get synchronously cached PBB overview from memory. Eliminates 0 (NOL) flickering on mobile devices.
  */
 export function getCachedPbbOverview(year: number = DEFAULT_PBB_YEAR): KelurahanPbbOverview {
+  const masterItems = memoryPbbSpptCache.get(getCanonicalPbbYear(year));
+  if (Array.isArray(masterItems) && masterItems.length > 0) {
+    return computePbbOverview(masterItems, year);
+  }
   const cached = memoryPbbOverviewCache.get(year);
   if (cached && cached.totalWp > 0) {
     return cached;
   }
   if (year === 2026 && PRECOMPUTED_PBB_SUMMARY_2026) {
     return PRECOMPUTED_PBB_SUMMARY_2026 as KelurahanPbbOverview;
+  }
+  if (year >= 2027) {
+    const base2026 =
+      memoryPbbOverviewCache.get(2026) ||
+      (PRECOMPUTED_PBB_SUMMARY_2026 as KelurahanPbbOverview | undefined);
+    if (base2026 && base2026.totalWp > 0) {
+      return buildVirtualResetOverview(base2026, year);
+    }
   }
   return {
     year,
@@ -100,16 +270,29 @@ export function getCachedPbbOverview(year: number = DEFAULT_PBB_YEAR): Kelurahan
  * Only downloads 1 lightweight JSON document (~5KB) instead of 22,585 records (~18MB).
  */
 export async function fetchPbbSummaryFromFirestore(year: number = DEFAULT_PBB_YEAR): Promise<KelurahanPbbOverview> {
-  // 1. Try Firestore doc `pbb_summary/{year}` when quota cooldown is not active
+  // Jika data master SPPT sudah dimuat di memori, hitung langsung secara virtual sesuai tahun terpilih
+  const masterSppt = getLocalSpptForYear(year);
+  if (masterSppt.length > 100) {
+    const computed = computePbbOverview(masterSppt, year);
+    memoryPbbOverviewCache.set(year, computed);
+    return computed;
+  }
+
+  // Untuk tahun >= 2027, jika summary tahun tsb tidak ada, turunkan virtual reset dari pbb_summary/2026
+  const summaryDocYear = year >= 2027 ? 2026 : year;
+
+  // 1. Try Firestore doc `pbb_summary/{summaryDocYear}` when quota cooldown is not active
   if (!isFirestoreQuotaCooldownActive()) {
     try {
-      const docRef = doc(db, 'pbb_summary', String(year));
+      const docRef = doc(db, 'pbb_summary', String(summaryDocYear));
       const snap = await getDoc(docRef);
       if (snap.exists()) {
         const data = snap.data() as KelurahanPbbOverview;
         if (data && data.totalWp > 0) {
-          memoryPbbOverviewCache.set(year, data);
-          return data;
+          const resolved = year >= 2027 ? buildVirtualResetOverview(data, year) : data;
+          memoryPbbOverviewCache.set(summaryDocYear, data);
+          memoryPbbOverviewCache.set(year, resolved);
+          return resolved;
         }
       }
     } catch (err) {
@@ -123,12 +306,15 @@ export async function fetchPbbSummaryFromFirestore(year: number = DEFAULT_PBB_YE
 
   // 2. Try Server buffer route `/api/pbb/summary`
   try {
-    const res = await fetch(`/api/pbb/summary?year=${year}&_t=${Date.now()}`);
+    const res = await fetch(`/api/pbb/summary?year=${summaryDocYear}&_t=${Date.now()}`);
     if (res.ok) {
       const json = await res.json();
       if (json.success && json.data && json.data.totalWp > 0) {
-        memoryPbbOverviewCache.set(year, json.data as KelurahanPbbOverview);
-        return json.data as KelurahanPbbOverview;
+        const data = json.data as KelurahanPbbOverview;
+        const resolved = year >= 2027 ? buildVirtualResetOverview(data, year) : data;
+        memoryPbbOverviewCache.set(summaryDocYear, data);
+        memoryPbbOverviewCache.set(year, resolved);
+        return resolved;
       }
     }
   } catch (err) {
@@ -146,13 +332,22 @@ export function subscribePbbSummary(
   onData: (overview: KelurahanPbbOverview) => void
 ): Unsubscribe {
   let isActive = true;
-  // 1. Immediately provide in-memory overview if available
+  const summaryDocYear = year >= 2027 ? 2026 : year;
+
+  // 1. Immediately provide in-memory overview if available (virtual reset applied for 2027+)
   const initial = getCachedPbbOverview(year);
   onData(initial);
 
   // 2. Listen for locally computed live SPPT summary updates (from Firestore SPPT collection)
   const handlePbbUpdated = (e: Event) => {
     if (!isActive) return;
+    const localSppt = getLocalSpptForYear(year);
+    if (localSppt.length > 100) {
+      const computed = computePbbOverview(localSppt, year);
+      memoryPbbOverviewCache.set(year, computed);
+      onData(computed);
+      return;
+    }
     const detail = (e as CustomEvent)?.detail;
     if (!detail?.year || detail.year === year) {
       const latestCached = memoryPbbOverviewCache.get(year);
@@ -165,46 +360,44 @@ export function subscribePbbSummary(
     window.addEventListener('pbb-data-updated', handlePbbUpdated);
   }
 
-  // 3. Background refresh from Firestore `pbb_summary/{year}`
+  // 3. Background refresh from Firestore `pbb_summary/{summaryDocYear}`
   fetchPbbSummaryFromFirestore(year).then((latest) => {
     if (!isActive) return;
     const localSppt = getLocalSpptForYear(year);
     if (localSppt.length > 100) {
       const computed = computePbbOverview(localSppt, year);
-      if (computed.totalWp >= (latest?.totalWp || 0)) {
-        memoryPbbOverviewCache.set(year, computed);
-        onData(computed);
-        return;
-      }
+      memoryPbbOverviewCache.set(year, computed);
+      onData(computed);
+      return;
     }
     if (latest && latest.totalWp > 0) {
       onData(latest);
     }
   }).catch(() => {});
 
-  // 4. Realtime Firestore listener on `pbb_summary/{year}`
+  // 4. Realtime Firestore listener on `pbb_summary/{summaryDocYear}`
   let unsubSnapshot: Unsubscribe = () => {};
   try {
     if (!isFirestoreQuotaCooldownActive()) {
-      const docRef = doc(db, 'pbb_summary', String(year));
+      const docRef = doc(db, 'pbb_summary', String(summaryDocYear));
       unsubSnapshot = onSnapshot(
         docRef,
         (snap) => {
           if (!isActive) return;
+          const localSppt = getLocalSpptForYear(year);
+          if (localSppt.length > 100) {
+            const computed = computePbbOverview(localSppt, year);
+            memoryPbbOverviewCache.set(year, computed);
+            onData(computed);
+            return;
+          }
           if (snap.exists()) {
             const data = snap.data() as KelurahanPbbOverview;
-            const localSppt = getLocalSpptForYear(year);
-            if (localSppt.length > 100) {
-              const computed = computePbbOverview(localSppt, year);
-              if (computed.totalWp > (data?.totalWp || 0)) {
-                memoryPbbOverviewCache.set(year, computed);
-                onData(computed);
-                return;
-              }
-            }
             if (data && data.totalWp > 0) {
-              memoryPbbOverviewCache.set(year, data);
-              onData(data);
+              const resolved = year >= 2027 ? buildVirtualResetOverview(data, year) : data;
+              memoryPbbOverviewCache.set(summaryDocYear, data);
+              memoryPbbOverviewCache.set(year, resolved);
+              onData(resolved);
             }
           }
         },
@@ -248,7 +441,8 @@ export async function savePbbSummaryToFirestore(overview: KelurahanPbbOverview, 
  * Load SPPT items from in-memory cache (no localStorage fallback)
  */
 export function getLocalSpptForYear(year: number): SpptPbbItem[] {
-  const res = memoryPbbSpptCache.get(year);
+  const canonical = getCanonicalPbbYear(year);
+  const res = memoryPbbSpptCache.get(canonical);
   if (Array.isArray(res) && res.length > 0) return res;
   return [];
 }
@@ -260,7 +454,7 @@ export async function getPbbSpptFromIndexedDb(year: number = DEFAULT_PBB_YEAR): 
   try {
     const idbData = await getPbbFromIndexedDB();
     if (Array.isArray(idbData) && idbData.length > 0) {
-      memoryPbbSpptCache.set(year, idbData);
+      memoryPbbSpptCache.set(getCanonicalPbbYear(year), idbData);
       return idbData;
     }
   } catch (err) {
@@ -273,7 +467,8 @@ export async function getPbbSpptFromIndexedDb(year: number = DEFAULT_PBB_YEAR): 
  * Cache SPPT items in memory AND IndexedDB (never localStorage) and notify all components
  */
 export function saveLocalSpptForYear(items: SpptPbbItem[], year: number): void {
-  memoryPbbSpptCache.set(year, items);
+  const canonical = getCanonicalPbbYear(year);
+  memoryPbbSpptCache.set(canonical, items);
   if (Array.isArray(items) && items.length >= 100) {
     const computed = computePbbOverview(items, year);
     if (computed && computed.totalWp > 0) {
@@ -329,16 +524,13 @@ export function computePbbOverview(spptList: SpptPbbItem[], year: number = DEFAU
       b.count++;
       const terutang = Number(s.pbbTerutang) || 0;
       b.nominalTotal += terutang;
-      if (s.status === 'Sudah Bayar') {
-        b.lunasCount++;
-        const paid =
-          s.jumlahBayar !== undefined && s.jumlahBayar !== null && Number(s.jumlahBayar) > 0
-            ? Number(s.jumlahBayar)
-            : terutang;
-        b.nominalLunas += paid;
-      }
-      if (s.isBermasalah) {
+      const effStatus = getEffectivePbbStatus(s, year);
+      if (effStatus === 'Bermasalah') {
         b.bermasalahCount++;
+      } else if (effStatus === 'Sudah Bayar') {
+        b.lunasCount++;
+        const paid = getEffectivePbbJumlahBayar(s, year) ?? terutang;
+        b.nominalLunas += paid;
       }
     }
   }
@@ -354,8 +546,8 @@ export function computePbbOverview(spptList: SpptPbbItem[], year: number = DEFAU
     const b = buckets[n];
     const lkTotalWp = b.count > 0 ? b.count : base.totalWp;
     const lkTargetNominal = b.nominalTotal > 0 ? b.nominalTotal : base.targetNominal;
-    const lkWpLunas = b.count > 0 ? b.lunasCount : base.wpLunas;
-    const lkRealisasiNominal = b.nominalTotal > 0 ? b.nominalLunas : base.realisasiNominal;
+    const lkWpLunas = b.count > 0 ? b.lunasCount : (year === 2026 ? base.wpLunas : 0);
+    const lkRealisasiNominal = b.nominalTotal > 0 ? b.nominalLunas : (year === 2026 ? base.realisasiNominal : 0);
     const lkBermasalah = b.bermasalahCount;
     const lkSisaNominal = Math.max(0, lkTargetNominal - lkRealisasiNominal);
 
@@ -382,7 +574,7 @@ export function computePbbOverview(spptList: SpptPbbItem[], year: number = DEFAU
   }
 
   const totalSisaNominal = Math.max(0, totalTargetNominal - totalRealisasiNominal);
-  const totalWpBelumLunas = Math.max(0, totalWp - totalWpLunas);
+  const totalWpBelumLunas = Math.max(0, totalWp - totalWpLunas - totalBermasalah);
   const persentaseRealisasiNominal = totalTargetNominal > 0 ? (totalRealisasiNominal / totalTargetNominal) * 100 : 0;
   const persentaseWpLunas = totalWp > 0 ? (totalWpLunas / totalWp) * 100 : 0;
 
@@ -407,7 +599,7 @@ export function computePbbOverview(spptList: SpptPbbItem[], year: number = DEFAU
  */
 export async function fetchPbbSpptForLingkungan(year: number = DEFAULT_PBB_YEAR, lingkungan: number): Promise<SpptPbbItem[]> {
   if (isFirestoreQuotaCooldownActive()) return [];
-  const colName = `${PBB_COLLECTION_PREFIX}${year}`;
+  const colName = getPbbMasterCollectionName(year);
   try {
     const q = query(collection(db, colName), where('lingkungan', '==', lingkungan));
     let snap;
@@ -449,7 +641,7 @@ export function subscribePbbSpptForLingkungan(
   if (isFirestoreQuotaCooldownActive()) {
     return () => {};
   }
-  const colName = `${PBB_COLLECTION_PREFIX}${year}`;
+  const colName = getPbbMasterCollectionName(year);
   const q = query(collection(db, colName), where('lingkungan', '==', lingkungan));
   let isActive = true;
   let receivedServerSnapshot = false;
@@ -680,17 +872,30 @@ export function smartMergeSpptItems(baseList: SpptPbbItem[], updates: SpptPbbIte
       const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
       const updateTime = update.updatedAt ? new Date(update.updatedAt).getTime() : 0;
 
+      const mergedRiwayatStatus = {
+        ...(existing.riwayatStatus || {}),
+        ...(update.riwayatStatus || {}),
+      };
+      const mergedRiwayatBayar = {
+        ...(existing.riwayatBayar || {}),
+        ...(update.riwayatBayar || {}),
+      };
+
       if (existingTime > updateTime) {
         map.set(targetId, {
           ...update,
           ...existing,
           id: targetId,
+          ...(Object.keys(mergedRiwayatStatus).length > 0 ? { riwayatStatus: { ...(update.riwayatStatus || {}), ...(existing.riwayatStatus || {}) } } : {}),
+          ...(Object.keys(mergedRiwayatBayar).length > 0 ? { riwayatBayar: { ...(update.riwayatBayar || {}), ...(existing.riwayatBayar || {}) } } : {}),
         });
       } else {
         map.set(targetId, {
           ...existing,
           ...update,
           id: targetId,
+          ...(Object.keys(mergedRiwayatStatus).length > 0 ? { riwayatStatus: mergedRiwayatStatus } : {}),
+          ...(Object.keys(mergedRiwayatBayar).length > 0 ? { riwayatBayar: mergedRiwayatBayar } : {}),
         });
       }
     } else {
@@ -812,11 +1017,12 @@ export async function deletePbbFromApi(id: string, year: number = DEFAULT_PBB_YE
 const inFlightPbbFetchByYear = new Map<number, Promise<SpptPbbItem[]>>();
 
 export async function fetchPbbSpptFromFirestore(year: number = DEFAULT_PBB_YEAR): Promise<SpptPbbItem[]> {
-  const existingPromise = inFlightPbbFetchByYear.get(year);
+  const canonicalYear = getCanonicalPbbYear(year);
+  const existingPromise = inFlightPbbFetchByYear.get(canonicalYear);
   if (existingPromise) return existingPromise;
 
   const task = (async (): Promise<SpptPbbItem[]> => {
-    const colName = `${PBB_COLLECTION_PREFIX}${year}`;
+    const colName = getPbbMasterCollectionName(year);
 
     // 1. Fetch authoritative live records from Firebase Firestore only if quota cooldown is NOT active
     if (!isFirestoreQuotaCooldownActive()) {
@@ -887,11 +1093,11 @@ export async function fetchPbbSpptFromFirestore(year: number = DEFAULT_PBB_YEAR)
     return fallbackList;
   })();
 
-  inFlightPbbFetchByYear.set(year, task);
+  inFlightPbbFetchByYear.set(canonicalYear, task);
   try {
     return await task;
   } finally {
-    inFlightPbbFetchByYear.delete(year);
+    inFlightPbbFetchByYear.delete(canonicalYear);
   }
 }
 
@@ -901,7 +1107,8 @@ export async function fetchPbbSpptFromFirestore(year: number = DEFAULT_PBB_YEAR)
  * and removes any undefined fields to prevent Firestore serialization errors.
  */
 export function cleanPbbItemForFirestore(item: SpptPbbItem): Record<string, any> {
-  const isLunas = item.status === 'Sudah Bayar';
+  const isBermasalahFlag = Boolean(item.isBermasalah || item.status === 'Bermasalah');
+  const isLunas = !isBermasalahFlag && item.status === 'Sudah Bayar';
   const terutang = typeof item.pbbTerutang === 'number'
     ? item.pbbTerutang
     : (Number(String(item.pbbTerutang || 0).replace(/[^0-9]/g, '')) || 0);
@@ -914,6 +1121,12 @@ export function cleanPbbItemForFirestore(item: SpptPbbItem): Record<string, any>
     jBayar = terutang;
   }
 
+  const rawStatus = isBermasalahFlag
+    ? 'Bermasalah'
+    : isLunas
+    ? 'Sudah Bayar'
+    : 'Belum Bayar';
+
   const rawDoc: Record<string, any> = {
     id: String(item.id),
     no: Number(item.no) || 1,
@@ -922,19 +1135,269 @@ export function cleanPbbItemForFirestore(item: SpptPbbItem): Record<string, any>
     namaWp: item.namaWp ? String(item.namaWp).trim() : '',
     alamatOp: item.alamatOp ? String(item.alamatOp).trim() : '',
     pbbTerutang: terutang,
-    status: isLunas ? 'Sudah Bayar' : 'Belum Bayar',
+    status: rawStatus,
     lingkungan: typeof item.lingkungan === 'number' && !isNaN(item.lingkungan)
       ? item.lingkungan
       : (!isNaN(Number(item.lingkungan)) ? Number(item.lingkungan) : 0),
     jumlahBayar: jBayar, // Guaranteed to be number or null, NEVER undefined!
     keterangan: item.keterangan ? String(item.keterangan).trim() : '',
-    isBermasalah: Boolean(item.isBermasalah),
+    isBermasalah: isBermasalahFlag,
     masalahNote: item.masalahNote ? String(item.masalahNote).trim() : '',
     tglBayar: item.tglBayar ? String(item.tglBayar).trim() : (isLunas ? (item.updatedAt ? item.updatedAt.split('T')[0] : new Date().toISOString().split('T')[0]) : null),
     updatedAt: item.updatedAt || new Date().toISOString(),
   };
 
+  if (item.riwayatStatus && typeof item.riwayatStatus === 'object') {
+    const cleanMap: Record<string, string> = {};
+    for (const [k, v] of Object.entries(item.riwayatStatus)) {
+      if (v === 'Sudah Bayar' || v === 'Belum Bayar' || v === 'Bermasalah') {
+        cleanMap[String(k)] = v;
+      }
+    }
+    if (Object.keys(cleanMap).length > 0) {
+      rawDoc.riwayatStatus = cleanMap;
+    }
+  }
+
+  if (item.riwayatBayar && typeof item.riwayatBayar === 'object') {
+    const cleanBayar: Record<string, Record<string, any>> = {};
+    for (const [k, entry] of Object.entries(item.riwayatBayar)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const cleanEntry: Record<string, any> = {};
+      if (entry.tglBayar !== undefined) cleanEntry.tglBayar = entry.tglBayar ? String(entry.tglBayar).trim() : null;
+      if (entry.jumlahBayar !== undefined) {
+        const n = Number(entry.jumlahBayar);
+        cleanEntry.jumlahBayar = entry.jumlahBayar === null || isNaN(n) ? null : n;
+      }
+      if (entry.buktiBayarUrl) cleanEntry.buktiBayarUrl = String(entry.buktiBayarUrl).trim();
+      if (entry.updatedAt) cleanEntry.updatedAt = String(entry.updatedAt);
+      if (entry.updatedBy) cleanEntry.updatedBy = String(entry.updatedBy).trim();
+      if (Object.keys(cleanEntry).length > 0) {
+        cleanBayar[String(k)] = cleanEntry;
+      }
+    }
+    if (Object.keys(cleanBayar).length > 0) {
+      rawDoc.riwayatBayar = cleanBayar;
+    }
+  }
+
   return cleanFirestoreData(rawDoc);
+}
+
+/**
+ * Membangun objek item lokal terbaru dan payload dot-notation Firestore untuk pembaruan status PBB per tahun.
+ * - Menjaga arsip `riwayatStatus['2026']` saat mengedit tahun >= 2027.
+ * - Menyinkronkan field root `status` bila `selectedYear === currentWibYear` atau status baru/lama adalah `'Bermasalah'`.
+ */
+export function buildPbbAnnualStatusUpdate(
+  item: SpptPbbItem,
+  selectedYear: number,
+  newStatus: EffectivePbbStatus,
+  options?: {
+    jumlahBayar?: number | null;
+    tglBayar?: string | null;
+    buktiBayarUrl?: string | null;
+    masalahNote?: string;
+    updatedBy?: string;
+    extraFields?: Partial<SpptPbbItem>;
+  }
+): {
+  updatedItem: SpptPbbItem;
+  firestoreDotPatch: Record<string, any>;
+} {
+  const nowIso = new Date().toISOString();
+  const currentWibYear = getCurrentWibYear();
+  const prevEffective = getEffectivePbbStatus(item, selectedYear);
+  const yearKey = String(selectedYear);
+
+  const isEnteringBermasalah = newStatus === 'Bermasalah';
+  const isResolvingBermasalah = prevEffective === 'Bermasalah' && newStatus !== 'Bermasalah';
+  const shouldSyncRootStatus =
+    selectedYear === currentWibYear || isEnteringBermasalah || isResolvingBermasalah;
+
+  const nextRiwayatStatus: Record<string, string> = {
+    ...(item.riwayatStatus || {}),
+    [yearKey]: newStatus,
+  };
+  const nextRiwayatBayar: Record<string, PbbRiwayatBayarEntry> = {
+    ...(item.riwayatBayar || {}),
+  };
+
+  const firestoreDotPatch: Record<string, any> = {
+    [`riwayatStatus.${yearKey}`]: newStatus,
+    updatedAt: nowIso,
+  };
+
+  // Kunci arsip 2026 agar tidak pernah tertimpa saat mengedit tahun >= 2027
+  if (selectedYear >= 2027 && !item.riwayatStatus?.['2026']) {
+    const legacy2026Status: EffectivePbbStatus =
+      item.status === 'Sudah Bayar' || item.status === 'LUNAS'
+        ? 'Sudah Bayar'
+        : item.isBermasalah || item.status === 'Bermasalah'
+        ? 'Bermasalah'
+        : 'Belum Bayar';
+    nextRiwayatStatus['2026'] = legacy2026Status;
+    firestoreDotPatch['riwayatStatus.2026'] = legacy2026Status;
+
+    if (legacy2026Status === 'Sudah Bayar' && !item.riwayatBayar?.['2026']) {
+      const legacy2026Bayar: PbbRiwayatBayarEntry = {
+        tglBayar: item.tglBayar ? String(item.tglBayar).trim() : null,
+        jumlahBayar:
+          item.jumlahBayar !== undefined && item.jumlahBayar !== null && !isNaN(Number(item.jumlahBayar))
+            ? Number(item.jumlahBayar)
+            : Number(item.pbbTerutang) || 0,
+        updatedAt: item.updatedAt || nowIso,
+      };
+      nextRiwayatBayar['2026'] = legacy2026Bayar;
+      firestoreDotPatch['riwayatBayar.2026'] = legacy2026Bayar;
+    }
+  }
+
+  // Simpan riwayat pembayaran per tahun tanpa nilai undefined
+  const yearPayEntry: PbbRiwayatBayarEntry = {
+    updatedAt: nowIso,
+  };
+  if (options?.updatedBy) {
+    yearPayEntry.updatedBy = String(options.updatedBy).trim();
+  }
+  if (newStatus === 'Sudah Bayar') {
+    const fallbackNominal = Number(options?.extraFields?.pbbTerutang ?? item.pbbTerutang) || 0;
+    const resolvedJumlah =
+      options?.jumlahBayar !== undefined && options?.jumlahBayar !== null && !isNaN(Number(options.jumlahBayar))
+        ? Number(options.jumlahBayar)
+        : fallbackNominal;
+    const resolvedTgl =
+      options?.tglBayar && String(options.tglBayar).trim()
+        ? String(options.tglBayar).trim()
+        : nowIso.split('T')[0];
+    yearPayEntry.jumlahBayar = resolvedJumlah;
+    yearPayEntry.tglBayar = resolvedTgl;
+    if (options?.buktiBayarUrl && String(options.buktiBayarUrl).trim()) {
+      yearPayEntry.buktiBayarUrl = String(options.buktiBayarUrl).trim();
+    }
+  } else {
+    yearPayEntry.jumlahBayar = null;
+    yearPayEntry.tglBayar = null;
+  }
+  nextRiwayatBayar[yearKey] = yearPayEntry;
+  firestoreDotPatch[`riwayatBayar.${yearKey}`] = yearPayEntry;
+
+  // Sinkronkan field root bila perlu
+  let nextRootStatus = item.status;
+  let nextIsBermasalah = Boolean(item.isBermasalah || item.status === 'Bermasalah');
+  let nextMasalahNote = item.masalahNote || '';
+
+  if (shouldSyncRootStatus) {
+    nextRootStatus = newStatus;
+    firestoreDotPatch.status = newStatus;
+  }
+  if (isEnteringBermasalah) {
+    nextIsBermasalah = true;
+    firestoreDotPatch.isBermasalah = true;
+    if (options?.masalahNote !== undefined) {
+      nextMasalahNote = String(options.masalahNote || '').trim();
+      firestoreDotPatch.masalahNote = nextMasalahNote;
+    }
+  } else if (isResolvingBermasalah) {
+    nextIsBermasalah = false;
+    nextMasalahNote = '';
+    firestoreDotPatch.isBermasalah = false;
+    firestoreDotPatch.masalahNote = '';
+  }
+
+  let nextRootJumlahBayar = item.jumlahBayar ?? null;
+  let nextRootTglBayar = item.tglBayar ?? null;
+  if (selectedYear === currentWibYear) {
+    nextRootJumlahBayar = yearPayEntry.jumlahBayar ?? null;
+    nextRootTglBayar = yearPayEntry.tglBayar ?? null;
+    firestoreDotPatch.jumlahBayar = nextRootJumlahBayar;
+    firestoreDotPatch.tglBayar = nextRootTglBayar;
+  }
+
+  // Sertakan field profil non-status bila ikut diedit
+  if (options?.extraFields) {
+    const allowedExtraKeys: Array<keyof SpptPbbItem> = [
+      'nop',
+      'namaWp',
+      'alamatOp',
+      'buku',
+      'pbbTerutang',
+      'lingkungan',
+      'keterangan',
+    ];
+    for (const k of allowedExtraKeys) {
+      const val = options.extraFields[k];
+      if (val !== undefined) {
+        firestoreDotPatch[k] = val;
+      }
+    }
+  }
+
+  const updatedItem: SpptPbbItem = {
+    ...item,
+    ...(options?.extraFields || {}),
+    status: nextRootStatus,
+    isBermasalah: nextIsBermasalah,
+    masalahNote: nextMasalahNote,
+    jumlahBayar: nextRootJumlahBayar,
+    tglBayar: nextRootTglBayar,
+    riwayatStatus: nextRiwayatStatus,
+    riwayatBayar: nextRiwayatBayar,
+    updatedAt: nowIso,
+  };
+
+  return { updatedItem, firestoreDotPatch: cleanFirestoreData(firestoreDotPatch) };
+}
+
+/**
+ * Perbarui status PBB per tahun menggunakan Firestore `updateDoc` dot-notation
+ * agar arsip tahun sebelumnya (mis. 2026) tidak pernah tertimpa.
+ */
+export async function updatePbbStatusForYearInFirestore(
+  item: SpptPbbItem,
+  selectedYear: number,
+  newStatus: EffectivePbbStatus,
+  options?: {
+    jumlahBayar?: number | null;
+    tglBayar?: string | null;
+    buktiBayarUrl?: string | null;
+    masalahNote?: string;
+    updatedBy?: string;
+    extraFields?: Partial<SpptPbbItem>;
+  }
+): Promise<SpptPbbItem> {
+  const { updatedItem, firestoreDotPatch } = buildPbbAnnualStatusUpdate(
+    item,
+    selectedYear,
+    newStatus,
+    options
+  );
+  const colName = getPbbMasterCollectionName(selectedYear);
+
+  if (!isFirestoreQuotaCooldownActive()) {
+    const docRef = doc(db, colName, String(item.id));
+    try {
+      await updateDoc(docRef, firestoreDotPatch);
+    } catch (err: any) {
+      if (isQuotaExhaustedError(err)) {
+        markFirestoreQuotaExhausted(err);
+        throw err;
+      }
+      // Fallback hanya bila dokumen belum ada sama sekali di Firestore
+      if (err?.code === 'not-found') {
+        const fullSafe = cleanPbbItemForFirestore(updatedItem);
+        await setDoc(docRef, fullSafe, { merge: true });
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  saveSinglePbbToIndexedDB(updatedItem).catch(() => {});
+  broadcastPbbChange(updatedItem, selectedYear);
+  savePbbToApi(updatedItem, selectedYear).catch(() => {});
+
+  return updatedItem;
 }
 
 /**
@@ -944,7 +1407,7 @@ export async function savePbbSpptToFirestore(item: SpptPbbItem, year: number = D
   const safePayload = cleanPbbItemForFirestore(item) as unknown as SpptPbbItem;
 
   // 1. Write strictly to Cloud Firestore FIRST — throws real [err.code] err.message on failure
-  const colName = `${PBB_COLLECTION_PREFIX}${year}`;
+  const colName = getPbbMasterCollectionName(year);
   const res = await resilientSetDoc(colName, String(safePayload.id), safePayload as unknown as Record<string, any>, { merge: true });
 
   // 2. Sync IndexedDB, broadcast, and optional server mirror only after Firestore succeeds
@@ -969,7 +1432,7 @@ export async function batchSavePbbSpptToFirestore(items: SpptPbbItem[], year: nu
 
   // 2. Save to Firestore in chunks of 400
   try {
-    const colName = `${PBB_COLLECTION_PREFIX}${year}`;
+    const colName = getPbbMasterCollectionName(year);
     let savedCount = 0;
 
     for (let i = 0; i < sanitizedItems.length; i += 400) {
@@ -998,7 +1461,7 @@ export async function batchSavePbbSpptToFirestore(items: SpptPbbItem[], year: nu
  */
 export async function deletePbbSpptFromFirestore(id: string, year: number = DEFAULT_PBB_YEAR): Promise<boolean> {
   // 1. Delete from Cloud Firestore FIRST — throws real [err.code] err.message on failure
-  const colName = `${PBB_COLLECTION_PREFIX}${year}`;
+  const colName = getPbbMasterCollectionName(year);
   const res = await resilientDeleteDoc(colName, id);
 
   // 2. Remove from IndexedDB and optional server buffer only after Firestore succeeds
@@ -1015,7 +1478,7 @@ export function subscribePbbSpptFromFirestore(
   year: number = DEFAULT_PBB_YEAR,
   onData: (items: SpptPbbItem[]) => void
 ): Unsubscribe {
-  const colName = `${PBB_COLLECTION_PREFIX}${year}`;
+  const colName = getPbbMasterCollectionName(year);
   const colRef = collection(db, colName);
   let isActive = true;
   let hasLiveFirestore = false;
@@ -1103,8 +1566,9 @@ export function subscribePbbSpptFromFirestore(
   }
 
   // 2. Cross-tab BroadcastChannel listener (instant 0ms update between Super Admin and Kasi Pem)
+  const canonicalYear = getCanonicalPbbYear(year);
   const handleBroadcast = (msg: any) => {
-    if (isActive && msg?.data?.year === year && msg?.data?.item) {
+    if (isActive && getCanonicalPbbYear(msg?.data?.year ?? canonicalYear) === canonicalYear && msg?.data?.item) {
       activeList = smartMergeSpptItems(activeList, [msg.data.item]);
       onData(activeList);
     }
@@ -1116,7 +1580,7 @@ export function subscribePbbSpptFromFirestore(
   // 3. Custom DOM event in same tab / window
   const handleCustomEvent = (e: any) => {
     const detail = e.detail;
-    if (isActive && detail?.year === year && detail?.item) {
+    if (isActive && getCanonicalPbbYear(detail?.year ?? canonicalYear) === canonicalYear && detail?.item) {
       activeList = smartMergeSpptItems(activeList, [detail.item]);
       onData(activeList);
     }

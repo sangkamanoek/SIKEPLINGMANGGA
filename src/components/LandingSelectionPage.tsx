@@ -18,6 +18,7 @@ import {
   Lock,
   Sparkles,
 } from 'lucide-react';
+import { APP_LOGO_LOCAL, APP_LOGO_FALLBACK } from '../constants/branding';
 
 interface LandingSelectionPageProps {
   onSelectWarga: () => void;
@@ -39,11 +40,18 @@ export const LandingSelectionPage: React.FC<LandingSelectionPageProps> = ({
   return (
     <div className="min-h-screen bg-white text-slate-900 flex flex-col justify-between selection:bg-amber-500 selection:text-slate-950 font-sans relative overflow-x-clip">
       {/* Top Header Bar */}
-      <header className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white">
+      <header className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-4 sm:py-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white">
         <div className="flex items-center gap-3 min-w-0">
           <img
-            src="/assets/aistudio/logo-pemko_7da5d69d.png"
+            src={APP_LOGO_LOCAL}
             alt="Logo Pemko Medan"
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (!img.dataset.fallbackApplied) {
+                img.dataset.fallbackApplied = '1';
+                img.src = APP_LOGO_FALLBACK;
+              }
+            }}
             className="w-10 h-10 sm:w-12 sm:h-12 object-contain drop-shadow-xs shrink-0"
           />
           <div className="min-w-0">
@@ -323,7 +331,7 @@ export const LandingSelectionPage: React.FC<LandingSelectionPageProps> = ({
       </main>
 
       {/* Footer */}
-      <footer className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 border-t border-slate-200 bg-white text-center text-xs text-slate-600">
+      <footer className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] border-t border-slate-200 bg-white text-center text-xs text-slate-600">
         <p>© 2026 Kelurahan Mangga</p>
       </footer>
     </div>

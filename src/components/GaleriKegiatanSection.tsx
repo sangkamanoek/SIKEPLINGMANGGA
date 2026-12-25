@@ -1,8 +1,8 @@
 /**
  * GaleriKegiatanSection.tsx
- * Seksi "Kegiatan Kelurahan Mangga" pada halaman Beranda publik (`/`).
+ * Seksi "Galeri Kegiatan Kelurahan Mangga" pada halaman Beranda publik (`/`).
  * Menampilkan maksimal 6 kegiatan terbaru langsung dari Firestore koleksi `kegiatan_kelurahan`
- * tanpa data dummy dan tanpa localStorage.
+ * dengan dukungan 1–6 foto per kegiatan, badge jumlah foto, serta modal galeri/lightbox interaktif.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -14,12 +14,16 @@ import {
   AlertCircle,
   Loader2,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { KegiatanKelurahanItem } from '../types';
 import {
   INSTAGRAM_KELURAHAN_URL,
   formatTanggalKegiatan,
-  normalizeInstagramPostUrl,
+  getKegiatanDescription,
+  getKegiatanInstagramUrl,
+  getKegiatanPhotos,
   subscribeKegiatanKelurahan,
 } from '../lib/galeriKegiatanService';
 import { StoreLinkIcon } from './StoreLinkIcon';
@@ -44,6 +48,7 @@ export const GaleriKegiatanSection: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [lightboxItem, setLightboxItem] = useState<KegiatanKelurahanItem | null>(null);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -64,10 +69,36 @@ export const GaleriKegiatanSection: React.FC = () => {
     return () => unsub();
   }, []);
 
+  const openLightbox = (item: KegiatanKelurahanItem) => {
+    setLightboxItem(item);
+    setActivePhotoIndex(0);
+  };
+
+  const lightboxPhotos = lightboxItem ? getKegiatanPhotos(lightboxItem) : [];
+  const lightboxDesc = lightboxItem ? getKegiatanDescription(lightboxItem) : '';
+  const lightboxIgUrl = lightboxItem ? getKegiatanInstagramUrl(lightboxItem) : '';
+
+  const goPrevPhoto = () => {
+    if (lightboxPhotos.length <= 1) return;
+    setActivePhotoIndex((prev) => (prev - 1 + lightboxPhotos.length) % lightboxPhotos.length);
+  };
+
+  const goNextPhoto = () => {
+    if (lightboxPhotos.length <= 1) return;
+    setActivePhotoIndex((prev) => (prev + 1) % lightboxPhotos.length);
+  };
+
   useEffect(() => {
     if (!lightboxItem) return;
+    const total = getKegiatanPhotos(lightboxItem).length;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxItem(null);
+      if (e.key === 'Escape') {
+        setLightboxItem(null);
+      } else if (e.key === 'ArrowLeft' && total > 1) {
+        setActivePhotoIndex((prev) => (prev - 1 + total) % total);
+      } else if (e.key === 'ArrowRight' && total > 1) {
+        setActivePhotoIndex((prev) => (prev + 1) % total);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -85,7 +116,7 @@ export const GaleriKegiatanSection: React.FC = () => {
             id="kegiatan-kelurahan-heading"
             className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] tracking-tight"
           >
-            Kegiatan Kelurahan Mangga
+            Galeri Kegiatan Kelurahan Mangga
           </h2>
         </div>
 
@@ -147,38 +178,33 @@ export const GaleriKegiatanSection: React.FC = () => {
           </a>
         </div>
       ) : (
-        /* Grid Responsif Maksimal 6 Kegiatan Terbaru */
+        /* Grid Responsif (1 kolom HP, 2 tablet, 3 desktop) */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {items.map((item) => {
-            const igUrl = normalizeInstagramPostUrl(item.tautanInstagram);
-            const hasIgLink = Boolean(igUrl);
+            const photos = getKegiatanPhotos(item);
+            const coverPhoto = photos[0] || '';
+            const desc = getKegiatanDescription(item);
             const imgFailed = Boolean(brokenImages[item.id]);
 
             return (
               <article
                 key={item.id}
-                onClick={() => {
-                  if (!hasIgLink && item.fotoUrl && !imgFailed) {
-                    setLightboxItem(item);
-                  }
-                }}
-                role={!hasIgLink ? 'button' : undefined}
-                tabIndex={!hasIgLink ? 0 : undefined}
+                onClick={() => openLightbox(item)}
+                role="button"
+                tabIndex={0}
                 onKeyDown={(e) => {
-                  if (!hasIgLink && (e.key === 'Enter' || e.key === ' ')) {
+                  if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    if (item.fotoUrl && !imgFailed) setLightboxItem(item);
+                    openLightbox(item);
                   }
                 }}
-                className={`bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col group transition-all duration-200 hover:border-teal-300/80 hover:shadow-md ${
-                  !hasIgLink ? 'cursor-pointer' : ''
-                }`}
+                className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col group cursor-pointer transition-all duration-200 hover:border-teal-300/80 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
               >
-                {/* Foto Kegiatan 4:3 */}
+                {/* Foto Utama 4:3 */}
                 <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
-                  {item.fotoUrl && !imgFailed ? (
+                  {coverPhoto && !imgFailed ? (
                     <img
-                      src={item.fotoUrl}
+                      src={coverPhoto}
                       alt={item.judul}
                       loading="lazy"
                       decoding="async"
@@ -195,6 +221,12 @@ export const GaleriKegiatanSection: React.FC = () => {
                         {item.judul}
                       </span>
                     </div>
+                  )}
+
+                  {photos.length > 1 && (
+                    <span className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[11px] font-semibold shadow-sm tabular-nums">
+                      📷 {photos.length} Foto
+                    </span>
                   )}
                 </div>
 
@@ -215,33 +247,19 @@ export const GaleriKegiatanSection: React.FC = () => {
                       {item.judul}
                     </h3>
 
-                    {item.keterangan && (
+                    {desc && (
                       <p className="text-xs text-[#64748B] leading-relaxed line-clamp-2">
-                        {item.keterangan}
+                        {desc}
                       </p>
                     )}
                   </div>
 
-                  {hasIgLink ? (
-                    <div className="pt-2 border-t border-slate-100">
-                      <a
-                        href={igUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E1306C] hover:text-[#b91c52] hover:underline transition-colors"
-                      >
-                        <StoreLinkIcon iconType="instagram" className="w-3.5 h-3.5 shrink-0" />
-                        <span>Lihat Postingan IG →</span>
-                      </a>
-                    </div>
-                  ) : (
-                    <div className="pt-2 border-t border-slate-100">
-                      <span className="text-xs font-semibold text-[#0F766E] group-hover:underline">
-                        Lihat Foto Penuh
-                      </span>
-                    </div>
-                  )}
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#0F766E] group-hover:underline">
+                      {photos.length > 1 ? `Lihat ${photos.length} Foto & Detail` : 'Lihat Detail Kegiatan'}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                  </div>
                 </div>
               </article>
             );
@@ -249,58 +267,150 @@ export const GaleriKegiatanSection: React.FC = () => {
         </div>
       )}
 
-      {/* Lightbox Modal untuk Kartu Tanpa Tautan IG */}
+      {/* Modal Galeri / Lightbox */}
       {lightboxItem && (
         <div
           onClick={() => setLightboxItem(null)}
           role="dialog"
           aria-modal="true"
           aria-label={lightboxItem.judul}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+            className="bg-white rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[92vh] my-auto"
           >
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                  <span className="tabular-nums">{formatTanggalKegiatan(lightboxItem.tanggal)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-semibold text-[#0F766E]">{lightboxItem.kategori}</span>
-                </div>
-                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-snug">
-                  {lightboxItem.judul}
-                </h3>
+            {/* Bar Atas Modal dengan Tombol Tutup Mudah Disentuh */}
+            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-white">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 min-w-0">
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span>{formatTanggalKegiatan(lightboxItem.tanggal)}</span>
+                </span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span className="font-semibold text-[#0F766E] truncate">
+                  {lightboxItem.kategori}
+                </span>
+                {lightboxPhotos.length > 1 && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className="font-semibold text-slate-700 tabular-nums">
+                      Foto {activePhotoIndex + 1} / {lightboxPhotos.length}
+                    </span>
+                  </>
+                )}
               </div>
+
               <button
                 type="button"
                 onClick={() => setLightboxItem(null)}
-                aria-label="Tutup pratinjau foto"
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
+                aria-label="Tutup galeri foto"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="bg-slate-950 flex items-center justify-center overflow-auto max-h-[68vh]">
-              <img
-                src={lightboxItem.fotoUrl}
-                alt={lightboxItem.judul}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="max-w-full max-h-[68vh] object-contain"
-              />
-            </div>
+            {/* Area Scroll Isi Modal */}
+            <div className="overflow-y-auto flex-1">
+              {/* Foto Besar Aktif + Tombol Navigasi Panah */}
+              {lightboxPhotos.length > 0 && (
+                <div className="bg-slate-950">
+                  <div className="relative flex items-center justify-center min-h-[220px] sm:min-h-[320px] max-h-[55vh] bg-slate-950">
+                    <img
+                      src={lightboxPhotos[activePhotoIndex] || lightboxPhotos[0]}
+                      alt={`${lightboxItem.judul} - foto ${activePhotoIndex + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="max-w-full max-h-[55vh] w-auto object-contain select-none"
+                    />
 
-            {lightboxItem.keterangan && (
-              <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-200">
-                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                  {lightboxItem.keterangan}
-                </p>
+                    {lightboxPhotos.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={goPrevPhoto}
+                          aria-label="Foto sebelumnya"
+                          className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center cursor-pointer transition-colors shadow-lg"
+                        >
+                          <ChevronLeft className="w-6 h-6" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={goNextPhoto}
+                          aria-label="Foto berikutnya"
+                          className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center cursor-pointer transition-colors shadow-lg"
+                        >
+                          <ChevronRight className="w-6 h-6" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Barisan Thumbnail Kecil (1–6) */}
+                  {lightboxPhotos.length > 1 && (
+                    <div className="px-3 py-2.5 bg-slate-900 border-t border-white/10 flex items-center justify-center gap-2 overflow-x-auto">
+                      {lightboxPhotos.map((thumb, idx) => {
+                        const isActive = idx === activePhotoIndex;
+                        return (
+                          <button
+                            key={`${idx}-${thumb.slice(-12)}`}
+                            type="button"
+                            onClick={() => setActivePhotoIndex(idx)}
+                            aria-label={`Tampilkan foto ${idx + 1}`}
+                            className={`relative w-14 h-11 sm:w-16 sm:h-12 min-h-[44px] rounded-lg overflow-hidden shrink-0 cursor-pointer transition-all border-2 ${
+                              isActive
+                                ? 'border-teal-400 ring-2 ring-teal-400/40 opacity-100 scale-105'
+                                : 'border-transparent opacity-60 hover:opacity-95'
+                            }`}
+                          >
+                            <img
+                              src={thumb}
+                              alt={`Thumbnail ${idx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Detail Judul, Tanggal, Keterangan Utuh & Tautan Instagram */}
+              <div className="p-4 sm:p-6 space-y-3 bg-white">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 tabular-nums">
+                    <Calendar className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                    <span>{formatTanggalKegiatan(lightboxItem.tanggal)}</span>
+                  </div>
+                  <h3 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] leading-snug">
+                    {lightboxItem.judul}
+                  </h3>
+                </div>
+
+                {lightboxDesc && (
+                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                    {lightboxDesc}
+                  </p>
+                )}
+
+                {lightboxIgUrl && (
+                  <div className="pt-2">
+                    <a
+                      href={lightboxIgUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-full bg-gradient-to-r from-[#E1306C] to-[#C13584] hover:opacity-95 text-white text-xs sm:text-sm font-semibold shadow-sm transition-opacity"
+                    >
+                      <StoreLinkIcon iconType="instagram" className="w-4 h-4 shrink-0" />
+                      <span>Lihat di Instagram @kelurahanmangga</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
         </div>
       )}

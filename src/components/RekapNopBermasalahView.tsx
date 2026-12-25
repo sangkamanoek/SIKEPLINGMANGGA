@@ -24,6 +24,7 @@ import {
   Cell,
 } from 'recharts';
 import { SpptPbbItem } from '../data/pbbSampleData';
+import { getEffectivePbbStatus, isEffectivePbbBermasalah } from '../lib/pbbService';
 
 export const NOP_BERMASALAH_PRESET_CATEGORIES = [
   'Objek Pajak Tidak Ditemukan',
@@ -82,7 +83,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
     return spptList
       .filter(
         (item) =>
-          Boolean(item.isBermasalah) &&
+          isEffectivePbbBermasalah(item, selectedYear) &&
           (!isKepling || !keplingLingkunganNum || Number(item.lingkungan) === keplingLingkunganNum)
       )
       .sort((a, b) => {
@@ -91,7 +92,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
         }
         return (a.namaWp || '').localeCompare(b.namaWp || '');
       });
-  }, [spptList, isKepling, keplingLingkunganNum]);
+  }, [spptList, selectedYear, isKepling, keplingLingkunganNum]);
 
   // Rekap 24 Lingkungan (selalu 1 s/d 24 lengkap untuk diagram)
   const rekap24Lingkungan = useMemo(() => {
@@ -122,7 +123,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
       const ling = Number(item.lingkungan) || 0;
       if (ling >= 1 && ling <= 24 && map[ling]) {
         map[ling].totalWp += 1;
-        if (item.isBermasalah) {
+        if (isEffectivePbbBermasalah(item, selectedYear)) {
           map[ling].jumlahBermasalah += 1;
           map[ling].nominalBermasalah += Number(item.pbbTerutang) || 0;
           map[ling].items.push(item);
@@ -273,7 +274,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
         'Lingkungan': item.lingkungan > 0 ? `Lingkungan ${item.lingkungan}` : 'Belum Dipetakan (0)',
         'Golongan Buku': item.buku || '-',
         'PBB Terutang (Rp)': Number(item.pbbTerutang) || 0,
-        'Status Pembayaran': item.status === 'Sudah Bayar' ? 'Sudah Bayar' : 'Belum Bayar',
+        [`Status Pembayaran (${selectedYear})`]: getEffectivePbbStatus(item, selectedYear),
         'Jenis / Detail Masalah': item.masalahNote || 'Dilaporkan bermasalah',
         'Keterangan Tambahan': item.keterangan || '-',
         'Terakhir Diperbarui': item.updatedAt ? item.updatedAt.slice(0, 10) : '-',
@@ -336,7 +337,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
       }
 
       const dateStr = new Date().toISOString().slice(0, 10);
-      XLSX.writeFile(workbook, `${filenamePrefix}_${selectedYear}_${dateStr}.xlsx`);
+      XLSX.writeFile(workbook, `${filenamePrefix}_Tahun_${selectedYear}_${dateStr}.xlsx`);
       notify(`Berhasil mengekspor ${itemsToExport.length} NOP Bermasalah ke file Excel (.xlsx)!`, 'success');
     } catch (err) {
       console.error('Error exporting NOP Bermasalah Excel:', err);
@@ -768,25 +769,37 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
                       {formatRupiah(item.pbbTerutang)}
                     </td>
                     <td className="py-2.5 px-3 text-center">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                          item.status === 'Sudah Bayar'
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : 'bg-red-100 text-red-800 border-red-200'
-                        }`}
-                      >
-                        {item.status === 'Sudah Bayar' ? (
-                          <>
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>LUNAS</span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle className="w-3 h-3" />
-                            <span>BELUM</span>
-                          </>
-                        )}
-                      </span>
+                      {(() => {
+                        const effStatus = getEffectivePbbStatus(item, selectedYear);
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                              effStatus === 'Sudah Bayar'
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                : effStatus === 'Bermasalah'
+                                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                : 'bg-red-100 text-red-800 border-red-200'
+                            }`}
+                          >
+                            {effStatus === 'Sudah Bayar' ? (
+                              <>
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>LUNAS</span>
+                              </>
+                            ) : effStatus === 'Bermasalah' ? (
+                              <>
+                                <AlertTriangle className="w-3 h-3" />
+                                <span>BERMASALAH</span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle className="w-3 h-3" />
+                                <span>BELUM</span>
+                              </>
+                            )}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="py-2.5 px-3">
                       <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-200 font-bold text-[11px]">

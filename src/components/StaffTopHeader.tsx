@@ -72,7 +72,7 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 h-16 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0] px-4 sm:px-6 flex items-center justify-between gap-4 print:hidden">
+    <header className="sticky top-0 z-30 min-h-16 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0] px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2.5 md:py-0 flex items-center justify-between gap-4 print:hidden">
       {/* Left: Mobile Toggle & Title */}
       <div className="flex items-center gap-3 min-w-0">
         <button

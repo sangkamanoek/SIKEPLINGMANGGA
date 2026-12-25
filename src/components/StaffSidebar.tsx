@@ -22,6 +22,7 @@ import {
   KeyRound,
   Archive,
   Camera,
+  X,
 } from 'lucide-react';
 import { AppTabType } from './MobileBottomNav';
 import { UserAccount, isPkkRole } from '../types';
@@ -107,7 +108,7 @@ const SidebarScrollPane: React.FC<SidebarScrollPaneProps> = ({
       <div
         ref={navRef}
         onScroll={updateScrollIndicators}
-        className="flex-1 overflow-y-auto px-2.5 pt-3 pb-6 space-y-3.5 sidebar-thin-scrollbar"
+        className="flex-1 overflow-y-auto overscroll-contain ios-momentum-scroll px-2.5 pt-3 pb-6 space-y-3.5 sidebar-thin-scrollbar"
       >
         {children}
       </div>
@@ -191,7 +192,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
           onNavigate(tab);
           onCloseMobile();
         }}
-        className={`w-full py-2 px-3 rounded-xl text-[13.5px] flex items-center gap-2.5 transition-all cursor-pointer relative group ${
+        className={`w-full min-h-[44px] md:min-h-0 py-2 px-3 rounded-xl text-[13.5px] flex items-center gap-2.5 transition-all cursor-pointer relative group ${
           isCollapsed ? 'justify-center px-0' : ''
         } ${
           isActive
@@ -262,7 +263,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
   const renderSidebarBody = (collapsedMode: boolean) => (
     <div className="h-full flex flex-col overflow-hidden bg-white select-none">
       {/* Sidebar Header (shrink-0) */}
-      <div className="h-14 px-3.5 flex items-center justify-between border-b border-slate-200/80 shrink-0">
+      <div className="min-h-14 px-3.5 pt-[calc(env(safe-area-inset-top)+1rem)] pb-3 md:pt-0 md:pb-0 md:h-14 flex items-center justify-between gap-2 border-b border-slate-200/80 shrink-0">
         {!collapsedMode ? (
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200/80 p-1 flex items-center justify-center shrink-0">
@@ -282,6 +283,15 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
             <BrandLogo size="xs" />
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          aria-label="Tutup menu navigasi"
+          className="md:hidden min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
 
         <button
           type="button"
@@ -346,7 +356,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
       </SidebarScrollPane>
 
       {/* Compact Bottom Profile Card (shrink-0) */}
-      <div className="p-2.5 border-t border-slate-200/80 bg-slate-50/80 shrink-0">
+      <div className="px-2.5 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] md:pb-2.5 border-t border-slate-200/80 bg-slate-50/80 shrink-0">
         {!collapsedMode ? (
           <div className="space-y-2">
             <div className="px-2.5 py-2 rounded-xl bg-white border border-slate-200/80 flex items-center gap-2 min-w-0">
@@ -413,7 +423,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
     <>
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden md:flex flex-col h-screen overflow-hidden bg-white border-r border-slate-200/80 fixed inset-y-0 left-0 z-30 transition-all duration-300 ${
+        className={`hidden md:flex flex-col h-[100dvh] overflow-hidden bg-white border-r border-slate-200/80 fixed inset-y-0 left-0 z-30 transition-all duration-300 ${
           isCollapsed ? 'w-[72px]' : 'w-64'
         }`}
       >
@@ -427,7 +437,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
             onClick={onCloseMobile}
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200"
           />
-          <aside className="relative w-72 h-screen flex flex-col overflow-hidden bg-white border-r border-slate-200/80 shadow-2xl z-10 animate-in slide-in-from-left duration-200">
+          <aside className="relative w-72 max-w-[85vw] h-[100dvh] flex flex-col overflow-hidden bg-white border-r border-slate-200/80 shadow-2xl z-10 animate-in slide-in-from-left duration-200">
             {renderSidebarBody(false)}
           </aside>
         </div>

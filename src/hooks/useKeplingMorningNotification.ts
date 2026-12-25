@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { UserAccount } from '../types';
 import { showSafeNotification } from '../lib/safeNotification';
+import { APP_LOGO_LOCAL } from '../constants/branding';
 
 export function useKeplingMorningNotification(currentUser: UserAccount | null) {
   useEffect(() => {
@@ -30,7 +31,7 @@ export function useKeplingMorningNotification(currentUser: UserAccount | null) {
             'Pengingat Laporan Harian Kepling ⏰',
             {
               body: `Halo ${currentUser.nama}, selamat pagi! Jangan lupa untuk mengisi laporan kinerja harian Anda hari ini.`,
-              icon: '/logo-pemko-96.png',
+              icon: APP_LOGO_LOCAL,
             }
           );
         }

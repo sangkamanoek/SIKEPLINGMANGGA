@@ -66,8 +66,10 @@ import {
   subscribeMusrenbangLockStatus,
 } from '../lib/musrenbangService';
 import {
-  DEFAULT_PBB_YEAR,
-  AVAILABLE_PBB_YEARS,
+  getCurrentWibYear,
+  getSelectablePbbYears,
+  getEffectivePbbStatus,
+  getEffectivePbbJumlahBayar,
   getLocalSpptForYear,
   getPbbSpptFromIndexedDb,
   subscribePbbSummary,
@@ -240,17 +242,8 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
     localStorage.setItem('sikepling_dashboard_style', style);
   };
 
-  // Active PBB year (synced with user's selected year)
-  const [pbbYear, setPbbYear] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('sikepling_pbb_selected_year');
-      if (saved) {
-        const num = parseInt(saved, 10);
-        if (AVAILABLE_PBB_YEARS.includes(num)) return num;
-      }
-    } catch {}
-    return DEFAULT_PBB_YEAR;
-  });
+  // Active PBB year (otomatis mengikuti tahun berjalan zona waktu WIB / Asia/Jakarta)
+  const [pbbYear, setPbbYear] = useState<number>(() => getCurrentWibYear());
 
   const [isSyncingFirestore, setIsSyncingFirestore] = useState(false);
   const [hubNotice, setHubNotice] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
@@ -418,7 +411,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
       }
       if (e.key === 'sikepling_pbb_selected_year' && e.newValue) {
         const num = parseInt(e.newValue, 10);
-        if (AVAILABLE_PBB_YEARS.includes(num)) setPbbYear(num);
+        if (getSelectablePbbYears().includes(num)) setPbbYear(num);
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -442,14 +435,11 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
 
     if (filteredList.length > 0) {
       const totalCount = filteredList.length;
-      const lunasList = filteredList.filter(item => item.status === 'Sudah Bayar');
+      const lunasList = filteredList.filter(item => getEffectivePbbStatus(item, pbbYear) === 'Sudah Bayar');
       const lunasCount = lunasList.length;
       const totalTarget = filteredList.reduce((acc, item) => acc + (Number(item.pbbTerutang) || 0), 0);
       const totalRealisasi = lunasList.reduce((acc, item) => {
-        const paid = item.jumlahBayar !== undefined && item.jumlahBayar !== null
-          ? Number(item.jumlahBayar)
-          : (Number(item.pbbTerutang) || 0);
-        return acc + paid;
+        return acc + getEffectivePbbJumlahBayar(item, pbbYear);
       }, 0);
       const percent = totalTarget > 0 
         ? (totalRealisasi / totalTarget) * 100 

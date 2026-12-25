@@ -94,7 +94,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col justify-between font-sans">
       {/* Top Bar */}
-      <div className="max-w-4xl mx-auto w-full px-4 pt-4 sm:pt-6 flex items-center justify-between gap-3">
+      <div className="max-w-4xl mx-auto w-full px-4 pt-[calc(env(safe-area-inset-top)+1rem)] sm:pt-6 flex items-center justify-between gap-3">
         <div>
           {onBackToLanding && (
             <button
@@ -295,7 +295,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       </main>
 
       {/* Footer Info */}
-      <footer className="text-center py-5 px-4 text-xs text-[#64748B] border-t border-[#E2E8F0] bg-white">
+      <footer className="text-center pt-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] px-4 text-xs text-[#64748B] border-t border-[#E2E8F0] bg-white">
         Pemerintah Kota Medan • Kecamatan Medan Tuntungan • Kelurahan Mangga &copy; 2026
       </footer>
 

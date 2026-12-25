@@ -32,11 +32,14 @@ import {
   UmkmDeliveryMethod,
   buildUmkmWhatsAppOrderUrl,
   formatHargaProduk,
+  formatOrderQtyLabel,
   getCombinedStoreProducts,
   getUmkmCoverPhoto,
   getUmkmDisplayPrice,
   getUmkmProducts,
   getUmkmTotalProductCount,
+  isSatuanHari,
+  isUmkmJasa,
   matchesJenisProdukFilter,
   normalizeJenisProdukLabel,
   parseHarga,
@@ -46,6 +49,7 @@ import {
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { StoreLinkIcon } from './StoreLinkIcon';
+import { UmkmTransactionWarning } from './UmkmTransactionWarning';
 
 interface PublicUmkmPageProps {
   onBackToHome: () => void;
@@ -74,6 +78,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const [orderQuantities, setOrderQuantities] = useState<Record<number, number>>({});
   const [deliveryMethod, setDeliveryMethod] = useState<UmkmDeliveryMethod>('pickup');
   const [requestShareLoc, setRequestShareLoc] = useState<boolean>(true);
+  const [buyerNote, setBuyerNote] = useState<string>('');
   const [lightboxImage, setLightboxImage] = useState<{ url: string; caption: string } | null>(null);
 
   const handleOpenStore = (store: UmkmItem) => {
@@ -83,6 +88,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     setOrderQuantities(totalCount === 1 ? { 0: 1 } : {});
     setDeliveryMethod('pickup');
     setRequestShareLoc(true);
+    setBuyerNote('');
   };
 
   // Muat produk tambahan tanpa batas dari sub-koleksi `umkm_mangga/{tokoId}/produk` saat modal dibuka
@@ -628,6 +634,11 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
         </div>
       )}
 
+      {/* Peringatan Tanggung Jawab Transaksi di bagian bawah Portal UMKM */}
+      <div className="mt-8">
+        <UmkmTransactionWarning />
+      </div>
+
       {/* Modal Etalase Multi-Produk Toko */}
       {activeStore && (
         <div
@@ -639,7 +650,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
           >
             {/* Header Modal */}
             <div className="p-4 sm:p-6 border-b border-slate-200 flex items-start justify-between gap-4 bg-[#FAF8F5]">
@@ -682,7 +693,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                         getUmkmTotalProductCount(activeStore),
                         getCombinedStoreProducts(activeStore, extraProducts).length
                       )}{' '}
-                      Produk
+                      {isUmkmJasa(activeStore) ? 'Layanan' : 'Produk'}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -718,7 +729,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveStore(null)}
-                className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-600 cursor-pointer shrink-0"
+                className="min-w-[44px] min-h-[44px] -mr-1 -mt-1 flex items-center justify-center rounded-xl hover:bg-slate-200/70 text-slate-600 cursor-pointer shrink-0"
                 aria-label="Tutup etalase toko"
               >
                 <X className="w-5 h-5" />
@@ -749,12 +760,14 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
             {/* Grid Daftar Produk & Footer Pesanan */}
             {(() => {
               const storeProducts = getCombinedStoreProducts(activeStore, extraProducts);
+              const isJasa = isUmkmJasa(activeStore);
 
               // Item yang dipilih pembeli; bila belum ada yang dipilih, default produk pertama qty 1 saat klik WA
               const explicitlySelected = storeProducts
                 .map((prod, idx) => ({
                   nama: prod.nama || activeStore.namaUmkm,
                   harga: prod.harga || '',
+                  satuanHarga: prod.satuanHarga || '',
                   qty: orderQuantities[idx] || 0,
                 }))
                 .filter((x) => x.qty > 0);
@@ -767,6 +780,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                       {
                         nama: storeProducts[0].nama || activeStore.namaUmkm,
                         harga: storeProducts[0].harga || '',
+                        satuanHarga: storeProducts[0].satuanHarga || '',
                         qty: 1,
                       },
                     ]
@@ -774,6 +788,12 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
 
               const selectedTotalCount = explicitlySelected.reduce((sum, x) => sum + x.qty, 0);
               const effectiveTotalCount = effectiveOrderItems.reduce((sum, x) => sum + x.qty, 0);
+              const allEffectiveHari =
+                effectiveOrderItems.length > 0 &&
+                effectiveOrderItems.every((x) => isSatuanHari(x.satuanHarga));
+              const allSelectedHari =
+                explicitlySelected.length > 0 &&
+                explicitlySelected.every((x) => isSatuanHari(x.satuanHarga));
 
               let allExactPrice = effectiveOrderItems.length > 0;
               let estimatedTotal = 0;
@@ -786,11 +806,22 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                 }
               }
 
+              const normalizedCatLower = normalizeJenisProdukLabel(
+                activeStore.jenisProduk
+              ).toLowerCase();
+              const isKuliner = normalizedCatLower.includes('kuliner');
+              const buyerNotePlaceholder = isJasa
+                ? 'Contoh: Pakai tgl 28 Des jam 08.00, jemput di Perumnas Simalingkar'
+                : isKuliner
+                ? 'Contoh: Sambal dipisah, tidak pedas'
+                : 'Contoh: Ukuran L / warna hitam / catatan lainnya';
+
               const waOrderUrl = buildUmkmWhatsAppOrderUrl({
                 store: activeStore,
                 orderItems: effectiveOrderItems,
                 deliveryMethod,
                 requestShareLocation: requestShareLoc,
+                catatanPembeli: buyerNote,
               });
 
               return (
@@ -804,9 +835,10 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                     )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                       {storeProducts.map((prod, index) => {
-                        const formattedPrice = formatHargaProduk(prod.harga);
+                        const formattedPrice = formatHargaProduk(prod.harga, prod.satuanHarga);
                         const unitNumeric = parseHarga(prod.harga);
                         const qty = orderQuantities[index] || 0;
+                        const prodIsHari = isSatuanHari(prod.satuanHarga);
                         const prodCat = prod.jenisProduk
                           ? normalizeJenisProdukLabel(prod.jenisProduk)
                           : '';
@@ -885,7 +917,13 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                                     Rp {(unitNumeric * qty).toLocaleString('id-ID')}
                                   </span>
                                 ) : (
-                                  <span>Jumlah</span>
+                                  <span>
+                                    {prodIsHari
+                                      ? 'Jumlah (hari)'
+                                      : isJasa
+                                      ? 'Jumlah (x)'
+                                      : 'Jumlah'}
+                                  </span>
                                 )}
                               </div>
 
@@ -899,8 +937,12 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                                 >
                                   <Minus className="w-3.5 h-3.5" />
                                 </button>
-                                <span className="min-w-[28px] text-center text-sm font-bold text-slate-900 tabular-nums">
-                                  {qty}
+                                <span
+                                  className={`${
+                                    prodIsHari ? 'min-w-[52px] px-1' : 'min-w-[28px]'
+                                  } text-center text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap`}
+                                >
+                                  {prodIsHari ? `${qty} hari` : qty}
                                 </span>
                                 <button
                                   type="button"
@@ -919,39 +961,41 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                   </div>
 
                   {/* Bagian Bawah Sticky: Metode Pengambilan, Opsi Share Lokasi / Catatan Ongkir, & Ringkasan Total */}
-                  <div className="border-t border-slate-200 bg-[#FAF8F5] px-4 sm:px-6 py-3.5 space-y-3 shrink-0">
-                    {/* Pilihan Cara Pengambilan */}
+                  <div className="border-t border-slate-200 bg-[#FAF8F5] px-4 sm:px-6 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+0.875rem)] space-y-3 shrink-0">
+                    {/* Pilihan Cara Pengambilan / Metode Layanan */}
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-semibold text-slate-600 mr-1">
-                          Cara Pengambilan:
+                          {isJasa ? 'Metode Layanan:' : 'Cara Pengambilan:'}
                         </span>
                         <button
                           type="button"
                           onClick={() => setDeliveryMethod('pickup')}
                           aria-pressed={deliveryMethod === 'pickup'}
-                          className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
                             deliveryMethod === 'pickup'
                               ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
                               : 'bg-white text-slate-700 border-slate-300 hover:border-[#0F766E]'
                           }`}
                         >
                           <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                          <span>Ambil Sendiri di Toko</span>
+                          <span>{isJasa ? 'Datang ke Lokasi' : 'Ambil Sendiri di Toko'}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => setDeliveryMethod('delivery')}
                           aria-pressed={deliveryMethod === 'delivery'}
-                          className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
                             deliveryMethod === 'delivery'
                               ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
                               : 'bg-white text-slate-700 border-slate-300 hover:border-[#0F766E]'
                           }`}
                         >
                           <Truck className="w-3.5 h-3.5 shrink-0" />
-                          <span>Minta Diantar</span>
+                          <span>
+                            {isJasa ? 'Layanan Panggilan / Penjemputan' : 'Minta Diantar'}
+                          </span>
                         </button>
                       </div>
 
@@ -964,36 +1008,76 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                             className="w-4 h-4 accent-[#0F766E] rounded cursor-pointer shrink-0"
                           />
                           <span className="font-medium">
-                            Minta Share Lokasi (Google Maps) Toko
+                            {isJasa
+                              ? 'Minta Share Lokasi (Google Maps)'
+                              : 'Minta Share Lokasi (Google Maps) Toko'}
                           </span>
                         </label>
                       ) : (
                         <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-start gap-2">
                           <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                           <span className="leading-snug">
-                            Catatan: Biaya pengiriman (ongkir) sepenuhnya dibebankan kepada Pembeli
-                            sesuai kesepakatan dengan penjual.
+                            {isJasa
+                              ? 'Biaya transportasi/kunjungan menyesuaikan kesepakatan dengan penyedia jasa'
+                              : 'Catatan: Biaya pengiriman (ongkir) sepenuhnya dibebankan kepada Pembeli sesuai kesepakatan dengan penjual.'}
                           </span>
                         </div>
                       )}
+                      {/* Catatan untuk Penjual / Penyedia Jasa (Opsional) */}
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="umkm-buyer-note"
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          Catatan untuk {isJasa ? 'Penyedia Jasa' : 'Penjual'}{' '}
+                          <span className="font-normal text-slate-400">(Opsional)</span>
+                        </label>
+                        <input
+                          id="umkm-buyer-note"
+                          type="text"
+                          value={buyerNote}
+                          onChange={(e) => setBuyerNote(e.target.value)}
+                          placeholder={buyerNotePlaceholder}
+                          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                        />
+                      </div>
                     </div>
+
+                    {/* Peringatan Tanggung Jawab Transaksi */}
+                    <UmkmTransactionWarning />
 
                     {/* Bilah Ringkasan Total & Tombol WhatsApp */}
                     <div className="pt-2.5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="space-y-0.5">
                         <p className="text-xs text-slate-500 tabular-nums">
                           {selectedTotalCount > 0
-                            ? `${selectedTotalCount} item terpilih`
-                            : `Belum ada item dipilih (otomatis 1× ${storeProducts[0]?.nama || 'produk pertama'})`}
-                          {' · '}Taksiran Total Pembelian
+                            ? `${
+                                allSelectedHari
+                                  ? `${selectedTotalCount} hari`
+                                  : isJasa
+                                  ? `${selectedTotalCount}x layanan`
+                                  : `${selectedTotalCount} item`
+                              } terpilih`
+                            : `Belum ada ${isJasa ? 'layanan' : 'item'} dipilih (otomatis ${formatOrderQtyLabel(
+                                1,
+                                isJasa,
+                                storeProducts[0]?.satuanHarga
+                              )} ${
+                                storeProducts[0]?.nama ||
+                                (isJasa ? 'layanan pertama' : 'produk pertama')
+                              })`}
+                          {' · '}
+                          {isJasa ? 'Estimasi Biaya' : 'Taksiran Total Pembelian'}
                         </p>
                         <div className="flex flex-wrap items-baseline gap-1.5">
                           <span className="font-display text-base sm:text-lg font-extrabold text-slate-900 tabular-nums">
                             {allExactPrice && estimatedTotal > 0
                               ? `Rp ${estimatedTotal.toLocaleString('id-ID')}`
+                              : isJasa
+                              ? 'Menyesuaikan konfirmasi penyedia jasa'
                               : 'Menyesuaikan konfirmasi penjual'}
                           </span>
-                          {deliveryMethod === 'delivery' && (
+                          {!isJasa && deliveryMethod === 'delivery' && (
                             <span className="text-xs font-medium text-amber-800">
                               (belum termasuk ongkir)
                             </span>
@@ -1010,13 +1094,23 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                         >
                           <MessageCircle className="w-4 h-4 shrink-0 fill-current" />
                           <span>
-                            Kirim Pesanan via WhatsApp
-                            {effectiveTotalCount > 0 ? ` (${effectiveTotalCount})` : ''}
+                            {isJasa
+                              ? 'Tanya & Pesan Jasa via WhatsApp'
+                              : 'Kirim Pesanan via WhatsApp'}
+                            {effectiveTotalCount > 0
+                              ? allEffectiveHari
+                                ? ` (${effectiveTotalCount} hari)`
+                                : isJasa
+                                ? ` (${effectiveTotalCount}x)`
+                                : ` (${effectiveTotalCount})`
+                              : ''}
                           </span>
                         </a>
                       ) : (
                         <span className="text-xs text-slate-500 font-medium">
-                          Nomor WhatsApp toko belum tersedia
+                          {isJasa
+                            ? 'Nomor WhatsApp penyedia jasa belum tersedia'
+                            : 'Nomor WhatsApp toko belum tersedia'}
                         </span>
                       )}
                     </div>
@@ -1045,7 +1139,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
                 aria-label="Tutup pratinjau"
               >
                 <X className="w-5 h-5" />

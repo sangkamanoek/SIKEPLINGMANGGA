@@ -1092,6 +1092,7 @@ export interface UmkmProdukItem {
   id?: string;
   nama: string;
   harga: string;
+  satuanHarga?: string;
   fotoUrl: string;
   jenisProduk?: string;
   statusHalal?: StatusHalalUmkm;
@@ -1108,6 +1109,7 @@ export interface UmkmItem {
   statusHalal?: StatusHalalUmkm;
   namaProduk: string;
   harga?: string;
+  satuanHarga?: string;
   lingkungan: string;
   alamatLengkap: string;
   nomorWhatsApp: string;
@@ -1142,8 +1144,12 @@ export interface KegiatanKelurahanItem {
   tanggal: string; // YYYY-MM-DD
   kategori: KategoriKegiatanKelurahan;
   keterangan?: string;
+  deskripsi?: string;
   fotoUrl: string;
+  foto?: string;
+  fotoList?: string[];
   tautanInstagram?: string;
+  linkInstagram?: string;
   createdBy?: string;
   createdAt: string;
   updatedAt?: string;

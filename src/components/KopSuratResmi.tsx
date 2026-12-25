@@ -1,4 +1,5 @@
 import React from 'react';
+import { APP_LOGO_LOCAL, APP_LOGO_FALLBACK } from '../constants/branding';
 
 export const KopSuratResmi: React.FC<{ className?: string; compact?: boolean }> = ({
   className = '',
@@ -18,7 +19,7 @@ export const KopSuratResmi: React.FC<{ className?: string; compact?: boolean }> 
     }}
   >
     <img
-      src="/logo-pemko-128.png"
+      src={APP_LOGO_LOCAL}
       alt="Logo Pemko Medan"
       className="shrink-0"
       style={{
@@ -34,7 +35,7 @@ export const KopSuratResmi: React.FC<{ className?: string; compact?: boolean }> 
         const img = e.target as HTMLImageElement;
         if (!img.dataset.fallbackApplied) {
           img.dataset.fallbackApplied = '1';
-          img.src = '/logo_192.png';
+          img.src = APP_LOGO_FALLBACK;
         }
       }}
     />

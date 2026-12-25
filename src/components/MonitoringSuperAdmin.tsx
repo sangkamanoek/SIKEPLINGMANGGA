@@ -83,8 +83,8 @@ import {
   getReportIsoDate,
 } from '../lib/formatter';
 import {
-  AVAILABLE_PBB_YEARS,
-  DEFAULT_PBB_YEAR,
+  getCurrentWibYear,
+  getSelectablePbbYears,
   getLocalSpptForYear,
   getPbbSpptFromIndexedDb,
   computePbbOverview,
@@ -148,16 +148,9 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
   const [roleFilter, setRoleFilter] = useState<'ALL' | 'kepling' | 'kasi' | 'admin' | 'superadmin'>('ALL');
 
   // Real-time SPPT & Realisasi PBB State
-  const [pbbYear, setPbbYear] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('sikepling_pbb_selected_year');
-      if (saved) {
-        const num = parseInt(saved, 10);
-        if (AVAILABLE_PBB_YEARS.includes(num)) return num;
-      }
-    } catch {}
-    return DEFAULT_PBB_YEAR;
-  });
+  const currentWibYear = useMemo(() => getCurrentWibYear(), []);
+  const selectableYears = useMemo(() => getSelectablePbbYears(currentWibYear), [currentWibYear]);
+  const [pbbYear, setPbbYear] = useState<number>(() => getCurrentWibYear());
   const [spptList, setSpptList] = useState<SpptPbbItem[]>(() => getLocalSpptForYear(pbbYear));
   const [summaryOverview, setSummaryOverview] = useState<KelurahanPbbOverview>(() => getCachedPbbOverview(pbbYear));
   const [isSyncingPbb, setIsSyncingPbb] = useState(false);
@@ -1382,9 +1375,9 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
                     }}
                     className="bg-emerald-950 text-amber-300 text-xs font-black rounded-lg px-2 py-1 border border-emerald-400/50 focus:outline-none cursor-pointer"
                   >
-                    {AVAILABLE_PBB_YEARS.map((yr) => (
+                    {selectableYears.map((yr) => (
                       <option key={yr} value={yr} className="bg-slate-900 text-white font-bold">
-                        {yr} {yr === 2026 ? '★' : ''}
+                        {yr} {yr === currentWibYear ? '★ (Aktif WIB)' : ''}
                       </option>
                     ))}
                   </select>

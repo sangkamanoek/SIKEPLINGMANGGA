@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { APP_LOGO_LOCAL, APP_LOGO_FALLBACK } from '../constants/branding';
 
 export interface BrandLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -20,7 +21,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   alt = 'Logo Pemerintah Kota Medan',
 }) => {
   const [srcIndex, setSrcIndex] = useState(0);
-  const sources = ['/logo-pemko-96.png', '/logo-pemko-128.png', '/logo_192.png'];
+  const sources = [APP_LOGO_LOCAL, APP_LOGO_FALLBACK];
   const { px, cls } = SIZE_MAP[size];
 
   if (srcIndex >= sources.length) {

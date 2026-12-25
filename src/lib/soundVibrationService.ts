@@ -154,8 +154,8 @@ export function notifyAgendaKelurahan(title: string, detail?: string) {
     try {
       new Notification('📢 AGENDA KELURAHAN BARU', {
         body: `${title}${detail ? `\n${detail}` : ''}`,
-        icon: '/logo-pemko-96.png',
-        badge: '/icon-192.png',
+        icon: '/logo-pemko-terbaru.png',
+        badge: '/logo-pemko-terbaru.png',
         tag: 'agenda-kelurahan-notif',
       });
     } catch {}
@@ -215,8 +215,8 @@ export function notifyPbbPindahNop(title: string, detail?: string) {
     try {
       new Notification('📍 NOTIFIKASI PINDAH NOP PBB', {
         body: `${title}${detail ? `\n${detail}` : ''}`,
-        icon: '/logo-pemko-96.png',
-        badge: '/icon-192.png',
+        icon: '/logo-pemko-terbaru.png',
+        badge: '/logo-pemko-terbaru.png',
         tag: 'pbb-pindah-nop-notif',
       });
     } catch {}
@@ -277,8 +277,8 @@ export function notifyLayananWarga(title: string, detail?: string) {
     try {
       new Notification('📬 LAYANAN WARGA KELURAHAN MANGGA', {
         body: `${title}${detail ? `\n${detail}` : ''}`,
-        icon: '/logo-pemko-96.png',
-        badge: '/icon-192.png',
+        icon: '/logo-pemko-terbaru.png',
+        badge: '/logo-pemko-terbaru.png',
         tag: 'layanan-warga-notif',
       });
     } catch {}

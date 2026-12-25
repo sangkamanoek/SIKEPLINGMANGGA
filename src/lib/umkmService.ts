@@ -221,6 +221,7 @@ function normalizeProdukList(raw: Record<string, any>): UmkmProdukItem[] {
       .map((p: any) => ({
         nama: String(p?.nama ?? p?.namaProduk ?? '').trim(),
         harga: p?.harga != null ? String(p.harga).trim() : '',
+        satuanHarga: p?.satuanHarga != null ? String(p.satuanHarga).trim() : '',
         fotoUrl: p?.fotoUrl ? String(p.fotoUrl).trim() : '',
       }))
       .filter((p) => p.nama || p.fotoUrl);
@@ -280,6 +281,9 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
     harga: raw.harga != null && String(raw.harga).trim() !== ''
       ? String(raw.harga)
       : firstProd?.harga || '',
+    satuanHarga: raw.satuanHarga != null && String(raw.satuanHarga).trim() !== ''
+      ? String(raw.satuanHarga).trim()
+      : firstProd?.satuanHarga || '',
     lingkungan: String(raw.lingkungan ?? 'Lingkungan I'),
     alamatLengkap: String(raw.alamatLengkap ?? ''),
     nomorWhatsApp: String(raw.nomorWhatsApp ?? ''),
@@ -342,6 +346,7 @@ export function getUmkmProducts(item: UmkmItem): UmkmProdukItem[] {
       .map((p) => ({
         nama: String(p?.nama || '').trim(),
         harga: String(p?.harga || '').trim(),
+        satuanHarga: String(p?.satuanHarga || '').trim(),
         fotoUrl: String(p?.fotoUrl || '').trim(),
         jenisProduk: p?.jenisProduk ? String(p.jenisProduk).trim() : undefined,
         statusHalal: p?.statusHalal ? normalizeStatusHalal(p.statusHalal) : undefined,
@@ -353,6 +358,7 @@ export function getUmkmProducts(item: UmkmItem): UmkmProdukItem[] {
     {
       nama: item.namaProduk || item.namaUmkm,
       harga: item.harga || '',
+      satuanHarga: item.satuanHarga || '',
       fotoUrl: item.fotoUrl || item.fotoFlyerUrl || item.fotoToko || '',
     },
   ];
@@ -394,17 +400,22 @@ function parseNumericPrice(hargaStr?: string): number | null {
 export function getUmkmDisplayPrice(item: UmkmItem): string {
   const prods = getUmkmProducts(item);
   const priced = prods
-    .map((p) => ({ raw: p.harga, num: parseNumericPrice(p.harga) }))
-    .filter((x) => x.num !== null) as { raw: string; num: number }[];
+    .map((p) => ({
+      raw: p.harga,
+      satuanHarga: p.satuanHarga || '',
+      num: parseNumericPrice(p.harga),
+    }))
+    .filter((x) => x.num !== null) as { raw: string; satuanHarga: string; num: number }[];
 
   if (priced.length === 0) {
-    return formatHargaProduk(item.harga);
+    return formatHargaProduk(item.harga, item.satuanHarga);
   }
   if (prods.length === 1 || priced.length === 1) {
-    return formatHargaProduk(priced[0].raw);
+    return formatHargaProduk(priced[0].raw, priced[0].satuanHarga);
   }
-  const minPrice = Math.min(...priced.map((x) => x.num));
-  return `Mulai Rp ${minPrice.toLocaleString('id-ID')}`;
+  const minItem = priced.reduce((best, curr) => (curr.num < best.num ? curr : best), priced[0]);
+  const unitDisplay = formatSatuanHargaDisplay(minItem.satuanHarga);
+  return `Mulai Rp ${minItem.num.toLocaleString('id-ID')}${unitDisplay ? ` / ${unitDisplay}` : ''}`;
 }
 
 function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<string, any> {
@@ -414,6 +425,7 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
     .map((p) => ({
       nama: String(p?.nama ?? '').trim(),
       harga: String(p?.harga ?? '').trim(),
+      satuanHarga: String(p?.satuanHarga ?? '').trim(),
       fotoUrl: String(p?.fotoUrl ?? '').trim(),
     }))
     .filter((p) => p.nama || p.fotoUrl);
@@ -421,6 +433,7 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
   const firstProd = cleanedProducts[0];
   const resolvedNamaProduk = String(firstProd?.nama || item.namaProduk || '').trim();
   const resolvedHarga = String(firstProd?.harga ?? item.harga ?? '').trim();
+  const resolvedSatuanHarga = String(firstProd?.satuanHarga ?? item.satuanHarga ?? '').trim();
   const resolvedFotoToko = String(item.fotoToko ?? '').trim();
   const resolvedFotoUrl = String(firstProd?.fotoUrl || item.fotoUrl || item.fotoFlyerUrl || '').trim();
   const resolvedFotoFlyerUrl = String(
@@ -452,6 +465,7 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
     statusHalal: normalizeStatusHalal(item.statusHalal),
     namaProduk: resolvedNamaProduk,
     harga: resolvedHarga,
+    satuanHarga: resolvedSatuanHarga,
     lingkungan: String(item.lingkungan ?? 'Lingkungan I').trim(),
     alamatLengkap: String(item.alamatLengkap ?? '').trim(),
     nomorWhatsApp: normalizeWhatsAppNumber(String(item.nomorWhatsApp ?? '')),
@@ -802,6 +816,7 @@ export async function fetchStoreExtraProducts(tokoId: string): Promise<UmkmProdu
           id: d.id,
           nama: String(raw.nama ?? '').trim(),
           harga: raw.harga != null ? String(raw.harga).trim() : '',
+          satuanHarga: raw.satuanHarga != null ? String(raw.satuanHarga).trim() : '',
           fotoUrl: raw.fotoUrl ? String(raw.fotoUrl).trim() : '',
           jenisProduk: raw.jenisProduk ? String(raw.jenisProduk).trim() : '',
           statusHalal: normalizeStatusHalal(raw.statusHalal),
@@ -844,6 +859,7 @@ export function subscribeStoreExtraProducts(
               id: d.id,
               nama: String(raw.nama ?? '').trim(),
               harga: raw.harga != null ? String(raw.harga).trim() : '',
+              satuanHarga: raw.satuanHarga != null ? String(raw.satuanHarga).trim() : '',
               fotoUrl: raw.fotoUrl ? String(raw.fotoUrl).trim() : '',
               jenisProduk: raw.jenisProduk ? String(raw.jenisProduk).trim() : '',
               statusHalal: normalizeStatusHalal(raw.statusHalal),
@@ -947,6 +963,7 @@ export async function mergePendingProductsToExistingStore(
       const subPayload = sanitizeFirestorePayload({
         nama: String(prod.nama || pendingItem.namaUmkm).trim(),
         harga: String(prod.harga || '').trim(),
+        satuanHarga: String(prod.satuanHarga || '').trim(),
         jenisProduk: normalizeJenisProdukLabel(prod.jenisProduk || pendingItem.jenisProduk),
         statusHalal: normalizeStatusHalal(prod.statusHalal ?? pendingItem.statusHalal),
         fotoUrl: String(prod.fotoUrl || '').trim(),
@@ -1180,12 +1197,24 @@ export function detectMarketplace(url: string): StoreLinkInfo {
   return parseStoreLink(url);
 }
 
-export function normalizeWhatsAppNumber(phone: string): string {
-  const digits = String(phone || '').replace(/[^0-9]/g, '');
+/**
+ * Normalisasi nomor WhatsApp ke format internasional Indonesia (`62...`):
+ * - Hapus seluruh karakter selain angka
+ * - Jika diawali `0`, ubah `0` di depan menjadi `62`
+ * - Jika diawali `8`, tambahkan `62` di depan
+ * - Jika sudah diawali `62`, biarkan tetap `62...`
+ */
+export function normalizeWaNumber(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
   if (digits.startsWith('62')) return digits;
   if (digits.startsWith('0')) return `62${digits.slice(1)}`;
-  return `62${digits}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
+export function normalizeWhatsAppNumber(phone: string): string {
+  return normalizeWaNumber(phone);
 }
 
 export function formatWhatsAppLink(phone: string, umkmName: string, productName?: string): string {
@@ -1208,16 +1237,72 @@ export function formatWhatsAppProductOrderLink(
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
 
-export function formatHargaProduk(hargaStr?: string): string {
+export const SATUAN_HARGA_JASA_OPTIONS = [
+  'per hari',
+  'per jam',
+  'per paket',
+  'per layanan',
+] as const;
+
+export const SATUAN_HARGA_NON_JASA_OPTIONS = [
+  'per pcs',
+  'per porsi',
+  'per paket',
+  'per kg',
+] as const;
+
+export function getSatuanHargaSuggestions(jenisProduk?: string): readonly string[] {
+  const normalized = normalizeJenisProdukLabel(jenisProduk).toLowerCase();
+  return normalized === 'jasa' ? SATUAN_HARGA_JASA_OPTIONS : SATUAN_HARGA_NON_JASA_OPTIONS;
+}
+
+export function formatSatuanHargaDisplay(satuanHarga?: string): string {
+  if (!satuanHarga || !satuanHarga.trim()) return '';
+  return satuanHarga
+    .trim()
+    .replace(/^\/\s*/, '')
+    .replace(/^per\s+/i, '')
+    .trim();
+}
+
+export function isSatuanHari(satuanHarga?: string): boolean {
+  return Boolean(satuanHarga && satuanHarga.toLowerCase().includes('hari'));
+}
+
+export function formatOrderQtyLabel(
+  qty: number,
+  isJasa: boolean,
+  satuanHarga?: string
+): string {
+  if (isSatuanHari(satuanHarga)) {
+    return `${qty} hari`;
+  }
+  return isJasa ? `${qty}x` : `${qty} pcs`;
+}
+
+export function formatHargaProduk(hargaStr?: string, satuanHarga?: string): string {
   if (!hargaStr || !hargaStr.trim()) return '';
   const trimmed = hargaStr.trim();
+  let formatted = trimmed;
   if (/^\d+$/.test(trimmed)) {
     const num = Number(trimmed);
     if (!Number.isNaN(num) && num > 0) {
-      return `Rp ${num.toLocaleString('id-ID')}`;
+      formatted = `Rp ${num.toLocaleString('id-ID')}`;
     }
   }
-  return trimmed;
+  const unitDisplay = formatSatuanHargaDisplay(satuanHarga);
+  if (unitDisplay) {
+    const lowerFormatted = formatted.toLowerCase();
+    const alreadyHasUnit =
+      lowerFormatted.includes('/') ||
+      new RegExp(`\\bper\\s+${unitDisplay.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(
+        lowerFormatted
+      );
+    if (!alreadyHasUnit) {
+      return `${formatted} / ${unitDisplay}`;
+    }
+  }
+  return formatted;
 }
 
 /**
@@ -1274,6 +1359,7 @@ export type UmkmDeliveryMethod = 'pickup' | 'delivery';
 export interface UmkmOrderLineItem {
   nama: string;
   harga?: string;
+  satuanHarga?: string;
   qty: number;
 }
 
@@ -1282,6 +1368,20 @@ export interface UmkmWhatsAppOrderParams {
   orderItems: UmkmOrderLineItem[];
   deliveryMethod: UmkmDeliveryMethod;
   requestShareLocation: boolean;
+  catatanPembeli?: string;
+}
+
+export function isUmkmJasa(store: Pick<UmkmItem, 'jenisProduk' | 'kategoriList'>): boolean {
+  const normalizedMain = normalizeJenisProdukLabel(store.jenisProduk).toLowerCase();
+  if (normalizedMain === 'jasa') return true;
+  if (
+    store.kategoriList &&
+    store.kategoriList.length === 1 &&
+    normalizeJenisProdukLabel(store.kategoriList[0]).toLowerCase() === 'jasa'
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function buildUmkmWhatsAppOrderUrl({
@@ -1289,10 +1389,12 @@ export function buildUmkmWhatsAppOrderUrl({
   orderItems,
   deliveryMethod,
   requestShareLocation,
+  catatanPembeli,
 }: UmkmWhatsAppOrderParams): string {
   const cleanPhone = normalizeWhatsAppNumber(store.nomorWhatsApp);
   if (!cleanPhone) return '';
 
+  const isJasa = isUmkmJasa(store);
   const categoryLabel = normalizeJenisProdukLabel(store.jenisProduk);
   const halalSuffix =
     store.statusHalal === 'halal'
@@ -1303,6 +1405,7 @@ export function buildUmkmWhatsAppOrderUrl({
 
   const validLines = orderItems.filter((item) => item.qty > 0);
   const totalItems = validLines.reduce((acc, item) => acc + item.qty, 0);
+  const cleanNote = (catatanPembeli || '').trim();
 
   let allHaveExactPrice = validLines.length > 0;
   let totalRupiah = 0;
@@ -1315,10 +1418,49 @@ export function buildUmkmWhatsAppOrderUrl({
       totalRupiah += unitPrice * item.qty;
     }
     const priceDisplay = item.harga?.trim()
-      ? formatHargaProduk(item.harga)
+      ? formatHargaProduk(item.harga, item.satuanHarga)
       : 'Harga sesuai konfirmasi';
-    return `${idx + 1}. ${item.nama} — ${item.qty} pcs (${priceDisplay})`;
+    const qtyLabel = formatOrderQtyLabel(item.qty, isJasa, item.satuanHarga);
+    return `${idx + 1}. ${item.nama} — ${qtyLabel} (${priceDisplay})`;
   });
+
+  if (isJasa) {
+    const totalLabel =
+      allHaveExactPrice && totalRupiah > 0
+        ? `Rp ${totalRupiah.toLocaleString('id-ID')}`
+        : 'Menyesuaikan konfirmasi penyedia jasa';
+
+    const methodLabel =
+      deliveryMethod === 'delivery'
+        ? 'Layanan Panggilan / Penjemputan'
+        : 'Datang ke Lokasi';
+
+    let closingLine = '';
+    if (deliveryMethod === 'pickup') {
+      closingLine = requestShareLocation
+        ? 'Mohon info ketersediaan jadwal serta kirimkan Share Lokasi (Google Maps) alamat lokasi usaha. Terima kasih!'
+        : 'Mohon info ketersediaan jadwal serta detail layanannya. Terima kasih!';
+    } else {
+      closingLine =
+        'Mohon info ketersediaan jadwal serta rincian biaya penjemputan/kunjungan ke lokasi saya. Terima kasih!';
+    }
+
+    const lines = [
+      `Halo Kak/Bapak/Ibu pengelola *${store.namaUmkm}*, saya tertarik menggunakan layanan dari Portal UMKM Kelurahan Mangga:`,
+      '',
+      '• Kategori: Jasa',
+      '• Rincian Layanan:',
+      ...formattedLines,
+      `• Estimasi Biaya: *${totalLabel}*`,
+      `• Metode Layanan: ${methodLabel}`,
+    ];
+    if (cleanNote) {
+      lines.push(`• Catatan: ${cleanNote}`);
+    }
+    lines.push('', closingLine);
+
+    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
+  }
 
   const totalLabel =
     allHaveExactPrice && totalRupiah > 0
@@ -1345,7 +1487,7 @@ export function buildUmkmWhatsAppOrderUrl({
       'Mohon info ketersediaan, estimasi biaya ongkir (ditanggung pembeli), dan waktu pengirimannya. Terima kasih!';
   }
 
-  const message = [
+  const lines = [
     `Halo Kak/Bapak/Ibu owner *${store.namaUmkm}*, saya ingin memesan dari Portal UMKM Kelurahan Mangga:`,
     '',
     `• Jenis Produk: ${categoryLabel}${halalSuffix}`,
@@ -1354,10 +1496,33 @@ export function buildUmkmWhatsAppOrderUrl({
     `• Total Jumlah Pesanan: ${totalItems} item`,
     totalLine,
     methodLine,
-    '',
-    closingLine,
-  ].join('\n');
+  ];
+  if (cleanNote) {
+    lines.push(`• Catatan: ${cleanNote}`);
+  }
+  lines.push('', closingLine);
 
-  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
+/**
+ * Membangun tautan WhatsApp konfirmasi verifikasi & tayang untuk dikirim Lurah kepada pemilik UMKM.
+ */
+export function buildUmkmApprovalWhatsAppUrl(
+  store: Pick<UmkmItem, 'namaUmkm' | 'nomorWhatsApp'>
+): string {
+  const cleanPhone = normalizeWaNumber(store.nomorWhatsApp);
+  if (!cleanPhone) return '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const portalUrl = `${origin}/umkm?fokus=umkm`;
+  const lines = [
+    `Halo Bapak/Ibu pemilik usaha *${store.namaUmkm}*, selamat! Pendaftaran usaha Anda telah diverifikasi dan kini resmi tayang di *Portal UMKM Kelurahan Mangga*.`,
+    '',
+    'Silakan lihat etalase usaha Anda dan bagikan link berikut kepada pelanggan:',
+    portalUrl,
+    '',
+    'Terima kasih telah bergabung. Mari tumbuh bersama! — Pemerintah Kelurahan Mangga',
+  ];
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 

@@ -4,6 +4,8 @@
  * Safely handles browser / Web Notifications with permission requests and fallback.
  */
 
+import { APP_LOGO_LOCAL } from '../constants/branding';
+
 export const requestNotificationPermission = async (): Promise<NotificationPermission> => {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'denied';
@@ -25,8 +27,8 @@ export const showSafeNotification = (title: string = 'SI-MANGGA', options?: Noti
   if (Notification.permission === 'granted') {
     try {
       new Notification(title, {
-        icon: '/logo-pemko-96.png',
-        badge: '/icon-192.png',
+        icon: APP_LOGO_LOCAL,
+        badge: APP_LOGO_LOCAL,
         ...options,
       });
     } catch (e) {
@@ -37,8 +39,8 @@ export const showSafeNotification = (title: string = 'SI-MANGGA', options?: Noti
       if (permission === 'granted') {
         try {
           new Notification(title, {
-            icon: '/logo-pemko-96.png',
-            badge: '/icon-192.png',
+            icon: APP_LOGO_LOCAL,
+            badge: APP_LOGO_LOCAL,
             ...options,
           });
         } catch {}

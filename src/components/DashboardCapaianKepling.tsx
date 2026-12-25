@@ -99,8 +99,10 @@ import {
 import { TitikRumahBangunan, RuasJalanLingkungan, LingkunganPolygon } from '../types';
 import { VirtualList } from './VirtualList';
 import {
-  AVAILABLE_PBB_YEARS,
-  DEFAULT_PBB_YEAR,
+  getCurrentWibYear,
+  getSelectablePbbYears,
+  getEffectivePbbStatus,
+  getEffectivePbbTglBayar,
   getLocalSpptForYear,
   getPbbSpptFromIndexedDb,
   computePbbOverview,
@@ -449,17 +451,10 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
   const [isModalEditOpen, setIsModalEditOpen] = useState(false);
   const [editingKepling, setEditingKepling] = useState<UserAccount | null>(null);
 
-  // Real-time SPPT & Realisasi PBB State
-  const [pbbYear, setPbbYear] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('sikepling_pbb_selected_year');
-      if (saved) {
-        const num = parseInt(saved, 10);
-        if (AVAILABLE_PBB_YEARS.includes(num)) return num;
-      }
-    } catch {}
-    return DEFAULT_PBB_YEAR;
-  });
+  // Real-time SPPT & Realisasi PBB State (otomatis mengikuti tahun berjalan zona waktu WIB / Asia/Jakarta)
+  const currentWibYear = useMemo(() => getCurrentWibYear(), []);
+  const selectableYears = useMemo(() => getSelectablePbbYears(currentWibYear), [currentWibYear]);
+  const [pbbYear, setPbbYear] = useState<number>(() => getCurrentWibYear());
   const [spptList, setSpptList] = useState<SpptPbbItem[]>(() => getLocalSpptForYear(pbbYear));
   const [isSyncingPbb, setIsSyncingPbb] = useState(false);
 
@@ -721,10 +716,11 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     if (isCumulativePeriod) {
       return spptList;
     }
+    const yearKey = String(pbbYear);
     return spptList.map((item) => {
-      if (item.status !== 'Sudah Bayar') return item;
+      if (getEffectivePbbStatus(item, pbbYear) !== 'Sudah Bayar') return item;
       // Cek apakah tanggal pembayaran jatuh ke dalam periode aktif
-      const dateIso = item.tglBayar || (item.updatedAt ? item.updatedAt.split('T')[0] : '');
+      const dateIso = getEffectivePbbTglBayar(item, pbbYear) || (item.updatedAt ? item.updatedAt.split('T')[0] : '');
       const isInPeriod = dateIso ? checkDateInPeriod(dateIso, period, now) : false;
       if (isInPeriod) {
         return item;
@@ -734,9 +730,21 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
         ...item,
         status: 'Belum Bayar' as const,
         jumlahBayar: null,
+        riwayatStatus: {
+          ...(item.riwayatStatus || {}),
+          [yearKey]: 'Belum Bayar',
+        },
+        riwayatBayar: {
+          ...(item.riwayatBayar || {}),
+          [yearKey]: {
+            ...(item.riwayatBayar?.[yearKey] || {}),
+            jumlahBayar: null,
+            tglBayar: null,
+          },
+        },
       };
     });
-  }, [spptList, period, isCumulativePeriod, now]);
+  }, [spptList, pbbYear, period, isCumulativePeriod, now]);
 
   const periodPbbOverview = useMemo(() => {
     if (isCumulativePeriod) return pbbOverview;
@@ -2737,9 +2745,9 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                       }}
                       className="bg-transparent text-emerald-800 text-xs font-black focus:outline-none cursor-pointer"
                     >
-                      {AVAILABLE_PBB_YEARS.map((yr) => (
+                      {selectableYears.map((yr) => (
                         <option key={yr} value={yr} className="bg-white text-slate-900 font-bold">
-                          {yr}
+                          {yr} {yr === currentWibYear ? '(Aktif WIB)' : ''}
                         </option>
                       ))}
                     </select>

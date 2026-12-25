@@ -37,10 +37,12 @@ import { JenisProdukUmkm, UmkmItem, UserAccount } from '../types';
 import {
   JENIS_PRODUK_OPTIONS,
   MAX_UMKM_PRODUCTS,
+  buildUmkmApprovalWhatsAppUrl,
   compressUmkmPhotoFile,
   deleteUmkmItemServer,
   findMatchingApprovedStore,
   formatHargaProduk,
+  getSatuanHargaSuggestions,
   getUmkmCoverPhoto,
   getUmkmDisplayPrice,
   getUmkmProducts,
@@ -52,7 +54,7 @@ import {
   mergePendingProductsToExistingStore,
   normalizeJenisProdukLabel,
   normalizeStatusHalal,
-  normalizeWhatsAppNumber,
+  normalizeWaNumber,
   parseStoreLink,
   replaceExistingStoreWithPending,
   saveUmkmItemServer,
@@ -61,6 +63,7 @@ import {
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { StoreLinkIcon } from './StoreLinkIcon';
+import { toProperCase, toUpperClean } from '../utils/textFormat';
 
 interface UmkmInternalPanelProps {
   currentUser: UserAccount;
@@ -71,6 +74,7 @@ interface ProductDraft {
   key: string;
   nama: string;
   harga: string;
+  satuanHarga: string;
   fotoUrl: string;
   fotoSizeKb: number;
   isCompressing: boolean;
@@ -81,6 +85,7 @@ function createEmptyProduct(): ProductDraft {
     key: `prod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     nama: '',
     harga: '',
+    satuanHarga: '',
     fotoUrl: '',
     fotoSizeKb: 0,
     isCompressing: false,
@@ -105,6 +110,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   const [editingItem, setEditingItem] = useState<UmkmItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; isReject: boolean } | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [approvedBannerItem, setApprovedBannerItem] = useState<UmkmItem | null>(null);
 
   // Form State — Blok 1 Profil Usaha
   const [namaUmkm, setNamaUmkm] = useState('');
@@ -238,6 +244,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
             key: `edit_${item.id}_${idx}_${Date.now()}`,
             nama: p.nama,
             harga: p.harga || '',
+            satuanHarga: p.satuanHarga || '',
             fotoUrl: p.fotoUrl || '',
             fotoSizeKb: 0,
             isCompressing: false,
@@ -273,7 +280,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
 
   const handleProductFieldChange = (
     key: string,
-    field: 'nama' | 'harga',
+    field: 'nama' | 'harga' | 'satuanHarga',
     value: string
   ) => {
     setProdukDrafts((prev) =>
@@ -364,8 +371,9 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     }
 
     const produkList = produkDrafts.map((p) => ({
-      nama: p.nama.trim(),
+      nama: toProperCase(p.nama),
       harga: p.harga.trim(),
+      satuanHarga: p.satuanHarga.trim(),
       fotoUrl: p.fotoUrl || '',
     }));
     const firstProd = produkList[0];
@@ -408,8 +416,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       id: editingItem
         ? editingItem.id
         : `umkm_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      namaUmkm: namaUmkm.trim(),
-      namaPemilik: namaPemilik.trim(),
+      namaUmkm: toUpperClean(namaUmkm),
+      namaPemilik: toProperCase(namaPemilik),
       jenisProduk,
       kategoriList: mergedKategoriList,
       jumlahProduk: produkList.length + oldExtraCount,
@@ -421,9 +429,10 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
           : '',
       namaProduk: firstProd.nama,
       harga: firstProd.harga || '',
+      satuanHarga: firstProd.satuanHarga || '',
       lingkungan,
-      alamatLengkap: alamatLengkap.trim(),
-      nomorWhatsApp: normalizeWhatsAppNumber(nomorWhatsApp),
+      alamatLengkap: toProperCase(alamatLengkap),
+      nomorWhatsApp: normalizeWaNumber(nomorWhatsApp),
       tautanTokoOnline: tautanTokoOnline.trim() || '',
       fotoToko: fotoToko || '',
       fotoUrl: firstProd.fotoUrl || '',
@@ -475,6 +484,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setBusyActionId(null);
 
     if (res.success) {
+      setApprovedBannerItem(item);
       onShowToast(`UMKM "${item.namaUmkm}" disetujui & langsung tayang di /umkm.`, 'success');
     } else {
       const code = res.error?.code || 'firestore-error';
@@ -641,6 +651,51 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Notifikasi Aksi Cepat "Kabari via WA" tepat setelah Lurah menyetujui UMKM */}
+      {isLurah && approvedBannerItem && (() => {
+        const waNotifyUrl = buildUmkmApprovalWhatsAppUrl(approvedBannerItem);
+        return (
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="p-2 rounded-xl bg-emerald-100 text-emerald-700 shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </span>
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-bold text-emerald-950">
+                  Usaha &ldquo;{approvedBannerItem.namaUmkm}&rdquo; resmi tayang!
+                </p>
+                <p className="text-xs text-emerald-800">
+                  {waNotifyUrl
+                    ? 'Kirim pesan selamat dan tautan etalase langsung kepada pemilik usaha melalui WhatsApp.'
+                    : 'Nomor WhatsApp pemilik belum tersedia untuk dikirim notifikasi.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {waNotifyUrl && (
+                <a
+                  href={waNotifyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#1fb657] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors whitespace-nowrap"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0 fill-current" />
+                  <span>Kabari via WA</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setApprovedBannerItem(null)}
+                className="p-2 rounded-xl hover:bg-emerald-100 text-emerald-800 cursor-pointer"
+                aria-label="Tutup notifikasi"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Filter Tabs + Pencarian */}
       <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-4">
@@ -986,23 +1041,40 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                             </>
                           ) : null}
 
-                          {/* Tombol pada tab Sudah Tayang khusus Lurah: Sembunyikan */}
-                          {isLurah && !pending && !hidden && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleHideStore(item)}
-                              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                              title="Sembunyikan dari katalog publik"
-                            >
-                              {isBusy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                              <span>Sembunyikan</span>
-                            </button>
-                          )}
+                          {/* Tombol pada tab Sudah Tayang khusus Lurah: Kabari via WA & Sembunyikan */}
+                          {isLurah && !pending && !hidden && (() => {
+                            const waNotifyUrl = buildUmkmApprovalWhatsAppUrl(item);
+                            return (
+                              <>
+                                {waNotifyUrl && (
+                                  <a
+                                    href={waNotifyUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1fb657] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
+                                    title={`Kirim kabar tayang ke pemilik ${item.namaUmkm} via WhatsApp`}
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5 shrink-0 fill-current" />
+                                    <span>Kabari via WA</span>
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleHideStore(item)}
+                                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                  title="Sembunyikan dari katalog publik"
+                                >
+                                  {isBusy ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                                  )}
+                                  <span>Sembunyikan</span>
+                                </button>
+                              </>
+                            );
+                          })()}
 
                           {/* Tombol pada tab Disembunyikan khusus Lurah: Tayangkan Kembali & Hapus Permanen */}
                           {isLurah && hidden && (
@@ -1124,9 +1196,10 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                       type="text"
                       value={namaUmkm}
                       onChange={(e) => setNamaUmkm(e.target.value)}
+                      onBlur={() => setNamaUmkm((prev) => toUpperClean(prev))}
                       placeholder="Contoh: Dapur Kue Mak Itam"
                       required
-                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm placeholder:normal-case uppercase focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
                     />
                   </div>
 
@@ -1138,9 +1211,10 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                       type="text"
                       value={namaPemilik}
                       onChange={(e) => setNamaPemilik(e.target.value)}
+                      onBlur={() => setNamaPemilik((prev) => toProperCase(prev))}
                       placeholder="Contoh: Ibu Siti Aminah"
                       required
-                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm placeholder:normal-case capitalize focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
                     />
                   </div>
                 </div>
@@ -1281,9 +1355,10 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                     type="text"
                     value={alamatLengkap}
                     onChange={(e) => setAlamatLengkap(e.target.value)}
+                    onBlur={() => setAlamatLengkap((prev) => toProperCase(prev))}
                     placeholder="Contoh: Jl. Tembakau Raya No. 42"
                     required
-                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm placeholder:normal-case capitalize focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
                   />
                 </div>
 
@@ -1298,7 +1373,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                       onChange={(e) => setNomorWhatsApp(e.target.value)}
                       onBlur={() => {
                         if (nomorWhatsApp.trim()) {
-                          setNomorWhatsApp(normalizeWhatsAppNumber(nomorWhatsApp));
+                          setNomorWhatsApp(normalizeWaNumber(nomorWhatsApp));
                         }
                       }}
                       placeholder="0812xxxxxxxx"
@@ -1435,9 +1510,12 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                           onChange={(e) =>
                             handleProductFieldChange(prod.key, 'nama', e.target.value)
                           }
+                          onBlur={() =>
+                            handleProductFieldChange(prod.key, 'nama', toProperCase(prod.nama))
+                          }
                           placeholder="Nama produk (wajib)"
                           required
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-sm placeholder:normal-case capitalize focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
                         />
                         <input
                           type="text"
@@ -1449,6 +1527,55 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                           className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
                         />
                       </div>
+
+                      {(() => {
+                        const isJasaCat =
+                          normalizeJenisProdukLabel(jenisProduk).toLowerCase() === 'jasa';
+                        const suggestions = getSatuanHargaSuggestions(jenisProduk);
+                        return (
+                          <div className="space-y-1.5">
+                            <input
+                              type="text"
+                              value={prod.satuanHarga}
+                              onChange={(e) =>
+                                handleProductFieldChange(prod.key, 'satuanHarga', e.target.value)
+                              }
+                              placeholder={
+                                isJasaCat
+                                  ? 'Satuan harga (opsional, misal: per hari)'
+                                  : 'Satuan harga (opsional, misal: per porsi)'
+                              }
+                              className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                            />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {suggestions.map((unit) => {
+                                const active =
+                                  prod.satuanHarga.trim().toLowerCase() === unit.toLowerCase();
+                                return (
+                                  <button
+                                    key={unit}
+                                    type="button"
+                                    onClick={() =>
+                                      handleProductFieldChange(
+                                        prod.key,
+                                        'satuanHarga',
+                                        active ? '' : unit
+                                      )
+                                    }
+                                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                                      active
+                                        ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0F766E] hover:text-[#0F766E]'
+                                    }`}
+                                  >
+                                    {unit}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <div className="flex items-center gap-3">
                         <div className="w-12 h-12 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">

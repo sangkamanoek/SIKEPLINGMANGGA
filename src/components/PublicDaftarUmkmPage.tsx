@@ -21,17 +21,21 @@ import {
 import bannerImg from '../assets/images/umkm_mangga_banner_1798112538230.jpg';
 import { BrandLogo } from './BrandLogo';
 import { StoreLinkIcon } from './StoreLinkIcon';
+import { UmkmTransactionWarning } from './UmkmTransactionWarning';
 import { JenisProdukUmkm, UmkmItem } from '../types';
 import {
   JENIS_PRODUK_OPTIONS,
   MAX_UMKM_PRODUCTS,
   compressUmkmPhotoFile,
+  getSatuanHargaSuggestions,
   isFoodOrHerbalCategory,
-  normalizeWhatsAppNumber,
+  normalizeJenisProdukLabel,
+  normalizeWaNumber,
   parseStoreLink,
   saveUmkmItemServer,
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
+import { toProperCase, toUpperClean } from '../utils/textFormat';
 
 interface PublicDaftarUmkmPageProps {
   onBackToUmkm: () => void;
@@ -42,6 +46,7 @@ interface ProductDraft {
   key: string;
   nama: string;
   harga: string;
+  satuanHarga: string;
   fotoUrl: string;
   fotoSizeKb: number;
   isCompressing: boolean;
@@ -52,6 +57,7 @@ function createEmptyProduct(): ProductDraft {
     key: `prod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     nama: '',
     harga: '',
+    satuanHarga: '',
     fotoUrl: '',
     fotoSizeKb: 0,
     isCompressing: false,
@@ -90,7 +96,7 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
   const [bannerLoadError, setBannerLoadError] = useState(false);
 
   const parsedStore = tautanTokoOnline.trim() ? parseStoreLink(tautanTokoOnline) : null;
-  const formattedWaPreview = nomorWhatsApp.trim() ? normalizeWhatsAppNumber(nomorWhatsApp) : '';
+  const formattedWaPreview = nomorWhatsApp.trim() ? normalizeWaNumber(nomorWhatsApp) : '';
   const requiresHalalChoice = jenisProduk ? isFoodOrHerbalCategory(jenisProduk) : false;
 
   const handleJenisProdukChange = (nextJenis: JenisProdukUmkm | '') => {
@@ -127,7 +133,7 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
 
   const handleProductFieldChange = (
     key: string,
-    field: 'nama' | 'harga',
+    field: 'nama' | 'harga' | 'satuanHarga',
     value: string
   ) => {
     setProdukDrafts((prev) =>
@@ -230,7 +236,7 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
       setErrorMsg('Alamat Lengkap wajib diisi.');
       return;
     }
-    const normalizedWa = normalizeWhatsAppNumber(nomorWhatsApp);
+    const normalizedWa = normalizeWaNumber(nomorWhatsApp);
     if (!normalizedWa || normalizedWa.length < 10) {
       setErrorMsg('Mohon masukkan Nomor WhatsApp aktif yang valid.');
       return;
@@ -254,8 +260,9 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     }
 
     const produkList = produkDrafts.map((p) => ({
-      nama: p.nama.trim(),
+      nama: toProperCase(p.nama),
       harga: p.harga.trim(),
+      satuanHarga: p.satuanHarga.trim(),
       fotoUrl: p.fotoUrl,
     }));
 
@@ -265,8 +272,8 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
 
     const payload: UmkmItem = {
       id: generatedId,
-      namaUmkm: namaUmkm.trim(),
-      namaPemilik: namaPemilik.trim(),
+      namaUmkm: toUpperClean(namaUmkm),
+      namaPemilik: toProperCase(namaPemilik),
       jenisProduk,
       statusHalal:
         halalChoice === 'halal'
@@ -276,8 +283,9 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
           : '',
       namaProduk: firstProd.nama,
       harga: firstProd.harga || '',
+      satuanHarga: firstProd.satuanHarga || '',
       lingkungan,
-      alamatLengkap: alamatLengkap.trim(),
+      alamatLengkap: toProperCase(alamatLengkap),
       nomorWhatsApp: normalizedWa,
       tautanTokoOnline: tautanTokoOnline.trim() || '',
       fotoToko: fotoToko || '',
@@ -443,9 +451,10 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                     type="text"
                     value={namaUmkm}
                     onChange={(e) => setNamaUmkm(e.target.value)}
+                    onBlur={() => setNamaUmkm((prev) => toUpperClean(prev))}
                     placeholder="Contoh: Dapur Kue Mak Itam"
                     required
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 placeholder:normal-case uppercase focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
                   />
                 </div>
 
@@ -457,9 +466,10 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                     type="text"
                     value={namaPemilik}
                     onChange={(e) => setNamaPemilik(e.target.value)}
+                    onBlur={() => setNamaPemilik((prev) => toProperCase(prev))}
                     placeholder="Contoh: Ibu Siti Aminah"
                     required
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 placeholder:normal-case capitalize focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
                   />
                 </div>
               </div>
@@ -593,9 +603,10 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                   rows={2}
                   value={alamatLengkap}
                   onChange={(e) => setAlamatLengkap(e.target.value)}
+                  onBlur={() => setAlamatLengkap((prev) => toProperCase(prev))}
                   placeholder="Contoh: Jl. Tembakau Raya No. 42, Perumnas Simalingkar"
                   required
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 placeholder:normal-case capitalize focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
                 />
               </div>
 
@@ -609,7 +620,7 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                   onChange={(e) => setNomorWhatsApp(e.target.value)}
                   onBlur={() => {
                     if (nomorWhatsApp.trim()) {
-                      setNomorWhatsApp(normalizeWhatsAppNumber(nomorWhatsApp));
+                      setNomorWhatsApp(normalizeWaNumber(nomorWhatsApp));
                     }
                   }}
                   placeholder="0812xxxxxxxx"
@@ -768,9 +779,12 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                           onChange={(e) =>
                             handleProductFieldChange(prod.key, 'nama', e.target.value)
                           }
+                          onBlur={() =>
+                            handleProductFieldChange(prod.key, 'nama', toProperCase(prod.nama))
+                          }
                           placeholder="Contoh: Kue Lapis Legit Medan"
                           required
-                          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 placeholder:normal-case capitalize focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
                         />
                       </div>
 
@@ -784,11 +798,60 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                           onChange={(e) =>
                             handleProductFieldChange(prod.key, 'harga', e.target.value)
                           }
-                          placeholder="Contoh: 25000 atau Rp 25.000 / box"
+                          placeholder="Contoh: 25000 atau Rp 25.000"
                           className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E] tabular-nums"
                         />
                       </div>
                     </div>
+
+                    {(() => {
+                      const isJasaCat =
+                        normalizeJenisProdukLabel(jenisProduk).toLowerCase() === 'jasa';
+                      const suggestions = getSatuanHargaSuggestions(jenisProduk);
+                      return (
+                        <div className="space-y-2">
+                          <label className="block text-sm font-semibold text-slate-800">
+                            Satuan Harga{' '}
+                            <span className="font-normal text-slate-400">(Opsional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={prod.satuanHarga}
+                            onChange={(e) =>
+                              handleProductFieldChange(prod.key, 'satuanHarga', e.target.value)
+                            }
+                            placeholder={isJasaCat ? 'misal: per hari' : 'misal: per porsi'}
+                            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                          />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {suggestions.map((unit) => {
+                              const active =
+                                prod.satuanHarga.trim().toLowerCase() === unit.toLowerCase();
+                              return (
+                                <button
+                                  key={unit}
+                                  type="button"
+                                  onClick={() =>
+                                    handleProductFieldChange(
+                                      prod.key,
+                                      'satuanHarga',
+                                      active ? '' : unit
+                                    )
+                                  }
+                                  className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                                    active
+                                      ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0F766E] hover:text-[#0F766E]'
+                                  }`}
+                                >
+                                  {unit}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     <div className="space-y-2">
                       <label className="block text-sm font-semibold text-slate-800">
@@ -880,6 +943,8 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                   <span className="break-words">{errorMsg}</span>
                 </div>
               )}
+
+              <UmkmTransactionWarning />
 
               <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
                 <button

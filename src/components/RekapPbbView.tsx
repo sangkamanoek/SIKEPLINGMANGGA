@@ -73,8 +73,14 @@ import {
   Cell,
 } from 'recharts';
 import {
-  AVAILABLE_PBB_YEARS,
-  DEFAULT_PBB_YEAR,
+  getCurrentWibYear,
+  getSelectablePbbYears,
+  getEffectivePbbStatus,
+  isEffectivePbbBermasalah,
+  getEffectivePbbJumlahBayar,
+  getEffectivePbbTglBayar,
+  buildPbbAnnualStatusUpdate,
+  updatePbbStatusForYearInFirestore,
   getLocalSpptForYear,
   saveLocalSpptForYear,
   savePbbSpptToFirestore,
@@ -116,19 +122,10 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
   // Allow Kepala Lingkungan (Kepling) to edit SPPT details and move NOP to correct Lingkungan
   const canEditWp = canManageWp || isKepling;
 
-  // Year State (Default to 2026)
-  const [selectedYear, setSelectedYear] = useState<number>(() => {
-    try {
-      const savedYear = localStorage.getItem('sikepling_pbb_selected_year');
-      if (savedYear) {
-        const num = parseInt(savedYear, 10);
-        if (AVAILABLE_PBB_YEARS.includes(num)) return num;
-      }
-    } catch {
-      // ignore
-    }
-    return DEFAULT_PBB_YEAR;
-  });
+  // Year State (otomatis mengikuti tahun berjalan zona waktu WIB / Asia/Jakarta)
+  const currentWibYear = useMemo(() => getCurrentWibYear(), []);
+  const selectableYears = useMemo(() => getSelectablePbbYears(currentWibYear), [currentWibYear]);
+  const [selectedYear, setSelectedYear] = useState<number>(() => getCurrentWibYear());
 
   const [isSyncingFirestore, setIsSyncingFirestore] = useState<boolean>(false);
 
@@ -250,14 +247,14 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       const match = firestoreMap.get(item.id);
       if (!match) return true; // Added locally, not on server
       return (
-        match.status !== item.status ||
+        getEffectivePbbStatus(match, selectedYear) !== getEffectivePbbStatus(item, selectedYear) ||
         match.namaWp !== item.namaWp ||
         match.lingkungan !== item.lingkungan ||
-        Boolean(match.isBermasalah) !== Boolean(item.isBermasalah) ||
+        isEffectivePbbBermasalah(match, selectedYear) !== isEffectivePbbBermasalah(item, selectedYear) ||
         (match.masalahNote || '') !== (item.masalahNote || '')
       ); // Modified locally, not synced
     });
-  }, [spptList, lastFirestoreItemsRef.current]);
+  }, [spptList, selectedYear, lastFirestoreItemsRef.current]);
 
   // Toast notification trigger for unsynced data
   const prevUnsyncedCountRef = React.useRef<number>(0);
@@ -725,21 +722,29 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       finalNote = customMasalahText.trim();
     }
 
-    const updatedItem: SpptPbbItem = {
-      ...bermasalahTargetItem,
-      isBermasalah: true,
-      masalahNote: finalNote,
-      updatedAt: new Date().toISOString(),
-    };
-
     const prevItem = bermasalahTargetItem;
-    setSpptList((prev) =>
-      prev.map((i) => (i.id === prevItem.id ? updatedItem : i))
+    const { updatedItem: optimisticItem } = buildPbbAnnualStatusUpdate(
+      prevItem,
+      selectedYear,
+      'Bermasalah',
+      {
+        masalahNote: finalNote,
+        updatedBy: activeAccount?.nama || activeAccount?.id || '',
+      }
     );
-    savePbbSpptToFirestore(updatedItem, selectedYear)
-      .then(() => {
+    setSpptList((prev) =>
+      prev.map((i) => (i.id === prevItem.id ? optimisticItem : i))
+    );
+    updatePbbStatusForYearInFirestore(prevItem, selectedYear, 'Bermasalah', {
+      masalahNote: finalNote,
+      updatedBy: activeAccount?.nama || activeAccount?.id || '',
+    })
+      .then((savedItem) => {
+        setSpptList((prev) =>
+          prev.map((i) => (i.id === prevItem.id ? savedItem : i))
+        );
         notify(
-          `NOP ${prevItem.nop} (${prevItem.namaWp}) ditandai BERMASALAH: "${finalNote}".`,
+          `NOP ${prevItem.nop} (${prevItem.namaWp}) ditandai BERMASALAH: "${finalNote}" (berlaku lintas tahun).`,
           'info'
         );
       })
@@ -754,17 +759,48 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
   const handleClearBermasalahFromModal = () => {
     if (!bermasalahTargetItem) return;
     const prevItem = bermasalahTargetItem;
-    const updatedItem: SpptPbbItem = {
-      ...prevItem,
-      isBermasalah: false,
-      masalahNote: '',
-      updatedAt: new Date().toISOString(),
-    };
-    setSpptList((prev) =>
-      prev.map((i) => (i.id === prevItem.id ? updatedItem : i))
+    const preservedStatus =
+      prevItem.riwayatStatus?.[String(selectedYear)] &&
+      prevItem.riwayatStatus[String(selectedYear)] !== 'Bermasalah'
+        ? (prevItem.riwayatStatus[String(selectedYear)] as 'Sudah Bayar' | 'Belum Bayar')
+        : selectedYear === 2026 && (prevItem.status === 'Sudah Bayar' || prevItem.status === 'LUNAS')
+        ? 'Sudah Bayar'
+        : 'Belum Bayar';
+    const preservedBayar = prevItem.riwayatBayar?.[String(selectedYear)];
+    const { updatedItem: optimisticItem } = buildPbbAnnualStatusUpdate(
+      prevItem,
+      selectedYear,
+      preservedStatus,
+      {
+        jumlahBayar:
+          preservedStatus === 'Sudah Bayar'
+            ? preservedBayar?.jumlahBayar ?? prevItem.jumlahBayar ?? prevItem.pbbTerutang
+            : null,
+        tglBayar:
+          preservedStatus === 'Sudah Bayar'
+            ? preservedBayar?.tglBayar ?? prevItem.tglBayar ?? null
+            : null,
+        updatedBy: activeAccount?.nama || activeAccount?.id || '',
+      }
     );
-    savePbbSpptToFirestore(updatedItem, selectedYear)
-      .then(() => {
+    setSpptList((prev) =>
+      prev.map((i) => (i.id === prevItem.id ? optimisticItem : i))
+    );
+    updatePbbStatusForYearInFirestore(prevItem, selectedYear, preservedStatus, {
+      jumlahBayar:
+        preservedStatus === 'Sudah Bayar'
+          ? preservedBayar?.jumlahBayar ?? prevItem.jumlahBayar ?? prevItem.pbbTerutang
+          : null,
+      tglBayar:
+        preservedStatus === 'Sudah Bayar'
+          ? preservedBayar?.tglBayar ?? prevItem.tglBayar ?? null
+          : null,
+      updatedBy: activeAccount?.nama || activeAccount?.id || '',
+    })
+      .then((savedItem) => {
+        setSpptList((prev) =>
+          prev.map((i) => (i.id === prevItem.id ? savedItem : i))
+        );
         notify(
           `Status bermasalah pada NOP ${prevItem.nop} (${prevItem.namaWp}) telah dicabut.`,
           'success'
@@ -791,7 +827,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
     }
     return 1;
   });
-  const [formStatus, setFormStatus] = useState<'Belum Bayar' | 'Sudah Bayar'>('Belum Bayar');
+  const [formStatus, setFormStatus] = useState<'Belum Bayar' | 'Sudah Bayar' | 'Bermasalah'>('Belum Bayar');
   const [formTglBayar, setFormTglBayar] = useState<string>('');
   const [formKeterangan, setFormKeterangan] = useState<string>('');
   const [formIsBermasalah, setFormIsBermasalah] = useState<boolean>(false);
@@ -836,43 +872,53 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       return;
     }
     try {
-      const excelData = filteredSpptList.map((item, idx) => ({
-        'No': idx + 1,
-        'NOP': item.nop || '-',
-        'Nama Wajib Pajak': item.namaWp || '-',
-        'Alamat OP': item.alamatOp || '-',
-        'Lingkungan': item.lingkungan > 0 ? `Lingkungan ${item.lingkungan}` : 'Belum Dipetakan (0)',
-        'Golongan Buku': item.buku || '-',
-        'PBB Ketetapan (Rp)': Number(item.pbbTerutang) || 0,
-        'Status Bayar': item.status === 'Sudah Bayar' ? 'Sudah Bayar' : 'Belum Bayar',
-        'Tanggal Bayar': item.tglBayar || '-',
-        'Status Bermasalah': item.isBermasalah ? 'BERMASALAH' : 'Normal',
-        'Jenis / Detail Masalah': item.isBermasalah ? (item.masalahNote || 'Dilaporkan bermasalah') : '-',
-        'Keterangan': item.keterangan || '-',
-      }));
+      const excelData = filteredSpptList.map((item, idx) => {
+        const effStatus = getEffectivePbbStatus(item, selectedYear);
+        const effBermasalah = isEffectivePbbBermasalah(item, selectedYear);
+        const effBayar = getEffectivePbbJumlahBayar(item, selectedYear);
+        const effTgl = getEffectivePbbTglBayar(item, selectedYear);
+        return {
+          'No': idx + 1,
+          'Tahun Pajak': selectedYear,
+          'NOP': item.nop || '-',
+          'Nama Wajib Pajak': item.namaWp || '-',
+          'Alamat OP': item.alamatOp || '-',
+          'Lingkungan': item.lingkungan > 0 ? `Lingkungan ${item.lingkungan}` : 'Belum Dipetakan (0)',
+          'Golongan Buku': item.buku || '-',
+          'PBB Ketetapan (Rp)': Number(item.pbbTerutang) || 0,
+          'Realisasi Bayar (Rp)': effStatus === 'Sudah Bayar' ? effBayar : 0,
+          [`Status Bayar (${selectedYear})`]: effStatus,
+          'Tanggal Bayar': effStatus === 'Sudah Bayar' ? (effTgl || '-') : '-',
+          'Status Bermasalah': effBermasalah ? 'BERMASALAH' : 'Normal',
+          'Jenis / Detail Masalah': effBermasalah ? (item.masalahNote || 'Dilaporkan bermasalah') : '-',
+          'Keterangan': item.keterangan || '-',
+        };
+      });
 
       const worksheet = XLSX.utils.json_to_sheet(excelData);
       worksheet['!cols'] = [
         { wch: 6 },
+        { wch: 12 },
         { wch: 24 },
         { wch: 30 },
         { wch: 32 },
         { wch: 18 },
         { wch: 14 },
         { wch: 18 },
-        { wch: 14 },
+        { wch: 18 },
+        { wch: 18 },
         { wch: 14 },
         { wch: 16 },
         { wch: 36 },
         { wch: 24 },
       ];
       const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'Daftar WP PBB');
+      XLSX.utils.book_append_sheet(workbook, worksheet, `WP PBB ${selectedYear}`);
 
       const dateStr = new Date().toISOString().slice(0, 10);
       XLSX.writeFile(
         workbook,
-        `Daftar_WP_PBB_${selectedYear}_Lingkungan_${selectedLingkungan}_${dateStr}.xlsx`
+        `Daftar_WP_PBB_Tahun_${selectedYear}_Lingkungan_${selectedLingkungan}_${dateStr}.xlsx`
       );
 
       notify(`Berhasil mengekspor ${filteredSpptList.length} data Wajib Pajak ke file Excel (.xlsx)!`, 'success');
@@ -923,12 +969,15 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
     setFormAlamatOp(item.alamatOp);
     setFormBuku((item.buku as any) || 'IV, V');
     setFormPbbTerutang(String(item.pbbTerutang));
-    setFormJumlahBayar(item.jumlahBayar !== undefined && item.jumlahBayar !== null ? String(item.jumlahBayar) : String(item.pbbTerutang));
+    const effStatus = getEffectivePbbStatus(item, selectedYear);
+    const effBayar = getEffectivePbbJumlahBayar(item, selectedYear);
+    const effTgl = getEffectivePbbTglBayar(item, selectedYear);
+    setFormJumlahBayar(effStatus === 'Sudah Bayar' && effBayar > 0 ? String(effBayar) : String(item.pbbTerutang));
     setFormLingkungan(item.lingkungan);
-    setFormStatus(item.status === 'Sudah Bayar' ? 'Sudah Bayar' : 'Belum Bayar');
-    setFormTglBayar(item.tglBayar || (item.status === 'Sudah Bayar' ? (item.updatedAt ? item.updatedAt.split('T')[0] : new Date().toISOString().split('T')[0]) : ''));
+    setFormStatus(effStatus);
+    setFormTglBayar(effTgl || (effStatus === 'Sudah Bayar' ? (item.updatedAt ? item.updatedAt.split('T')[0] : new Date().toISOString().split('T')[0]) : ''));
     setFormKeterangan(item.keterangan || '');
-    setFormIsBermasalah(Boolean(item.isBermasalah));
+    setFormIsBermasalah(isEffectivePbbBermasalah(item, selectedYear));
     const existingNote = (item.masalahNote || '').trim();
     if (!existingNote || NOP_BERMASALAH_PRESET_OPTIONS.includes(existingNote)) {
       setFormMasalahNote(existingNote);
@@ -1008,44 +1057,57 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
         return;
       }
 
-      // Update Existing Item (Super Admin / Kasi)
+      // Update Existing Item (Super Admin / Kasi) via dot-notation updateDoc per tahun
       const formattedNop = formatNop(formNop.trim());
-      // Determine tglBayar: if becoming Sudah Bayar today, record today's date YYYY-MM-DD (or use user-chosen date)
-      let effectiveTglBayar = formTglBayar ? formTglBayar.trim() : editingWpItem.tglBayar;
-      if (formStatus === 'Sudah Bayar') {
-        if (!effectiveTglBayar || editingWpItem.status !== 'Sudah Bayar') {
+      const resolvedStatus =
+        formIsBermasalah || formStatus === 'Bermasalah' ? 'Bermasalah' : formStatus;
+      const prevEffStatus = getEffectivePbbStatus(editingWpItem, selectedYear);
+      let effectiveTglBayar = formTglBayar ? formTglBayar.trim() : getEffectivePbbTglBayar(editingWpItem, selectedYear);
+      if (resolvedStatus === 'Sudah Bayar') {
+        if (!effectiveTglBayar || prevEffStatus !== 'Sudah Bayar') {
           effectiveTglBayar = formTglBayar || new Date().toISOString().split('T')[0];
         }
       } else {
         effectiveTglBayar = null;
       }
 
-      const updatedItem: SpptPbbItem = {
-        ...editingWpItem,
+      const prevItem = editingWpItem;
+      const extraFields: Partial<SpptPbbItem> = {
         nop: formattedNop,
         namaWp: String(formNamaWp || '').trim().toUpperCase(),
         alamatOp: String(formAlamatOp || '').trim().toUpperCase() || 'KELURAHAN MANGGA',
         buku: formBuku,
         pbbTerutang: nominalPbb,
-        jumlahBayar: formStatus === 'Sudah Bayar' ? nominalBayar : null,
         lingkungan: formLingkungan,
-        status: formStatus,
         keterangan: formKeterangan.trim(),
-        isBermasalah: formIsBermasalah,
-        masalahNote: effectiveMasalahNote,
-        tglBayar: effectiveTglBayar,
-        updatedAt: new Date().toISOString(),
       };
-      const prevItem = editingWpItem;
-      setSpptList((prev) =>
-        prev.map((item) => (item.id === prevItem.id ? updatedItem : item))
+      const updateOpts = {
+        jumlahBayar: resolvedStatus === 'Sudah Bayar' ? nominalBayar : null,
+        tglBayar: effectiveTglBayar,
+        masalahNote: resolvedStatus === 'Bermasalah' ? effectiveMasalahNote : '',
+        updatedBy: activeAccount?.nama || activeAccount?.id || '',
+        extraFields,
+      };
+      const { updatedItem: optimisticItem } = buildPbbAnnualStatusUpdate(
+        prevItem,
+        selectedYear,
+        resolvedStatus,
+        updateOpts
       );
-      let msg = `Data WP "${String(formNamaWp || '').trim().toUpperCase()}" berhasil diperbarui ke "${formStatus}" dan tersimpan di Firestore!`;
-      if (selectedStatusFilter === 'belum' && formStatus === 'Sudah Bayar') {
+      setSpptList((prev) =>
+        prev.map((item) => (item.id === prevItem.id ? optimisticItem : item))
+      );
+      let msg = `Data WP "${String(formNamaWp || '').trim().toUpperCase()}" Tahun ${selectedYear} berhasil diperbarui ke "${resolvedStatus}" dan tersimpan di Firestore!`;
+      if (selectedStatusFilter === 'belum' && resolvedStatus === 'Sudah Bayar') {
         msg += ' (Catatan: Data berpindah dari filter "Khusus Belum Bayar". Ubah filter ke "Semua" atau "Khusus Sudah Bayar" untuk melihatnya).';
       }
-      savePbbSpptToFirestore(updatedItem, selectedYear)
-        .then(() => notify(msg, 'success'))
+      updatePbbStatusForYearInFirestore(prevItem, selectedYear, resolvedStatus, updateOpts)
+        .then((savedItem) => {
+          setSpptList((prev) =>
+            prev.map((item) => (item.id === prevItem.id ? savedItem : item))
+          );
+          notify(msg, 'success');
+        })
         .catch((err: any) => {
           setSpptList((prev) => prev.map((item) => (item.id === prevItem.id ? prevItem : item)));
           notify(`Gagal memperbarui data WP di Firestore: ${err?.message || 'Error'}`, 'error');
@@ -1054,6 +1116,10 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       // Create New Item
       const formattedNop = formatNop(formNop.trim());
       const todayIso = new Date().toISOString().split('T')[0];
+      const nowIso = new Date().toISOString();
+      const resolvedStatus =
+        formIsBermasalah || formStatus === 'Bermasalah' ? 'Bermasalah' : formStatus;
+      const yearKey = String(selectedYear);
       const newWp: SpptPbbItem = {
         id: `wp_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
         no: spptList.length + 1,
@@ -1062,14 +1128,25 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
         alamatOp: String(formAlamatOp || '').trim().toUpperCase() || 'KELURAHAN MANGGA',
         buku: formBuku,
         pbbTerutang: nominalPbb,
-        jumlahBayar: formStatus === 'Sudah Bayar' ? nominalBayar : null,
+        jumlahBayar: resolvedStatus === 'Sudah Bayar' ? nominalBayar : null,
         lingkungan: formLingkungan,
-        status: formStatus,
+        status: resolvedStatus,
         keterangan: formKeterangan.trim(),
-        isBermasalah: formIsBermasalah,
-        masalahNote: effectiveMasalahNote,
-        tglBayar: formStatus === 'Sudah Bayar' ? todayIso : null,
-        updatedAt: new Date().toISOString(),
+        isBermasalah: resolvedStatus === 'Bermasalah',
+        masalahNote: resolvedStatus === 'Bermasalah' ? effectiveMasalahNote : '',
+        tglBayar: resolvedStatus === 'Sudah Bayar' ? todayIso : null,
+        riwayatStatus: { [yearKey]: resolvedStatus },
+        riwayatBayar: {
+          [yearKey]: {
+            jumlahBayar: resolvedStatus === 'Sudah Bayar' ? nominalBayar : null,
+            tglBayar: resolvedStatus === 'Sudah Bayar' ? todayIso : null,
+            updatedAt: nowIso,
+            ...(activeAccount?.nama || activeAccount?.id
+              ? { updatedBy: String(activeAccount?.nama || activeAccount?.id).trim() }
+              : {}),
+          },
+        },
+        updatedAt: nowIso,
       };
 
       setSpptList((prev) => [newWp, ...prev]);
@@ -1111,50 +1188,56 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       notify('Akses Dibatasi: Hanya Superadmin dan Kasi Pemerintahan yang berwenang mengubah status pembayaran PBB.', 'error');
       return;
     }
-    setSpptList((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          const newStatus = item.status === 'Sudah Bayar' ? 'Belum Bayar' : 'Sudah Bayar';
-          // Auto-fill realisasi bayar with PBB terutang when marked as Sudah Bayar (Lunas)
-          const newJumlahBayar = newStatus === 'Sudah Bayar'
-            ? (item.jumlahBayar && item.jumlahBayar > 0 ? item.jumlahBayar : item.pbbTerutang)
-            : null;
+    const targetItem = spptList.find((x) => x.id === id);
+    if (!targetItem) return;
 
-          // Determine tglBayar: if becoming Sudah Bayar today, record today's date YYYY-MM-DD
-          let effectiveTglBayar = item.tglBayar;
-          if (newStatus === 'Sudah Bayar') {
-            if (!effectiveTglBayar || item.status !== 'Sudah Bayar') {
-              effectiveTglBayar = new Date().toISOString().split('T')[0];
-            }
-          } else {
-            effectiveTglBayar = null;
-          }
+    const currentEffStatus = getEffectivePbbStatus(targetItem, selectedYear);
+    if (currentEffStatus === 'Bermasalah') {
+      notify('NOP ini berstatus BERMASALAH. Gunakan tombol Edit atau Kelola Bermasalah untuk menyelesaikan masalah terlebih dahulu.', 'info');
+      handleOpenBermasalahModal(targetItem);
+      return;
+    }
 
-          const updatedItem: SpptPbbItem = {
-            ...item,
-            status: newStatus as 'Sudah Bayar' | 'Belum Bayar',
-            jumlahBayar: newJumlahBayar,
-            tglBayar: effectiveTglBayar,
-            updatedAt: new Date().toISOString(),
-          };
-          const prevItem = item;
-          savePbbSpptToFirestore(updatedItem, selectedYear)
-            .then(() => {
-              let msg = `Status NOP ${item.nop} (${item.namaWp}) diubah menjadi "${newStatus}" (Realisasi: ${formatRupiah(newJumlahBayar || 0)})`;
-              if (selectedStatusFilter === 'belum' && newStatus === 'Sudah Bayar') {
-                msg += ' (Catatan: Data berpindah dari filter "Khusus Belum Bayar". Ubah filter ke "Semua" atau "Khusus Sudah Bayar" untuk melihatnya).';
-              }
-              notify(msg, newStatus === 'Sudah Bayar' ? 'success' : 'info');
-            })
-            .catch((err: any) => {
-              setSpptList((cur) => cur.map((x) => (x.id === prevItem.id ? prevItem : x)));
-              notify(`Gagal mengubah status di Firestore: ${err?.message || 'Error'}`, 'error');
-            });
-          return updatedItem;
-        }
-        return item;
-      })
+    const newStatus: 'Sudah Bayar' | 'Belum Bayar' =
+      currentEffStatus === 'Sudah Bayar' ? 'Belum Bayar' : 'Sudah Bayar';
+    const prevBayar = getEffectivePbbJumlahBayar(targetItem, selectedYear);
+    const newJumlahBayar =
+      newStatus === 'Sudah Bayar'
+        ? (prevBayar > 0 ? prevBayar : targetItem.pbbTerutang)
+        : null;
+    const prevTgl = getEffectivePbbTglBayar(targetItem, selectedYear);
+    const effectiveTglBayar =
+      newStatus === 'Sudah Bayar'
+        ? (prevTgl || new Date().toISOString().split('T')[0])
+        : null;
+
+    const opts = {
+      jumlahBayar: newJumlahBayar,
+      tglBayar: effectiveTglBayar,
+      updatedBy: activeAccount?.nama || activeAccount?.id || '',
+    };
+    const { updatedItem: optimisticItem } = buildPbbAnnualStatusUpdate(
+      targetItem,
+      selectedYear,
+      newStatus,
+      opts
     );
+
+    setSpptList((prev) => prev.map((item) => (item.id === id ? optimisticItem : item)));
+
+    updatePbbStatusForYearInFirestore(targetItem, selectedYear, newStatus, opts)
+      .then((savedItem) => {
+        setSpptList((cur) => cur.map((x) => (x.id === targetItem.id ? savedItem : x)));
+        let msg = `Status NOP ${targetItem.nop} (${targetItem.namaWp}) Tahun ${selectedYear} diubah menjadi "${newStatus}" (Realisasi: ${formatRupiah(newJumlahBayar || 0)})`;
+        if (selectedStatusFilter === 'belum' && newStatus === 'Sudah Bayar') {
+          msg += ' (Catatan: Data berpindah dari filter "Khusus Belum Bayar". Ubah filter ke "Semua" atau "Khusus Sudah Bayar" untuk melihatnya).';
+        }
+        notify(msg, newStatus === 'Sudah Bayar' ? 'success' : 'info');
+      })
+      .catch((err: any) => {
+        setSpptList((cur) => cur.map((x) => (x.id === targetItem.id ? targetItem : x)));
+        notify(`Gagal mengubah status di Firestore: ${err?.message || 'Error'}`, 'error');
+      });
   };
 
   // Dynamic summary data per Lingkungan
@@ -1182,14 +1265,14 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       const ling = Number(item.lingkungan);
       const nominal = Number(item.pbbTerutang) || 0;
       if (dataMap[ling]) {
+        const effStatus = getEffectivePbbStatus(item, selectedYear);
         dataMap[ling].totalWp += 1;
         dataMap[ling].targetNominal += nominal;
-        if (item.status === 'Sudah Bayar') {
+        if (effStatus === 'Sudah Bayar') {
           dataMap[ling].wpLunas += 1;
-          const actualPaid = item.jumlahBayar !== undefined && item.jumlahBayar !== null ? Number(item.jumlahBayar) : nominal;
-          dataMap[ling].realisasiNominal += actualPaid;
+          dataMap[ling].realisasiNominal += getEffectivePbbJumlahBayar(item, selectedYear);
         }
-        if (item.isBermasalah) {
+        if (effStatus === 'Bermasalah') {
           dataMap[ling].bermasalahCount += 1;
         }
       }
@@ -1207,7 +1290,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
         lingkungan: ling,
         totalWp: val.totalWp,
         wpLunas: val.wpLunas,
-        wpBelumLunas: Math.max(0, val.totalWp - val.wpLunas),
+        wpBelumLunas: Math.max(0, val.totalWp - val.wpLunas - val.bermasalahCount),
         totalBermasalah: val.bermasalahCount,
         targetNominal: target,
         realisasiNominal: realisasi,
@@ -1252,7 +1335,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
     });
 
     return list;
-  }, [scopedSpptList, isKepling, keplingLingkunganNum, selectedLingkungan, sortBy, sortOrder]);
+  }, [scopedSpptList, selectedYear, isKepling, keplingLingkunganNum, selectedLingkungan, sortBy, sortOrder]);
 
   // Filtered Summary for Chart and Table view
   const filteredSummaryByLingkungan = useMemo(() => {
@@ -1273,15 +1356,12 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
 
     if (selectedLingkungan === 'all' && !isKepling) {
       wp = scopedSpptList.length;
-      const lunasItems = scopedSpptList.filter(item => item.status === 'Sudah Bayar');
+      const lunasItems = scopedSpptList.filter(item => getEffectivePbbStatus(item, selectedYear) === 'Sudah Bayar');
       lunas = lunasItems.length;
-      bermasalah = scopedSpptList.filter(item => item.isBermasalah).length;
+      bermasalah = scopedSpptList.filter(item => isEffectivePbbBermasalah(item, selectedYear)).length;
       target = scopedSpptList.reduce((acc, item) => acc + (Number(item.pbbTerutang) || 0), 0);
       realisasi = lunasItems.reduce((acc, item) => {
-        const actualPaid = item.jumlahBayar !== undefined && item.jumlahBayar !== null 
-          ? Number(item.jumlahBayar) 
-          : (Number(item.pbbTerutang) || 0);
-        return acc + actualPaid;
+        return acc + getEffectivePbbJumlahBayar(item, selectedYear);
       }, 0);
     } else {
       summaryByLingkungan.forEach((item) => {
@@ -1302,16 +1382,16 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       sisaNominal: Math.max(0, target - realisasi),
       totalWp: wp,
       wpLunas: lunas,
-      wpBelumLunas: Math.max(0, wp - lunas),
+      wpBelumLunas: Math.max(0, wp - lunas - bermasalah),
       totalBermasalah: bermasalah,
       persentaseRealisasi: persentase,
       persentaseWpLunas: persentaseWp,
     };
-  }, [summaryByLingkungan, scopedSpptList, selectedLingkungan, isKepling]);
+  }, [summaryByLingkungan, scopedSpptList, selectedYear, selectedLingkungan, isKepling]);
 
   // Monthly Progress Calculation for Header Card
   const monthlyProgress = useMemo(() => {
-    const lunasItems = scopedSpptList.filter(item => item.status === 'Sudah Bayar');
+    const lunasItems = scopedSpptList.filter(item => getEffectivePbbStatus(item, selectedYear) === 'Sudah Bayar');
 
     const getPaymentMonth = (item: SpptPbbItem): number => {
       // Deterministic hash based on ID
@@ -1340,7 +1420,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
 
     lunasItems.forEach(item => {
       const mIdx = getPaymentMonth(item);
-      const paidAmount = item.jumlahBayar !== undefined && item.jumlahBayar !== null ? Number(item.jumlahBayar) : item.pbbTerutang;
+      const paidAmount = getEffectivePbbJumlahBayar(item, selectedYear);
       if (mIdx <= 6) {
         totalSebelumAgustus += paidAmount;
       } else if (mIdx === 7) {
@@ -1360,7 +1440,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       nominalBulanLalu: totalAgustus,
       persentaseKenaikan: kenaikanPersentase
     };
-  }, [scopedSpptList]);
+  }, [scopedSpptList, selectedYear]);
 
   // Filtered SPPT Items for Detail View
   const filteredSpptList = useMemo(() => {
@@ -1374,10 +1454,14 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
         }
       }
 
+      const effStatus = getEffectivePbbStatus(item, selectedYear);
+      const effBayar = effStatus === 'Sudah Bayar' ? getEffectivePbbJumlahBayar(item, selectedYear) : 0;
+
       // Status filter
       if (selectedStatusFilter !== 'all') {
-        if (selectedStatusFilter === 'lunas' && item.status !== 'Sudah Bayar') return false;
-        if (selectedStatusFilter === 'belum' && item.status !== 'Belum Bayar') return false;
+        if (selectedStatusFilter === 'lunas' && effStatus !== 'Sudah Bayar') return false;
+        if (selectedStatusFilter === 'belum' && effStatus !== 'Belum Bayar') return false;
+        if (selectedStatusFilter === 'bermasalah' && effStatus !== 'Bermasalah') return false;
       }
 
       // NOP Classification filter (Buku / Blok NOP / Arrears priority / Diskon Pembayaran)
@@ -1389,7 +1473,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
             Boolean(item.isDiskon) ||
             Boolean(item.diskonPembayaran && item.diskonPembayaran > 0) ||
             Boolean(item.persenDiskon && item.persenDiskon > 0) ||
-            (item.jumlahBayar !== undefined && item.jumlahBayar !== null && item.jumlahBayar < item.pbbTerutang && item.jumlahBayar > 0) ||
+            (effStatus === 'Sudah Bayar' && effBayar > 0 && effBayar < item.pbbTerutang) ||
             (item.keterangan && /diskon|stimulus|keringanan|potongan|bebas denda|bebas pbb/i.test(item.keterangan))
           );
           if (!hasDiscount) return false;
@@ -1402,11 +1486,11 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
         } else if (selectedNopClassification === 'buku_4_5') {
           if (item.pbbTerutang <= 2000000) return false;
         } else if (selectedNopClassification === 'menunggak_besar') {
-          if (item.status !== 'Belum Bayar' || item.pbbTerutang < 500000) return false;
+          if (effStatus !== 'Belum Bayar' || item.pbbTerutang < 500000) return false;
         } else if (selectedNopClassification === 'menunggak_kecil') {
-          if (item.status !== 'Belum Bayar' || item.pbbTerutang >= 500000) return false;
+          if (effStatus !== 'Belum Bayar' || item.pbbTerutang >= 500000) return false;
         } else if (selectedNopClassification === 'bermasalah') {
-          if (!item.isBermasalah) return false;
+          if (!isEffectivePbbBermasalah(item, selectedYear)) return false;
         } else if (selectedNopClassification === 'blok_ganjil') {
           const clean = stripNonDigits(item.nop);
           if (clean.length >= 13) {
@@ -1436,7 +1520,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
 
       return true;
     });
-  }, [scopedSpptList, selectedLingkungan, selectedStatusFilter, selectedNopClassification, searchQuery]);
+  }, [scopedSpptList, selectedYear, selectedLingkungan, selectedStatusFilter, selectedNopClassification, searchQuery]);
 
   // Quick environmental SPPT metrics summary for subtab header
   const subTabSummary = useMemo(() => {
@@ -1448,11 +1532,11 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
     });
 
     const totalCount = baseList.length;
-    const lunasItems = baseList.filter(item => item.status === 'Sudah Bayar');
+    const lunasItems = baseList.filter(item => getEffectivePbbStatus(item, selectedYear) === 'Sudah Bayar');
     const lunasCount = lunasItems.length;
     const lunasNominal = lunasItems.reduce((acc, item) => acc + item.pbbTerutang, 0);
 
-    const belumItems = baseList.filter(item => item.status === 'Belum Bayar');
+    const belumItems = baseList.filter(item => getEffectivePbbStatus(item, selectedYear) === 'Belum Bayar');
     const belumCount = belumItems.length;
     const belumNominal = belumItems.reduce((acc, item) => acc + item.pbbTerutang, 0);
 
@@ -1463,7 +1547,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       belumCount,
       belumNominal,
     };
-  }, [scopedSpptList, selectedLingkungan]);
+  }, [scopedSpptList, selectedYear, selectedLingkungan]);
 
   // Detect NOPs with unassigned environments (lingkungan === 0)
   const unassignedNops = useMemo(() => {
@@ -1998,9 +2082,9 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                   onChange={(e) => handleYearChange(parseInt(e.target.value, 10))}
                   className="bg-emerald-900 hover:bg-emerald-800 text-amber-300 border border-emerald-500 text-xs font-black rounded-lg px-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer transition-colors shadow-2xs"
                 >
-                  {AVAILABLE_PBB_YEARS.map((yr) => (
+                  {selectableYears.map((yr) => (
                     <option key={yr} value={yr} className="bg-slate-900 text-white font-bold">
-                      {yr} {yr === 2026 ? '★ (Default)' : ''}
+                      {yr} {yr === currentWibYear ? '★ (Aktif WIB)' : ''}
                     </option>
                   ))}
                 </select>
@@ -2602,9 +2686,9 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                   onChange={(e) => handleYearChange(parseInt(e.target.value, 10))}
                   className="bg-white border border-emerald-300 text-emerald-950 font-black rounded px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer text-xs"
                 >
-                  {AVAILABLE_PBB_YEARS.map((yr) => (
+                  {selectableYears.map((yr) => (
                     <option key={yr} value={yr}>
-                      {yr} {yr === 2026 ? '(Default)' : ''}
+                      {yr} {yr === currentWibYear ? '(Aktif WIB)' : ''}
                     </option>
                   ))}
                 </select>
@@ -3091,9 +3175,9 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                     onChange={(e) => handleYearChange(parseInt(e.target.value, 10))}
                     className="bg-white border border-emerald-300 text-emerald-950 font-black rounded-lg px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer text-xs"
                   >
-                    {AVAILABLE_PBB_YEARS.map((yr) => (
+                    {selectableYears.map((yr) => (
                       <option key={yr} value={yr}>
-                        {yr} {yr === 2026 ? '(Default)' : ''}
+                        {yr} {yr === currentWibYear ? '(Aktif WIB)' : ''}
                       </option>
                     ))}
                   </select>
@@ -3104,9 +3188,10 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                   onChange={(e) => setSelectedStatusFilter(e.target.value)}
                   className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 >
-                  <option value="all">Semua Status (Lunas &amp; Belum)</option>
+                  <option value="all">Semua Status</option>
                   <option value="lunas">Khusus Sudah Bayar (Lunas)</option>
                   <option value="belum">Khusus Belum Bayar</option>
+                  <option value="bermasalah">Khusus Bermasalah</option>
                 </select>
 
                 <select
@@ -3257,6 +3342,9 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                 ) : (
                   paginatedSpptList.map((item, idx) => {
                     const globalIdx = (currentPage - 1) * itemsPerPage + idx + 1;
+                    const effStatus = getEffectivePbbStatus(item, selectedYear);
+                    const effBermasalah = effStatus === 'Bermasalah';
+                    const effPaid = effStatus === 'Sudah Bayar' ? getEffectivePbbJumlahBayar(item, selectedYear) : 0;
                     return (
                       <tr 
                         key={item.id} 
@@ -3280,19 +3368,19 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                             Boolean(item.isDiskon) ||
                             Boolean(item.diskonPembayaran && item.diskonPembayaran > 0) ||
                             Boolean(item.persenDiskon && item.persenDiskon > 0) ||
-                            (item.jumlahBayar !== undefined && item.jumlahBayar !== null && item.jumlahBayar < item.pbbTerutang && item.jumlahBayar > 0) ||
+                            (effStatus === 'Sudah Bayar' && effPaid > 0 && effPaid < item.pbbTerutang) ||
                             (item.keterangan && /diskon|stimulus|keringanan|potongan|bebas denda|bebas pbb/i.test(item.keterangan))
                           ) && (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300 flex items-center gap-1 whitespace-nowrap" title="Mendapat Diskon / Keringanan Pembayaran PBB">
                               🏷️ DISKON
                             </span>
                           )}
-                          {item.jumlahBayar !== undefined && item.jumlahBayar !== null && item.jumlahBayar > item.pbbTerutang && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-purple-100 text-purple-900 border border-purple-300 flex items-center gap-1 whitespace-nowrap" title={`Termasuk Denda Keterlambatan Pembayaran PBB (+${formatRupiah(item.jumlahBayar - item.pbbTerutang)})`}>
+                          {effStatus === 'Sudah Bayar' && effPaid > item.pbbTerutang && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-purple-100 text-purple-900 border border-purple-300 flex items-center gap-1 whitespace-nowrap" title={`Termasuk Denda Keterlambatan Pembayaran PBB (+${formatRupiah(effPaid - item.pbbTerutang)})`}>
                               ⚡ +DENDA
                             </span>
                           )}
-                          {item.isBermasalah && (
+                          {effBermasalah && (
                             <span
                               className="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100 text-rose-900 border border-rose-300 inline-flex items-center gap-1 max-w-[230px]"
                               title={item.masalahNote || 'Laporan kendala lapangan'}
@@ -3312,21 +3400,12 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                       <td className="py-2.5 px-3 text-center font-semibold text-slate-500">{item.buku}</td>
                       <td className="py-2.5 px-3 text-right font-black text-slate-800">{formatRupiah(item.pbbTerutang)}</td>
                       <td className="py-2.5 px-3 text-right font-black text-emerald-700">
-                        {(() => {
-                          if (item.status !== 'Sudah Bayar') return 'Rp 0';
-                          const paid = (item.jumlahBayar !== undefined && item.jumlahBayar !== null && item.jumlahBayar > 0)
-                            ? item.jumlahBayar
-                            : item.pbbTerutang;
-                          return formatRupiah(paid);
-                        })()}
+                        {effStatus !== 'Sudah Bayar' ? 'Rp 0' : formatRupiah(effPaid)}
                       </td>
                       <td className="py-2.5 px-3 text-center font-black">
                         {(() => {
-                          if (item.status !== 'Sudah Bayar') return <span className="text-rose-600">0%</span>;
-                          const paid = (item.jumlahBayar !== undefined && item.jumlahBayar !== null && item.jumlahBayar > 0)
-                            ? item.jumlahBayar
-                            : item.pbbTerutang;
-                          const pct = item.pbbTerutang > 0 ? (paid / item.pbbTerutang) * 100 : 100;
+                          if (effStatus !== 'Sudah Bayar') return <span className="text-rose-600">0%</span>;
+                          const pct = item.pbbTerutang > 0 ? (effPaid / item.pbbTerutang) * 100 : 100;
                           if (pct < 99.95) {
                             return (
                               <div className="flex flex-col items-center leading-none gap-0.5">
@@ -3358,15 +3437,22 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                       <td className="py-2.5 px-3 text-center">
                         <span
                           className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black border ${
-                            item.status === 'Sudah Bayar'
+                            effStatus === 'Sudah Bayar'
                               ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : effStatus === 'Bermasalah'
+                              ? 'bg-amber-100 text-amber-900 border-amber-300'
                               : 'bg-red-100 text-red-800 border-red-200'
                           }`}
                         >
-                          {item.status === 'Sudah Bayar' ? (
+                          {effStatus === 'Sudah Bayar' ? (
                             <>
                               <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                               <span>LUNAS</span>
+                            </>
+                          ) : effStatus === 'Bermasalah' ? (
+                            <>
+                              <AlertTriangle className="w-3 h-3 text-amber-700" />
+                              <span>BERMASALAH</span>
                             </>
                           ) : (
                             <>
@@ -3396,18 +3482,18 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                                 type="button"
                                 onClick={() => handleOpenBermasalahModal(item)}
                                 className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all shadow-xs flex items-center gap-1 cursor-pointer border ${
-                                  item.isBermasalah
+                                  effBermasalah
                                     ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700 animate-pulse'
                                     : 'bg-slate-100 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 text-slate-700 border-slate-300'
                                 }`}
                                 title={
-                                  item.isBermasalah
+                                  effBermasalah
                                     ? `Masalah: ${item.masalahNote || 'Bermasalah'} — Klik untuk ubah atau cabut status`
                                     : 'Klik untuk memilih jenis masalah atau ketik masalah NOP'
                                 }
                               >
                                 <AlertTriangle className="w-3 h-3" />
-                                <span>{item.isBermasalah ? 'NOP Bermasalah' : 'Tandai Bermasalah'}</span>
+                                <span>{effBermasalah ? 'NOP Bermasalah' : 'Tandai Bermasalah'}</span>
                               </button>
                             </>
                           ) : canEditWp ? (
@@ -3416,13 +3502,25 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                               <button
                                 onClick={() => handleToggleStatusWp(item.id)}
                                 className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition-colors ${
-                                  item.status === 'Sudah Bayar'
+                                  effStatus === 'Sudah Bayar'
                                     ? 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300'
+                                    : effStatus === 'Bermasalah'
+                                    ? 'bg-amber-100 text-amber-900 hover:bg-amber-200 border border-amber-300'
                                     : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-2xs'
                                 }`}
-                                title={item.status === 'Sudah Bayar' ? 'Ubah status ke Belum Bayar' : 'Tandai Lunas / Sudah Bayar'}
+                                title={
+                                  effStatus === 'Sudah Bayar'
+                                    ? `Ubah status ${selectedYear} ke Belum Bayar`
+                                    : effStatus === 'Bermasalah'
+                                    ? 'Kelola status Bermasalah NOP'
+                                    : `Tandai Lunas / Sudah Bayar untuk ${selectedYear}`
+                                }
                               >
-                                {item.status === 'Sudah Bayar' ? 'Ubah Belum' : 'Tandai Lunas'}
+                                {effStatus === 'Sudah Bayar'
+                                  ? 'Ubah Belum'
+                                  : effStatus === 'Bermasalah'
+                                  ? 'Kelola Masalah'
+                                  : 'Tandai Lunas'}
                               </button>
 
                               {/* Edit & Pindah Lingkungan button */}
@@ -3563,9 +3661,9 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                 onChange={(e) => handleYearChange(parseInt(e.target.value, 10))}
                 className="bg-white border border-emerald-300 text-emerald-950 font-black rounded px-2.5 py-0.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer text-xs transition-all"
               >
-                {AVAILABLE_PBB_YEARS.map((yr) => (
+                {selectableYears.map((yr) => (
                   <option key={yr} value={yr}>
-                    {yr} {yr === 2026 ? '(Default)' : ''}
+                    {yr} {yr === currentWibYear ? '(Aktif WIB)' : ''}
                   </option>
                 ))}
               </select>
@@ -3978,7 +4076,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
               <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[10px] font-bold text-slate-400 uppercase">Informasi Objek Pajak</p>
-                  {bermasalahTargetItem.isBermasalah && (
+                  {isEffectivePbbBermasalah(bermasalahTargetItem, selectedYear) && (
                     <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-100 text-rose-700 border border-rose-300">
                       SAAT INI BERMASALAH
                     </span>
@@ -4087,7 +4185,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
                 <div>
-                  {bermasalahTargetItem.isBermasalah && (
+                  {isEffectivePbbBermasalah(bermasalahTargetItem, selectedYear) && (
                     <button
                       type="button"
                       onClick={handleClearBermasalahFromModal}
@@ -4287,11 +4385,14 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
 
                 {/* Status Pembayaran */}
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-700 block">Status Pembayaran saat ini</label>
-                  <div className="grid grid-cols-2 gap-3">
+                  <label className="text-xs font-bold text-slate-700 block">Status Pembayaran Tahun {selectedYear}</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setFormStatus('Belum Bayar')}
+                      onClick={() => {
+                        setFormStatus('Belum Bayar');
+                        setFormIsBermasalah(false);
+                      }}
                       className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-2 ${
                         formStatus === 'Belum Bayar'
                           ? 'bg-red-50 border-red-500 text-red-800 shadow-2xs font-black'
@@ -4306,6 +4407,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                       type="button"
                       onClick={() => {
                         setFormStatus('Sudah Bayar');
+                        setFormIsBermasalah(false);
                         if (!formJumlahBayar) {
                           setFormJumlahBayar(formPbbTerutang);
                         }
@@ -4318,6 +4420,22 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                     >
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                       <span>Sudah Bayar (Lunas)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormStatus('Bermasalah');
+                        setFormIsBermasalah(true);
+                      }}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-2 ${
+                        formStatus === 'Bermasalah'
+                          ? 'bg-amber-50 border-amber-500 text-amber-900 shadow-2xs font-black'
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      <span>Bermasalah</span>
                     </button>
                   </div>
                 </div>

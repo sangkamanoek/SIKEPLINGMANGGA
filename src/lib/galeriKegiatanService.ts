@@ -25,9 +25,11 @@ import {
 import { KategoriKegiatanKelurahan, KegiatanKelurahanItem } from '../types';
 
 export const KEGIATAN_KELURAHAN_COLLECTION = 'kegiatan_kelurahan';
-export const MAX_KEGIATAN_PHOTO_WIDTH = 800;
-export const MAX_KEGIATAN_PHOTO_QUALITY = 0.7;
-export const MAX_KEGIATAN_PHOTO_KB = 195; // Dijaga di bawah 200 KB
+export const MAX_KEGIATAN_PHOTOS = 6;
+export const MAX_KEGIATAN_PHOTO_WIDTH = 1000;
+export const MAX_KEGIATAN_PHOTO_QUALITY = 0.72;
+export const MAX_KEGIATAN_PHOTO_KB = 115; // Ukuran string base64 aktual < 115 KB/foto (target < 120 KB) agar 6 foto + foto/fotoUrl aman di bawah 1 MiB Firestore
+export const MAX_KEGIATAN_DOC_BYTES = 950 * 1024; // Buffer aman di bawah batas 1 MiB Firestore
 
 export const KATEGORI_KEGIATAN_OPTIONS: KategoriKegiatanKelurahan[] = [
   'Pelayanan Publik',
@@ -42,24 +44,30 @@ export const KATEGORI_KEGIATAN_OPTIONS: KategoriKegiatanKelurahan[] = [
 export const INSTAGRAM_KELURAHAN_URL = 'https://www.instagram.com/kelurahanmangga/';
 
 function estimateDataUrlBytes(dataUrl: string): number {
-  if (!dataUrl || !dataUrl.startsWith('data:')) return 0;
-  const commaIdx = dataUrl.indexOf(',');
-  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-  return Math.ceil((base64.length * 3) / 4);
+  if (!dataUrl) return 0;
+  // Di Firestore, data URL disimpan sebagai string UTF-8 sehingga ukuran dokumen = panjang string base64 aktual
+  return dataUrl.length;
 }
 
 /**
- * Kompres foto kegiatan via Canvas: lebar maks. 800px, JPEG kualitas 0.7,
- * dengan penyesuaian halus bila hasil masih di atas 195 KB agar selalu < 200 KB.
+ * Hitung estimasi ukuran byte sebuah data URL base64.
+ */
+export function getDataUrlSizeKb(dataUrl: string): number {
+  return Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+}
+
+/**
+ * Kompres foto kegiatan via HTML5 Canvas: lebar maks. 1000px, JPEG kualitas 0.72,
+ * dengan penyesuaian otomatis bila hasil masih >= 120 KB agar 6 foto aman di bawah 1 MB Firestore.
  */
 export async function compressKegiatanPhotoFile(
   file: File
 ): Promise<{ dataUrl: string; sizeKb: number }> {
   if (!file.type.startsWith('image/')) {
-    throw new Error('File harus berupa gambar (JPG, PNG, atau WebP).');
+    throw new Error('File harus berupa gambar (JPG, PNG, WebP, atau HEIC yang didukung browser).');
   }
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error('Ukuran file asli maksimal 10 MB.');
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Ukuran file asli maksimal 15 MB per foto.');
   }
 
   return new Promise((resolve, reject) => {
@@ -99,25 +107,35 @@ export async function compressKegiatanPhotoFile(
           let dataUrl = canvas.toDataURL('image/jpeg', q);
           let sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
 
-          while (sizeKb > MAX_KEGIATAN_PHOTO_KB && q > 0.38) {
-            q = Math.max(0.35, Number((q - 0.08).toFixed(2)));
+          while (sizeKb >= MAX_KEGIATAN_PHOTO_KB && q > 0.36) {
+            q = Math.max(0.32, Number((q - 0.08).toFixed(2)));
             dataUrl = canvas.toDataURL('image/jpeg', q);
             sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
           }
 
-          if (sizeKb > MAX_KEGIATAN_PHOTO_KB && width > 640) {
-            const newW = 640;
+          // Jika masih >= 120 KB karena detail foto sangat padat, perkecil dimensi bertahap
+          const fallbackWidths = [840, 720, 600];
+          for (const targetW of fallbackWidths) {
+            if (sizeKb < MAX_KEGIATAN_PHOTO_KB || width <= targetW) break;
+            const newW = targetW;
             const newH = Math.max(1, Math.round((height * newW) / width));
             canvas.width = newW;
             canvas.height = newH;
             const ctx2 = canvas.getContext('2d');
-            if (ctx2) {
-              ctx2.fillStyle = '#FFFFFF';
-              ctx2.fillRect(0, 0, newW, newH);
-              ctx2.drawImage(img, 0, 0, newW, newH);
-              dataUrl = canvas.toDataURL('image/jpeg', 0.62);
+            if (!ctx2) break;
+            ctx2.fillStyle = '#FFFFFF';
+            ctx2.fillRect(0, 0, newW, newH);
+            ctx2.drawImage(img, 0, 0, newW, newH);
+            let q2 = 0.68;
+            dataUrl = canvas.toDataURL('image/jpeg', q2);
+            sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+            while (sizeKb >= MAX_KEGIATAN_PHOTO_KB && q2 > 0.36) {
+              q2 = Math.max(0.34, Number((q2 - 0.08).toFixed(2)));
+              dataUrl = canvas.toDataURL('image/jpeg', q2);
               sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
             }
+            width = newW;
+            height = newH;
           }
 
           canvas.width = 0;
@@ -135,6 +153,38 @@ export async function compressKegiatanPhotoFile(
     };
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Ambil daftar foto kegiatan secara aman (kompatibel dengan data lama 1 foto maupun data baru <= 6 foto).
+ */
+export function getKegiatanPhotos(item?: Partial<KegiatanKelurahanItem> | null): string[] {
+  if (!item) return [];
+  if (Array.isArray(item.fotoList) && item.fotoList.length > 0) {
+    const cleaned = item.fotoList
+      .map((p) => String(p || '').trim())
+      .filter(Boolean)
+      .slice(0, MAX_KEGIATAN_PHOTOS);
+    if (cleaned.length > 0) return cleaned;
+  }
+  const single = String(item.foto || item.fotoUrl || '').trim();
+  return single ? [single] : [];
+}
+
+/**
+ * Ambil keterangan kegiatan secara aman (mendukung field `keterangan` maupun `deskripsi`).
+ */
+export function getKegiatanDescription(item?: Partial<KegiatanKelurahanItem> | null): string {
+  if (!item) return '';
+  return String(item.keterangan || item.deskripsi || '').trim();
+}
+
+/**
+ * Ambil URL postingan Instagram kegiatan secara aman.
+ */
+export function getKegiatanInstagramUrl(item?: Partial<KegiatanKelurahanItem> | null): string {
+  if (!item) return '';
+  return normalizeInstagramPostUrl(item.linkInstagram || item.tautanInstagram || '');
 }
 
 export function normalizeInstagramPostUrl(raw?: string): string {
@@ -196,14 +246,27 @@ function normalizeKategori(raw: unknown): KategoriKegiatanKelurahan {
 }
 
 function normalizeKegiatanDoc(docId: string, raw: Record<string, any>): KegiatanKelurahanItem {
+  const rawList: string[] = Array.isArray(raw.fotoList)
+    ? raw.fotoList.map((u: unknown) => String(u ?? '').trim()).filter(Boolean).slice(0, MAX_KEGIATAN_PHOTOS)
+    : [];
+  const legacySingle = String(raw.foto ?? raw.fotoUrl ?? '').trim();
+  const fotoList = rawList.length > 0 ? rawList : legacySingle ? [legacySingle] : [];
+  const coverPhoto = fotoList[0] || '';
+  const desc = String(raw.keterangan ?? raw.deskripsi ?? '').trim();
+  const igLink = String(raw.linkInstagram ?? raw.tautanInstagram ?? '').trim();
+
   return {
     id: docId,
     judul: String(raw.judul ?? '').trim(),
     tanggal: String(raw.tanggal ?? '').trim(),
     kategori: normalizeKategori(raw.kategori),
-    keterangan: raw.keterangan ? String(raw.keterangan).trim() : '',
-    fotoUrl: raw.fotoUrl ? String(raw.fotoUrl).trim() : '',
-    tautanInstagram: raw.tautanInstagram ? String(raw.tautanInstagram).trim() : '',
+    keterangan: desc,
+    deskripsi: desc,
+    fotoUrl: coverPhoto,
+    foto: coverPhoto,
+    fotoList,
+    tautanInstagram: igLink,
+    linkInstagram: igLink,
     createdBy: raw.createdBy ? String(raw.createdBy).trim() : '',
     createdAt: raw.createdAt ? String(raw.createdAt) : '',
     updatedAt: raw.updatedAt ? String(raw.updatedAt) : '',
@@ -293,18 +356,40 @@ export async function saveKegiatanKelurahanServer(
     const generatedId =
       item.id?.trim() || `keg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
+    const cleanFotoList = getKegiatanPhotos(item).slice(0, MAX_KEGIATAN_PHOTOS);
+    const coverFoto = cleanFotoList[0] || '';
+    const desc = getKegiatanDescription(item);
+    const igUrl = getKegiatanInstagramUrl(item);
+
     const payload = sanitizeFirestorePayload({
       id: isNew ? generatedId : item.id.trim(),
       judul: String(item.judul ?? '').trim(),
       tanggal: String(item.tanggal || getTodayYmd()).trim(),
       kategori: normalizeKategori(item.kategori),
-      keterangan: item.keterangan ? String(item.keterangan).trim() : '',
-      fotoUrl: String(item.fotoUrl ?? '').trim(),
-      tautanInstagram: normalizeInstagramPostUrl(item.tautanInstagram),
+      keterangan: desc,
+      deskripsi: desc,
+      fotoList: cleanFotoList,
+      foto: coverFoto,
+      fotoUrl: coverFoto,
+      linkInstagram: igUrl,
+      tautanInstagram: igUrl,
       createdBy: item.createdBy ? String(item.createdBy).trim() : 'Lurah Kelurahan Mangga',
       createdAt: item.createdAt ? String(item.createdAt) : nowIso,
       updatedAt: nowIso,
     });
+
+    // Pastikan total ukuran dokumen aman di bawah batas 1 MiB Firestore
+    // (foto disimpan di fotoList + foto + fotoUrl, jadi hitung string JSON aktual)
+    const approxBytes = new TextEncoder().encode(JSON.stringify(payload)).length;
+    if (approxBytes > MAX_KEGIATAN_DOC_BYTES) {
+      return {
+        success: false,
+        error: {
+          code: 'payload-too-large',
+          message: `Ukuran total data kegiatan (${Math.round(approxBytes / 1024)} KB) melebihi batas aman Firestore (950 KB). Kurangi jumlah foto atau ganti dengan foto yang lebih ringan.`,
+        },
+      };
+    }
 
     if (isNew || !item.id?.trim()) {
       const docRef = await addDoc(collection(db, KEGIATAN_KELURAHAN_COLLECTION), payload);

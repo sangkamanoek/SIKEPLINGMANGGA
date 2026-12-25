@@ -26,6 +26,7 @@ import {
   FilePlus2,
 } from 'lucide-react';
 import QRCode from 'react-qr-code';
+import { APP_LOGO_LOCAL, APP_LOGO_FALLBACK } from '../constants/branding';
 import {
   PermohonanSurat,
   AduanWarga,
@@ -387,9 +388,9 @@ export const PortalPublikWarga: React.FC<PortalPublikWargaProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans pb-16">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans pb-[calc(env(safe-area-inset-bottom)+4rem)]">
       {/* Top Navigation Bar */}
-      <nav className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs px-3 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-2">
+      <nav className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs px-3 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2.5 sm:pb-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
@@ -402,8 +403,15 @@ export const PortalPublikWarga: React.FC<PortalPublikWargaProps> = ({
           </button>
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <img
-              src="/assets/aistudio/logo-pemko_7da5d69d.png"
+              src={APP_LOGO_LOCAL}
               alt="Logo Pemko Medan"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fallbackApplied) {
+                  img.dataset.fallbackApplied = '1';
+                  img.src = APP_LOGO_FALLBACK;
+                }
+              }}
               className="w-8 h-8 sm:w-10 sm:h-10 object-contain drop-shadow-xs shrink-0"
             />
             <div className="min-w-0">

@@ -115,8 +115,8 @@ export const MusrenbangPortalPage: React.FC<MusrenbangPortalPageProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans pb-16">
-      <nav className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] px-3 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-2">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans pb-[calc(env(safe-area-inset-bottom)+4rem)]">
+      <nav className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] px-3 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2.5 sm:pb-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"

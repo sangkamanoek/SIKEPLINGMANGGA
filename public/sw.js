@@ -3,8 +3,9 @@
  * Complies with Google Chrome offline requirements by listening to 'fetch'.
  */
 
-const CACHE_NAME = 'si-mangga-cache-v13';
+const CACHE_NAME = 'si-mangga-cache-v14';
 const ASSETS = [
+  '/logo-pemko-terbaru.png',
   '/logo-pemko-96.png',
   '/logo-pemko-128.png',
   '/logo_192.png',

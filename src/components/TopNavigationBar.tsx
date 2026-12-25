@@ -120,9 +120,9 @@ export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
   return (
     <nav
       aria-label="Navigasi Internal Petugas"
-      className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] print:hidden"
+      className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2 md:pt-0 md:pb-0 print:hidden"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-16 flex items-center justify-between gap-3">
         {/* Left: Brand Identity & Role Badge */}
         <div className="flex items-center gap-3 shrink-0">
           <div className="w-10 h-10 rounded-xl bg-teal-50/70 border border-teal-200/70 p-1.5 flex items-center justify-center shrink-0">

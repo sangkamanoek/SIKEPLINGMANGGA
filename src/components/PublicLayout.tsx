@@ -68,10 +68,10 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans pb-20 md:pb-0 overflow-x-clip">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans pb-[calc(env(safe-area-inset-bottom)+5rem)] md:pb-0 overflow-x-clip">
       {/* Sticky 3-Zone Header */}
-      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs print:hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2 md:pt-0 md:pb-0 print:hidden">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-16 flex items-center justify-between gap-3">
           {/* Left: Brand Identity */}
           <button
             type="button"
@@ -149,7 +149,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
 
         {/* Mobile/Tablet Hamburger Drawer */}
         {isMobileDrawerOpen && (
-          <div className="lg:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 space-y-2 shadow-md">
+          <div className="lg:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] space-y-2 shadow-md max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain ios-momentum-scroll">
             <div className="grid grid-cols-1 gap-1">
               {DESKTOP_NAV_ITEMS.map((item) => {
                 const isActive = currentPath === item.path;
@@ -288,7 +288,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       </footer>
 
       {/* Floating Official Social Buttons */}
-      <div className="fixed bottom-20 md:bottom-6 right-6 z-40 flex flex-col gap-2.5 print:hidden">
+      <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] md:bottom-6 right-4 md:right-6 z-40 flex flex-col gap-2.5 print:hidden">
         <a
           href="https://whatsapp.com/channel/0029Vb7FJuWLI8YZsnZLlh1q"
           target="_blank"
@@ -318,7 +318,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       {/* Mobile Bottom Navigation Bar (< 768px) */}
       <nav
         aria-label="Navigasi Bawah Seluler"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E2E8F0] px-2 py-1 print:hidden shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E2E8F0] px-2 pt-1 pb-[calc(env(safe-area-inset-bottom)+0.25rem)] print:hidden shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
       >
         <div className="grid grid-cols-4 gap-1">
           {MOBILE_BOTTOM_ITEMS.map((item) => {
