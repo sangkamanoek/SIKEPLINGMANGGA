@@ -200,8 +200,8 @@ export const GaleriKegiatanSection: React.FC = () => {
                 }}
                 className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col group cursor-pointer transition-all duration-200 hover:border-teal-300/80 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
               >
-                {/* Foto Utama 4:3 */}
-                <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+                {/* Foto Utama 4:3 (Utuh Tanpa Terpotong) */}
+                <div className="relative aspect-[4/3] bg-slate-100 flex items-center justify-center overflow-hidden rounded-t-xl">
                   {coverPhoto && !imgFailed ? (
                     <img
                       src={coverPhoto}
@@ -212,7 +212,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                       onError={() =>
                         setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
                       }
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
+                      className="object-contain w-full h-full"
                     />
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-teal-50 to-slate-100 flex flex-col items-center justify-center p-4 text-center text-[#0F766E]">
@@ -312,16 +312,16 @@ export const GaleriKegiatanSection: React.FC = () => {
             </div>
 
             {/* Area Scroll Isi Modal */}
-            <div className="overflow-y-auto flex-1">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
               {/* Foto Besar Aktif + Tombol Navigasi Panah */}
               {lightboxPhotos.length > 0 && (
-                <div className="bg-slate-950">
-                  <div className="relative flex items-center justify-center min-h-[220px] sm:min-h-[320px] max-h-[55vh] bg-slate-950">
+                <div className="bg-slate-900/95">
+                  <div className="relative flex items-center justify-center bg-slate-900/95 p-2 sm:p-3">
                     <img
                       src={lightboxPhotos[activePhotoIndex] || lightboxPhotos[0]}
                       alt={`${lightboxItem.judul} - foto ${activePhotoIndex + 1}`}
                       referrerPolicy="no-referrer"
-                      className="max-w-full max-h-[55vh] w-auto object-contain select-none"
+                      className="object-contain max-h-[65dvh] w-full mx-auto select-none"
                     />
 
                     {lightboxPhotos.length > 1 && (
