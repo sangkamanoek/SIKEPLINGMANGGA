@@ -7,20 +7,20 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FFFFFF",
+  "background_color": "#000000",
   "theme_color": "#0F766E",
   "icons": [
     {
-      "src": "/logo-pemko-terbaru.png?v=2026",
+      "src": "/1798228687488.png?v=2027",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "/logo-pemko-terbaru.png?v=2026",
+      "src": "/1798228687488.png?v=2027",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
