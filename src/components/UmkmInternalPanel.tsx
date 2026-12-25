@@ -47,7 +47,7 @@ import {
   getUmkmDisplayPrice,
   getUmkmProducts,
   getUmkmTotalProductCount,
-  isFoodOrHerbalCategory,
+  isKulinerCategory,
   isUmkmApprovedTab,
   isUmkmHidden,
   isUmkmPending,
@@ -111,12 +111,21 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; isReject: boolean } | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [approvedBannerItem, setApprovedBannerItem] = useState<UmkmItem | null>(null);
+  const [sertifikatPreviewModal, setSertifikatPreviewModal] = useState<{
+    namaUmkm: string;
+    noSertifikatHalal: string;
+    fotoUrl: string;
+  } | null>(null);
 
   // Form State — Blok 1 Profil Usaha
   const [namaUmkm, setNamaUmkm] = useState('');
   const [namaPemilik, setNamaPemilik] = useState('');
   const [jenisProduk, setJenisProduk] = useState<JenisProdukUmkm | ''>('');
-  const [halalChoice, setHalalChoice] = useState<'halal' | 'non_halal' | 'tidak_berlaku' | ''>('');
+  const [halalChoice, setHalalChoice] = useState<'halal' | 'non_halal' | 'tanpa_label' | ''>('');
+  const [noSertifikatHalal, setNoSertifikatHalal] = useState('');
+  const [fotoSertifikatHalal, setFotoSertifikatHalal] = useState('');
+  const [fotoSertifikatSizeKb, setFotoSertifikatSizeKb] = useState(0);
+  const [isCompressingSertifikat, setIsCompressingSertifikat] = useState(false);
   const [lingkungan, setLingkungan] = useState('');
   const [alamatLengkap, setAlamatLengkap] = useState('');
   const [nomorWhatsApp, setNomorWhatsApp] = useState('');
@@ -192,6 +201,9 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setNamaPemilik('');
     setJenisProduk('');
     setHalalChoice('');
+    setNoSertifikatHalal('');
+    setFotoSertifikatHalal('');
+    setFotoSertifikatSizeKb(0);
     setLingkungan('');
     setAlamatLengkap('');
     setNomorWhatsApp('');
@@ -206,12 +218,17 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
 
   const handleJenisProdukChange = (nextJenis: JenisProdukUmkm | '') => {
     setJenisProduk(nextJenis);
-    if (!nextJenis) {
-      setHalalChoice('');
-    } else if (isFoodOrHerbalCategory(nextJenis)) {
-      setHalalChoice((prev) => (prev === 'tidak_berlaku' ? '' : prev));
+    if (nextJenis && isKulinerCategory(nextJenis)) {
+      setHalalChoice((prev) =>
+        prev === 'halal' || prev === 'non_halal' || prev === 'tanpa_label'
+          ? prev
+          : 'tanpa_label'
+      );
     } else {
-      setHalalChoice('tidak_berlaku');
+      setHalalChoice('');
+      setNoSertifikatHalal('');
+      setFotoSertifikatHalal('');
+      setFotoSertifikatSizeKb(0);
     }
   };
 
@@ -223,13 +240,20 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       (normalizeJenisProdukLabel(item.jenisProduk) as JenisProdukUmkm) || JENIS_PRODUK_OPTIONS[0];
     setJenisProduk(normalizedCat);
     const existingHalal = normalizeStatusHalal(item.statusHalal);
-    if (existingHalal === 'halal' || existingHalal === 'non_halal') {
-      setHalalChoice(existingHalal);
-    } else if (isFoodOrHerbalCategory(normalizedCat)) {
-      setHalalChoice('');
+    if (isKulinerCategory(normalizedCat)) {
+      if (existingHalal === 'halal' || existingHalal === 'non_halal') {
+        setHalalChoice(existingHalal);
+      } else {
+        setHalalChoice('tanpa_label');
+      }
+      setNoSertifikatHalal(existingHalal === 'halal' ? item.noSertifikatHalal || '' : '');
+      setFotoSertifikatHalal(existingHalal === 'halal' ? item.fotoSertifikatHalal || '' : '');
     } else {
-      setHalalChoice('tidak_berlaku');
+      setHalalChoice('');
+      setNoSertifikatHalal('');
+      setFotoSertifikatHalal('');
     }
+    setFotoSertifikatSizeKb(0);
     setLingkungan(item.lingkungan || 'Lingkungan I');
     setAlamatLengkap(item.alamatLengkap || '');
     setNomorWhatsApp(item.nomorWhatsApp || '');
@@ -274,6 +298,27 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       setErrorMsg(err?.message || 'Gagal memproses foto toko.');
     } finally {
       setIsCompressingToko(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleUploadFotoSertifikat = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setIsCompressingSertifikat(true);
+    try {
+      const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
+        maxWidth: 1000,
+        quality: 0.75,
+        targetMaxKb: 150,
+      });
+      setFotoSertifikatHalal(dataUrl);
+      setFotoSertifikatSizeKb(sizeKb);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Gagal memproses foto sertifikat halal.');
+    } finally {
+      setIsCompressingSertifikat(false);
       e.target.value = '';
     }
   };
@@ -343,13 +388,14 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       setErrorMsg('Jenis Produk wajib dipilih.');
       return;
     }
+    const isKuliner = isKulinerCategory(jenisProduk);
     if (
-      isFoodOrHerbalCategory(jenisProduk) &&
-      halalChoice !== 'halal' &&
-      halalChoice !== 'non_halal'
+      isKuliner &&
+      halalChoice === 'halal' &&
+      (!noSertifikatHalal.trim() || !fotoSertifikatHalal)
     ) {
       setErrorMsg(
-        'Status Kehalalan wajib dipilih (Halal atau Non-Halal) untuk kategori Kuliner atau Ramuan Tradisional.'
+        "Untuk mencantumkan label Halal, wajib mengisi Nomor dan mengunggah Foto Sertifikat Halal resmi. Jika belum bersertifikat, pilih 'Tanpa Label'."
       );
       return;
     }
@@ -422,11 +468,15 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       kategoriList: mergedKategoriList,
       jumlahProduk: produkList.length + oldExtraCount,
       statusHalal:
-        halalChoice === 'halal'
+        isKuliner && halalChoice === 'halal'
           ? 'halal'
-          : halalChoice === 'non_halal'
+          : isKuliner && halalChoice === 'non_halal'
           ? 'non_halal'
           : '',
+      noSertifikatHalal:
+        isKuliner && halalChoice === 'halal' ? noSertifikatHalal.trim() : '',
+      fotoSertifikatHalal:
+        isKuliner && halalChoice === 'halal' ? fotoSertifikatHalal : '',
       namaProduk: firstProd.nama,
       harga: firstProd.harga || '',
       satuanHarga: firstProd.satuanHarga || '',
@@ -588,7 +638,9 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   };
 
   const anyCompressing =
-    isCompressingToko || produkDrafts.some((p) => p.isCompressing);
+    isCompressingToko ||
+    isCompressingSertifikat ||
+    produkDrafts.some((p) => p.isCompressing);
 
   return (
     <div className="space-y-5 animate-in fade-in duration-300">
@@ -879,13 +931,13 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                               <span className="tabular-nums font-medium text-slate-700">
                                 {totalProdCount} Produk
                               </span>
-                              {item.statusHalal === 'halal' && (
+                              {isKulinerCategory(item.jenisProduk) && item.statusHalal === 'halal' && (
                                 <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
                                   <Check className="w-3 h-3 shrink-0" />
                                   <span>Halal</span>
                                 </span>
                               )}
-                              {item.statusHalal === 'non_halal' && (
+                              {isKulinerCategory(item.jenisProduk) && item.statusHalal === 'non_halal' && (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-bold">
                                   Non-Halal
                                 </span>
@@ -899,6 +951,55 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                                 {priceLabel}
                               </span>
                             )}
+                            {isKulinerCategory(item.jenisProduk) &&
+                              item.statusHalal === 'halal' &&
+                              (item.noSertifikatHalal || item.fotoSertifikatHalal) && (
+                                <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-1.5 max-w-xs">
+                                  {item.fotoSertifikatHalal && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSertifikatPreviewModal({
+                                          namaUmkm: item.namaUmkm,
+                                          noSertifikatHalal: item.noSertifikatHalal || '',
+                                          fotoUrl: item.fotoSertifikatHalal || '',
+                                        })
+                                      }
+                                      className="w-10 h-10 rounded-md border border-emerald-200 bg-white overflow-hidden shrink-0 cursor-pointer hover:opacity-85 transition-opacity"
+                                      title="Lihat Foto Sertifikat Halal ukuran penuh"
+                                    >
+                                      <img
+                                        src={item.fotoSertifikatHalal}
+                                        alt={`Sertifikat Halal ${item.namaUmkm}`}
+                                        className="w-full h-full object-contain"
+                                      />
+                                    </button>
+                                  )}
+                                  <div className="min-w-0 text-[11px] leading-snug">
+                                    <span className="block font-semibold text-emerald-800">
+                                      No. Sertifikat Halal
+                                    </span>
+                                    <span className="block font-mono text-emerald-950 truncate">
+                                      {item.noSertifikatHalal || '-'}
+                                    </span>
+                                    {item.fotoSertifikatHalal && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setSertifikatPreviewModal({
+                                            namaUmkm: item.namaUmkm,
+                                            noSertifikatHalal: item.noSertifikatHalal || '',
+                                            fotoUrl: item.fotoSertifikatHalal || '',
+                                          })
+                                        }
+                                        className="text-emerald-700 hover:underline font-semibold cursor-pointer"
+                                      >
+                                        Lihat Foto
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                           </div>
                         </div>
                       </td>
@@ -1243,87 +1344,146 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                     </select>
                   </div>
 
-                  {/* Status Kehalalan */}
-                  {(() => {
-                    const requiresHalal = jenisProduk ? isFoodOrHerbalCategory(jenisProduk) : false;
-                    return (
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-baseline justify-between gap-1">
-                          <label className="block font-semibold text-slate-700">
-                            Status Kehalalan{' '}
-                            {requiresHalal && <span className="text-rose-600">*</span>}
-                          </label>
-                          <span className="text-[11px] text-slate-500">
-                            {requiresHalal
-                              ? 'Wajib pilih Halal atau Non-Halal'
-                              : jenisProduk
-                              ? 'Otomatis Tidak Berlaku untuk non-makanan'
-                              : 'Pilih Jenis Produk terlebih dahulu'}
-                          </span>
-                        </div>
-                        <div
-                          role="radiogroup"
-                          aria-label="Status Kehalalan"
-                          className="grid grid-cols-3 gap-2"
-                        >
-                          {(
-                            [
-                              {
-                                value: 'halal',
-                                label: 'Halal',
-                                activeClass:
-                                  'bg-emerald-600 text-white border-emerald-600 shadow-xs',
-                                inactiveClass:
-                                  'bg-white text-slate-700 border-slate-300 hover:border-emerald-500 hover:text-emerald-700',
-                              },
-                              {
-                                value: 'non_halal',
-                                label: 'Non-Halal',
-                                activeClass:
-                                  'bg-rose-600 text-white border-rose-600 shadow-xs',
-                                inactiveClass:
-                                  'bg-white text-slate-700 border-slate-300 hover:border-rose-500 hover:text-rose-700',
-                              },
-                              {
-                                value: 'tidak_berlaku',
-                                label: 'Tidak Berlaku',
-                                activeClass:
-                                  'bg-slate-700 text-white border-slate-700 shadow-xs',
-                                inactiveClass:
-                                  'bg-white text-slate-700 border-slate-300 hover:border-slate-500',
-                              },
-                            ] as const
-                          ).map((opt) => {
-                            const isSelected = halalChoice === opt.value;
-                            const isDisabled =
-                              (requiresHalal && opt.value === 'tidak_berlaku') ||
-                              (Boolean(jenisProduk) &&
-                                !requiresHalal &&
-                                opt.value !== 'tidak_berlaku');
-                            return (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                role="radio"
-                                aria-checked={isSelected}
-                                disabled={isDisabled}
-                                onClick={() => setHalalChoice(opt.value)}
-                                className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
-                                  isSelected ? opt.activeClass : opt.inactiveClass
-                                } ${
-                                  isDisabled
-                                    ? 'opacity-45 cursor-not-allowed'
-                                    : 'cursor-pointer'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
+                  {/* Status Kehalalan — Hanya tampil untuk kategori Kuliner */}
+                  {jenisProduk && isKulinerCategory(jenisProduk) && (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-1">
+                        <label className="block font-semibold text-slate-700">
+                          Status Kehalalan
+                        </label>
+                        <span className="text-[11px] text-slate-500">
+                          Default: Tanpa Label
+                        </span>
                       </div>
-                    );
-                  })()}
+                      <div
+                        role="radiogroup"
+                        aria-label="Status Kehalalan"
+                        className="grid grid-cols-3 gap-2"
+                      >
+                        {(
+                          [
+                            {
+                              value: 'tanpa_label',
+                              label: 'Tanpa Label',
+                              activeClass:
+                                'bg-slate-700 text-white border-slate-700 shadow-xs',
+                              inactiveClass:
+                                'bg-white text-slate-700 border-slate-300 hover:border-slate-500',
+                            },
+                            {
+                              value: 'halal',
+                              label: 'Halal',
+                              activeClass:
+                                'bg-emerald-600 text-white border-emerald-600 shadow-xs',
+                              inactiveClass:
+                                'bg-white text-slate-700 border-slate-300 hover:border-emerald-500 hover:text-emerald-700',
+                            },
+                            {
+                              value: 'non_halal',
+                              label: 'Non-Halal',
+                              activeClass:
+                                'bg-rose-600 text-white border-rose-600 shadow-xs',
+                              inactiveClass:
+                                'bg-white text-slate-700 border-slate-300 hover:border-rose-500 hover:text-rose-700',
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const isSelected = halalChoice === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected}
+                              onClick={() => setHalalChoice(opt.value)}
+                              className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                isSelected ? opt.activeClass : opt.inactiveClass
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {halalChoice === 'halal' && (
+                        <div className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-3">
+                          <p className="text-xs text-emerald-900 leading-relaxed">
+                            Label Halal khusus usaha yang memiliki Sertifikat Halal resmi (BPJPH/MUI). Jika belum, pilih &apos;Tanpa Label&apos;.
+                          </p>
+
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">
+                                Nomor Sertifikat Halal <span className="text-rose-600">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={noSertifikatHalal}
+                                onChange={(e) => setNoSertifikatHalal(e.target.value)}
+                                placeholder="ID12110000123456789"
+                                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-emerald-300 bg-white text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">
+                                Upload Foto Sertifikat Halal <span className="text-rose-600">*</span>
+                              </label>
+                              {fotoSertifikatHalal ? (
+                                <div className="rounded-xl border border-emerald-200 bg-white p-2.5 space-y-2">
+                                  <div className="w-full h-40 rounded-lg bg-slate-100 flex items-center justify-center overflow-hidden">
+                                    <img
+                                      src={fotoSertifikatHalal}
+                                      alt="Pratinjau Sertifikat Halal"
+                                      className="w-full h-full object-contain"
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-emerald-700 font-medium">
+                                      Foto siap disimpan{fotoSertifikatSizeKb > 0 ? ` (${fotoSertifikatSizeKb} KB)` : ''}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setFotoSertifikatHalal('');
+                                        setFotoSertifikatSizeKb(0);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>Hapus Foto</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-emerald-300 bg-white hover:bg-emerald-50/50 px-4 py-4 cursor-pointer transition-colors">
+                                  {isCompressingSertifikat ? (
+                                    <>
+                                      <Loader2 className="w-5 h-5 animate-spin text-emerald-700" />
+                                      <span className="text-xs font-medium text-emerald-800">
+                                        Mengompres foto sertifikat...
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Upload className="w-5 h-5 text-emerald-700" />
+                                      <span className="text-xs font-semibold text-emerald-800">
+                                        Pilih Foto Sertifikat Halal (BPJPH/MUI)
+                                      </span>
+                                    </>
+                                  )}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={handleUploadFotoSertifikat}
+                                    className="sr-only"
+                                  />
+                                </label>
+                              )}
+                            </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
@@ -1725,6 +1885,47 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                 )}
                 <span>{deleteTarget.isReject ? 'Ya, Tolak & Hapus' : 'Ya, Hapus'}</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Pratinjau Foto Sertifikat Halal (Ukuran Penuh) */}
+      {sertifikatPreviewModal && (
+        <div
+          onClick={() => setSertifikatPreviewModal(null)}
+          className="fixed inset-0 z-[70] bg-slate-900/90 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-emerald-50">
+              <div className="min-w-0">
+                <h3 className="font-display font-bold text-slate-900 text-sm sm:text-base truncate">
+                  Sertifikat Halal — {sertifikatPreviewModal.namaUmkm}
+                </h3>
+                {sertifikatPreviewModal.noSertifikatHalal && (
+                  <p className="text-xs font-mono text-emerald-800 truncate">
+                    No. Halal: {sertifikatPreviewModal.noSertifikatHalal}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSertifikatPreviewModal(null)}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl hover:bg-emerald-100 text-slate-700 cursor-pointer shrink-0"
+                aria-label="Tutup pratinjau sertifikat"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 p-4 bg-slate-100 flex items-center justify-center overflow-auto">
+              <img
+                src={sertifikatPreviewModal.fotoUrl}
+                alt={`Sertifikat Halal ${sertifikatPreviewModal.namaUmkm}`}
+                className="max-h-[72dvh] w-full object-contain mx-auto rounded-lg"
+              />
             </div>
           </div>
         </div>

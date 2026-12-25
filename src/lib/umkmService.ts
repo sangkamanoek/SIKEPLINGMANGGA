@@ -77,6 +77,11 @@ export function isFoodOrHerbalCategory(jenis?: string): boolean {
   return normalized === 'Kuliner / Makanan & Minuman' || normalized === 'Ramuan Tradisional';
 }
 
+export function isKulinerCategory(jenis?: string): boolean {
+  const normalized = normalizeJenisProdukLabel(jenis).toLowerCase();
+  return normalized === 'kuliner / makanan & minuman' || normalized === 'kuliner';
+}
+
 export function normalizeStatusHalal(raw: unknown): StatusHalalUmkm {
   const val = String(raw || '').trim().toLowerCase();
   if (val === 'halal') return 'halal';
@@ -277,6 +282,8 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
     jenisProduk: primaryJenis,
     kategoriList: normalizeKategoriList(raw.kategoriList, primaryJenis),
     statusHalal: normalizeStatusHalal(raw.statusHalal),
+    noSertifikatHalal: raw.noSertifikatHalal ? String(raw.noSertifikatHalal).trim() : '',
+    fotoSertifikatHalal: raw.fotoSertifikatHalal ? String(raw.fotoSertifikatHalal).trim() : '',
     namaProduk: String(raw.namaProduk ?? firstProd?.nama ?? ''),
     harga: raw.harga != null && String(raw.harga).trim() !== ''
       ? String(raw.harga)
@@ -456,13 +463,24 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
       ? Math.floor(item.jumlahProduk)
       : baseProdCount;
 
+  const isKuliner = isKulinerCategory(resolvedJenis);
+  const resolvedStatusHalal = isKuliner ? normalizeStatusHalal(item.statusHalal) : '';
+
   return sanitizeFirestorePayload({
     id: docIdForField,
     namaUmkm: String(item.namaUmkm ?? '').trim(),
     namaPemilik: String(item.namaPemilik ?? '').trim(),
     jenisProduk: resolvedJenis,
     kategoriList: resolvedKategoriList,
-    statusHalal: normalizeStatusHalal(item.statusHalal),
+    statusHalal: resolvedStatusHalal,
+    noSertifikatHalal:
+      resolvedStatusHalal === 'halal' && item.noSertifikatHalal
+        ? String(item.noSertifikatHalal).trim()
+        : '',
+    fotoSertifikatHalal:
+      resolvedStatusHalal === 'halal' && item.fotoSertifikatHalal
+        ? String(item.fotoSertifikatHalal).trim()
+        : '',
     namaProduk: resolvedNamaProduk,
     harga: resolvedHarga,
     satuanHarga: resolvedSatuanHarga,
@@ -1396,10 +1414,11 @@ export function buildUmkmWhatsAppOrderUrl({
 
   const isJasa = isUmkmJasa(store);
   const categoryLabel = normalizeJenisProdukLabel(store.jenisProduk);
+  const isKulinerStore = isKulinerCategory(store.jenisProduk);
   const halalSuffix =
-    store.statusHalal === 'halal'
+    isKulinerStore && store.statusHalal === 'halal'
       ? ' (Halal)'
-      : store.statusHalal === 'non_halal'
+      : isKulinerStore && store.statusHalal === 'non_halal'
       ? ' (Non-Halal)'
       : '';
 

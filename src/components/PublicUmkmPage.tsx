@@ -38,6 +38,7 @@ import {
   getUmkmDisplayPrice,
   getUmkmProducts,
   getUmkmTotalProductCount,
+  isKulinerCategory,
   isSatuanHari,
   isUmkmJasa,
   matchesJenisProdukFilter,
@@ -167,7 +168,12 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     return items.filter((item) => {
       if (!matchesJenisProdukFilter(item.jenisProduk, selectedJenis, item.kategoriList)) return false;
       if (selectedLingkungan !== 'all' && item.lingkungan !== selectedLingkungan) return false;
-      if (selectedHalal !== 'all' && item.statusHalal !== selectedHalal) return false;
+      if (
+        selectedHalal !== 'all' &&
+        (!isKulinerCategory(item.jenisProduk) || item.statusHalal !== selectedHalal)
+      ) {
+        return false;
+      }
       if (q) {
         const prodNames = getUmkmProducts(item)
           .map((p) => p.nama)
@@ -514,13 +520,13 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                       <span className="text-xs text-slate-500 mt-0.5">{categoryLabel}</span>
                     </div>
                   )}
-                  {item.statusHalal === 'halal' && (
+                  {isKulinerCategory(item.jenisProduk) && item.statusHalal === 'halal' && (
                     <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-sm">
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>Halal</span>
                     </span>
                   )}
-                  {item.statusHalal === 'non_halal' && (
+                  {isKulinerCategory(item.jenisProduk) && item.statusHalal === 'non_halal' && (
                     <span className="absolute top-3 left-3 inline-flex items-center px-2.5 py-1 rounded-full bg-rose-600 text-white text-xs font-bold shadow-sm">
                       Non-Halal
                     </span>
@@ -654,7 +660,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
           >
             {/* Header Modal Ringkas (1 Baris, shrink-0) */}
             <div className="shrink-0 px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-[#FAF8F5]">
-              <div className="min-w-0 flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <div className="min-w-0 flex items-center gap-2 flex-wrap">
                 <h2 className="font-display text-base sm:text-lg font-extrabold text-slate-900 leading-tight truncate">
                   {activeStore.namaUmkm}
                 </h2>
@@ -663,13 +669,20 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                     ? activeStore.kategoriList[0]
                     : normalizeJenisProdukLabel(activeStore.jenisProduk)}
                 </span>
-                {activeStore.statusHalal === 'halal' && (
-                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold shrink-0">
-                    <Check className="w-3 h-3 shrink-0" />
-                    <span>Halal</span>
-                  </span>
+                {isKulinerCategory(activeStore.jenisProduk) && activeStore.statusHalal === 'halal' && (
+                  <>
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold shrink-0">
+                      <Check className="w-3 h-3 shrink-0" />
+                      <span>Halal</span>
+                    </span>
+                    {activeStore.noSertifikatHalal?.trim() && (
+                      <span className="text-[11px] font-medium text-emerald-800 whitespace-nowrap">
+                        No. Halal: <span className="font-mono">{activeStore.noSertifikatHalal.trim()}</span>
+                      </span>
+                    )}
+                  </>
                 )}
-                {activeStore.statusHalal === 'non_halal' && (
+                {isKulinerCategory(activeStore.jenisProduk) && activeStore.statusHalal === 'non_halal' && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-bold shrink-0">
                     Non-Halal
                   </span>
@@ -864,26 +877,33 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
 
                                 {/* Detail Nama, Kategori/Halal & Harga Produk */}
                                 <div className="min-w-0 flex-1 space-y-1">
-                                  {(prodCat || (prod.fromSubcollection && prod.statusHalal)) && (
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      {prodCat && (
-                                        <span className="text-[11px] font-medium text-[#0F766E]">
-                                          {prodCat}
-                                        </span>
-                                      )}
-                                      {prod.fromSubcollection && prod.statusHalal === 'halal' && (
-                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                                          <Check className="w-2.5 h-2.5 shrink-0" />
-                                          <span>Halal</span>
-                                        </span>
-                                      )}
-                                      {prod.fromSubcollection && prod.statusHalal === 'non_halal' && (
-                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
-                                          Non-Halal
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
+                                  {(() => {
+                                    const showProdHalal =
+                                      prod.fromSubcollection &&
+                                      isKulinerCategory(prod.jenisProduk || activeStore.jenisProduk) &&
+                                      (prod.statusHalal === 'halal' || prod.statusHalal === 'non_halal');
+                                    if (!prodCat && !showProdHalal) return null;
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {prodCat && (
+                                          <span className="text-[11px] font-medium text-[#0F766E]">
+                                            {prodCat}
+                                          </span>
+                                        )}
+                                        {showProdHalal && prod.statusHalal === 'halal' && (
+                                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                                            <Check className="w-2.5 h-2.5 shrink-0" />
+                                            <span>Halal</span>
+                                          </span>
+                                        )}
+                                        {showProdHalal && prod.statusHalal === 'non_halal' && (
+                                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
+                                            Non-Halal
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
 
                                   <h4 className="text-sm font-bold text-slate-900 leading-snug break-words">
                                     {prod.nama}

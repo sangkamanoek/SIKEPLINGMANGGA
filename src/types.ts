@@ -1107,6 +1107,8 @@ export interface UmkmItem {
   jenisProduk: JenisProdukUmkm;
   kategoriList?: string[];
   statusHalal?: StatusHalalUmkm;
+  noSertifikatHalal?: string;
+  fotoSertifikatHalal?: string;
   namaProduk: string;
   harga?: string;
   satuanHarga?: string;
