@@ -392,60 +392,51 @@ export const AgendaKelurahanView: React.FC<AgendaKelurahanViewProps> = ({
         />
       ) : (
         <>
-      {/* Executive Header Banner */}
-      <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 text-white rounded-2xl p-5 sm:p-6 border border-emerald-800/60 shadow-lg relative overflow-hidden">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 relative z-10">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300 bg-emerald-950/80 border border-emerald-700/80 px-2.5 py-0.5 rounded-md">
-                Agenda Resmi Kelurahan
-              </span>
-              <span className="text-slate-400 text-xs">·</span>
-              <span className="text-emerald-200 text-xs font-bold">SI-MANGGA</span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">
-              <Calendar className="w-6 h-6 text-emerald-400 shrink-0" />
-              <span>Agenda & Jadwal Kegiatan Kelurahan Mangga</span>
+      {/* Compact White Header Card (Clean Light Civic) */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+              Agenda Kelurahan
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 font-medium max-w-3xl leading-relaxed">
-              Pusat penjadwalan resmi rapat koordinasi, gotong royong, posyandu, dan agenda kedinasan. 
-              Dilengkapi penanggung jawab, sasaran peserta, status pelaksanaan, serta ekspor format Excel (.xlsx).
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Pusat penjadwalan resmi rapat koordinasi, gotong royong, posyandu, dan agenda kedinasan Kelurahan Mangga.
             </p>
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full md:w-auto shrink-0">
-            {canManageAgenda && (
-              <button
-                type="button"
-                onClick={handleOpenAddModal}
-                className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl transition-all shadow-md cursor-pointer border border-emerald-400/40 active:scale-95 whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4 stroke-[3]" />
-                <span>Tambah Agenda Baru</span>
-              </button>
-            )}
-
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+          {canManageAgenda && (
             <button
               type="button"
-              onClick={handleExportExcel}
-              className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer whitespace-nowrap"
-              title="Unduh daftar agenda kegiatan ke format Excel"
+              onClick={handleOpenAddModal}
+              className="h-9 px-3.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer whitespace-nowrap"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Unduh Excel</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Tambah Agenda</span>
             </button>
+          )}
 
-            <button
-              type="button"
-              onClick={handleManualSync}
-              disabled={isSyncing}
-              className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-700 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
-              title="Sinkronkan dengan Firestore"
-            >
-              <RefreshCw className={`w-4 h-4 shrink-0 ${isSyncing ? 'animate-spin text-emerald-400' : ''}`} />
-              <span className="sm:hidden">Sinkron</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            title="Unduh daftar agenda kegiatan ke format Excel"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+            <span>Unduh Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleManualSync}
+            disabled={isSyncing}
+            className="h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            title="Sinkronkan dengan Firestore"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin text-[#059669]' : 'text-slate-500'}`} />
+            <span>{isSyncing ? 'Sinkron...' : 'Sinkronkan'}</span>
+          </button>
         </div>
       </div>
 

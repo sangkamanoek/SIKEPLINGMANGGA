@@ -36,8 +36,19 @@
   ],
   "rewrites": [
     {
+      "source": "/umkm/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot).*"
+        }
+      ],
+      "destination": "/api/umkm-og?slug=:slug"
+    },
+    {
       "source": "/api/(.*)",
-      "destination": "/api/index.ts"
+      "destination": "/api/$1"
     },
     {
       "source": "/(.*)",

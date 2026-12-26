@@ -220,8 +220,8 @@ export const HeaderBanner: React.FC<HeaderBannerProps> = ({
         {/* Brand & Identity (Left) */}
         <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
           <div className="flex items-center gap-2.5">
-            <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center p-1.5 shadow-xs shrink-0 border border-white/20 overflow-hidden">
-              <BrandLogo size="sm" />
+            <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center p-0.5 shadow-xs shrink-0 border border-white/20 overflow-hidden">
+              <BrandLogo size="sm" className="!w-full !h-full" />
             </div>
             {isPkk && (
               <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center p-1 shadow-xs shrink-0 border border-white/30 overflow-hidden">

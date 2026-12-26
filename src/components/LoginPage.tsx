@@ -127,8 +127,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <div className="w-full bg-white rounded-2xl shadow-sm border border-[#E2E8F0] overflow-hidden">
           {/* Header */}
           <div className="px-6 pt-7 pb-5 text-center border-b border-slate-100 bg-gradient-to-b from-teal-50/50 to-white">
-            <div className="w-20 h-20 mx-auto mb-3.5 bg-white rounded-2xl shadow-xs p-2 flex items-center justify-center border border-[#E2E8F0]">
-              <BrandLogo size="lg" />
+            <div className="w-20 h-20 mx-auto mb-3.5 bg-white rounded-2xl shadow-xs p-0.5 overflow-hidden flex items-center justify-center border border-[#E2E8F0]">
+              <BrandLogo size="lg" className="!w-full !h-full" />
             </div>
             <h1 className="font-display text-2xl font-bold text-[#0F172A] tracking-tight">
               Portal Masuk Petugas

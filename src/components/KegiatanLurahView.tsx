@@ -200,42 +200,40 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-emerald-800 via-teal-900 to-slate-900 text-white rounded-2xl p-5 sm:p-6 shadow-xl border border-emerald-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300/40 text-emerald-100 text-[10px] font-black uppercase tracking-wider">
-            <Briefcase className="w-3.5 h-3.5 text-amber-300" />
-            <span>Agenda Eksekutif Kelurahan Mangga</span>
+      {/* Compact White Header Card (Clean Light Civic) */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+              Kegiatan Lurah
+            </h3>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Dokumentasi lengkap jadwal kegiatan, kehadiran, waktu, lokasi, dan bukti foto kegiatan Lurah Kelurahan Mangga.
+            </p>
           </div>
-          <h3 className="text-lg sm:text-xl font-black tracking-tight">
-            Kegiatan Lurah
-          </h3>
-          <p className="text-xs text-emerald-100/90 max-w-2xl font-medium">
-            Dokumentasi lengkap jadwal kegiatan, kehadiran, waktu, lokasi, dan bukti foto kegiatan Lurah Kelurahan Mangga.
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleManualSync}
-            disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black transition-all border border-white/20 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>Sinkronkan</span>
-          </button>
-
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
           {isSuperAdmin && (
             <button
               type="button"
               onClick={handleOpenAddModal}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-lg transition-all cursor-pointer border border-amber-300"
+              className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>Tambah Kegiatan Lurah</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handleManualSync}
+            disabled={isSyncing}
+            className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin text-[#059669]' : 'text-slate-500'}`} />
+            <span>{isSyncing ? 'Sinkron...' : 'Sinkronkan'}</span>
+          </button>
         </div>
       </div>
 

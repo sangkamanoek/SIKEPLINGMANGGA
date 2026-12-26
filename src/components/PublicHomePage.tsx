@@ -31,9 +31,9 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 sm:pt-4 pb-8 sm:pb-12 space-y-10">
       {/* Compact Hero Section */}
-      <section className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm p-6 sm:p-10">
+      <section className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm px-6 pb-6 pt-5 sm:px-10 sm:pb-10 sm:pt-6">
         <div className="max-w-3xl space-y-5">
           <div className="space-y-3">
             <p className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">

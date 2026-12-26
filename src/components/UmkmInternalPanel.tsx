@@ -73,7 +73,7 @@ import {
   toSlug,
   updateUmkmStatusServer,
 } from '../lib/umkmService';
-import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
+import { getPublicBaseUrl, LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { StoreLinkIcon } from './StoreLinkIcon';
 import { toProperCase, toUpperClean } from '../utils/textFormat';
 
@@ -883,7 +883,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                   type="button"
                   onClick={async () => {
                     setIsAksiOpen(false);
-                    const url = `${window.location.origin}/daftar-umkm`;
+                    const url = `${getPublicBaseUrl()}/daftar-umkm`;
                     try {
                       await navigator.clipboard.writeText(url);
                       onShowToast(`Link pendaftaran disalin: ${url}`, 'success');

@@ -30,6 +30,8 @@ import {
   Eye,
   Building2,
   Star,
+  Settings,
+  Power,
 } from 'lucide-react';
 import {
   UserAccount,
@@ -41,6 +43,7 @@ import {
   AbsensiApelHarian,
   AbsensiAgendaKepling,
   TargetsCapaianMap,
+  MasterPoskoItem,
 } from '../types';
 import { KEPLING_DATA_RESMI } from '../data/keplingList';
 import {
@@ -52,6 +55,10 @@ import {
   updateKeplingPoskoKehadiran,
   selesaikanPosko,
   isKeplingPoskoDutyScored,
+  buildCustomPoskoJenisKey,
+  subscribeMasterPoskoFromFirestore,
+  addMasterPoskoItem,
+  toggleMasterPoskoAktif,
 } from '../lib/jadwalPoskoService';
 import { fileToCompressedBase64 } from '../utils/imageCompressor';
 import { KopSuratResmi } from './KopSuratResmi';
@@ -124,6 +131,45 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDate, setFilterDate] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
+
+  // Master Jenis Posko Dinamis (`master_posko`)
+  const [masterPoskoList, setMasterPoskoList] = useState<MasterPoskoItem[]>([]);
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const createMenuRef = useRef<HTMLDivElement>(null);
+  const [isMasterPoskoModalOpen, setIsMasterPoskoModalOpen] = useState(false);
+  const [masterNama, setMasterNama] = useState('');
+  const [masterLokasi, setMasterLokasi] = useState('');
+  const [masterJam, setMasterJam] = useState('');
+  const [isSavingMaster, setIsSavingMaster] = useState(false);
+  const [togglingMasterId, setTogglingMasterId] = useState<string | null>(null);
+
+  const activeCustomPoskos = useMemo(
+    () => masterPoskoList.filter((m) => m.aktif),
+    [masterPoskoList]
+  );
+
+  const customPoskoByKey = useMemo(() => {
+    const map = new Map<string, MasterPoskoItem>();
+    masterPoskoList.forEach((m) => {
+      map.set(buildCustomPoskoJenisKey(m.id), m);
+    });
+    return map;
+  }, [masterPoskoList]);
+
+  useEffect(() => {
+    const unsub = subscribeMasterPoskoFromFirestore(setMasterPoskoList);
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (createMenuRef.current && !createMenuRef.current.contains(e.target as Node)) {
+        setIsCreateMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   // Modal Create / Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -379,7 +425,7 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
         'Melaksanakan piket pelayanan administrasi warga di Loket Pelayanan Kantor Lurah Mangga (1 orang per sesi piket: Sesi 1 pukul 08.15 - 12.30 WIB / Sesi 2 pukul 12.30 - 16.30 WIB) secara tertib, ramah, dan responsif.'
       );
       setFormPenanggungJawab('Feriyanto Arapenta Tarigan, A.Md (Lurah Mangga)');
-    } else {
+    } else if (presetJenis === 'kegiatan_khusus') {
       setFormNama('Posko / Tugas Kegiatan Khusus Kelurahan');
       setFormWaktu('Sesuai Jadwal Kegiatan');
       setFormLokasi('Wilayah Kelurahan Mangga');
@@ -387,6 +433,28 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
         'Melaksanakan tugas kegiatan khusus kelurahan (monitoring lapangan terpadu, pengamanan acara resmi, atau instruksi khusus pimpinan) sesuai arahan.'
       );
       setFormPenanggungJawab('Feriyanto Arapenta Tarigan, A.Md (Lurah Mangga)');
+    } else {
+      const custom = customPoskoByKey.get(presetJenis);
+      if (custom) {
+        setFormNama(custom.nama);
+        setFormWaktu(
+          custom.jamDefault ? `Pukul ${custom.jamDefault} s/d Selesai`.replace(/^Pukul Pukul /i, 'Pukul ') : 'Sesuai Jadwal Kegiatan'
+        );
+        setFormLokasi(custom.lokasiDefault || 'Wilayah Kelurahan Mangga');
+        setFormArahan(
+          `Melaksanakan tugas ${custom.nama} di ${custom.lokasiDefault || 'Wilayah Kelurahan Mangga'} sesuai jadwal dan arahan pimpinan.`
+        );
+      } else {
+        setFormNama('Posko Kelurahan');
+        setFormWaktu('Sesuai Jadwal Kegiatan');
+        setFormLokasi('Wilayah Kelurahan Mangga');
+        setFormArahan('Melaksanakan tugas posko sesuai arahan pimpinan.');
+      }
+      setFormPenanggungJawab(
+        isKasiTrantib
+          ? 'KASI KETENTRAMAN & KETERTIBAN UMUM'
+          : 'Feriyanto Arapenta Tarigan, A.Md (Lurah Mangga)'
+      );
     }
 
     setFormTanggal(today);
@@ -394,6 +462,49 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
     setSelectedKeplingIds([]);
 
     setIsModalOpen(true);
+  };
+
+  const handleAddMasterPosko = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin) return;
+    if (!masterNama.trim()) {
+      notify('Nama Posko wajib diisi.', 'error');
+      return;
+    }
+    setIsSavingMaster(true);
+    try {
+      await addMasterPoskoItem({
+        nama: masterNama.trim(),
+        lokasiDefault: masterLokasi.trim(),
+        jamDefault: masterJam.trim(),
+      });
+      setMasterNama('');
+      setMasterLokasi('');
+      setMasterJam('');
+      notify(`Jenis posko "${masterNama.trim()}" berhasil ditambahkan!`, 'success');
+    } catch {
+      notify('Gagal menyimpan jenis posko baru ke Firestore.', 'error');
+    } finally {
+      setIsSavingMaster(false);
+    }
+  };
+
+  const handleToggleMasterPosko = async (item: MasterPoskoItem) => {
+    if (!isSuperAdmin) return;
+    setTogglingMasterId(item.id);
+    try {
+      await toggleMasterPoskoAktif(item.id, !item.aktif);
+      notify(
+        !item.aktif
+          ? `Posko "${item.nama}" diaktifkan kembali.`
+          : `Posko "${item.nama}" dinonaktifkan (riwayat jadwal & foto tetap aman).`,
+        'info'
+      );
+    } catch {
+      notify('Gagal memperbarui status jenis posko.', 'error');
+    } finally {
+      setTogglingMasterId(null);
+    }
   };
 
   // Open Edit Modal
@@ -903,133 +1014,193 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
 
   return (
     <div className="space-y-5 sm:space-y-6 animate-fade-in max-w-7xl mx-auto min-w-0">
-      {/* Executive Header Banner */}
-      <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-4 sm:p-7 border border-slate-800 shadow-xl relative overflow-hidden">
-        {/* Glow ambient background elements */}
-        <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/3 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
-          <div className="space-y-2.5 max-w-3xl min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/30">
-                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                Posko Trantibum · 21.00
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-black uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/30">
-                <Waves className="w-3.5 h-3.5 shrink-0" />
-                Posko Banjir · 21.00
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                Posko Sampah · 20.00
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-black uppercase tracking-wider bg-indigo-500/25 text-indigo-200 border border-indigo-400/40">
-                <Building2 className="w-3.5 h-3.5 shrink-0" />
-                Piket Loket Pelayanan
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-black uppercase tracking-wider bg-purple-500/25 text-purple-200 border border-purple-400/40">
-                <Star className="w-3.5 h-3.5 shrink-0" />
-                Kegiatan Khusus
-              </span>
-            </div>
-
-            <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white leading-snug">
-              Jadwal Posko &amp; Piket Kelurahan Mangga
+      {/* Compact White Header Card (Clean Light Civic) */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs space-y-3">
+        {/* Baris 1: Judul Ringkas */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+              Jadwal Posko &amp; Piket
             </h1>
-
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Jadwal penugasan Kepala Lingkungan untuk{' '}
-              <strong>Posko Trantibum (Kantor Lurah, 21.00 WIB)</strong>,{' '}
-              <strong>Posko Kewaspadaan Banjir (Taman Segitiga Lk. 9, 21.00 WIB)</strong>,{' '}
-              <strong>Posko Bersih Sampah (Jl. Jamin Ginting, 20.00 WIB)</strong>,{' '}
-              <strong>Piket Loket Pelayanan</strong>, dan <strong>Kegiatan Khusus</strong>.
-              Dibuat resmi oleh <strong>Kasi Trantib</strong> &amp; <strong>Lurah</strong>, dilengkapi foto kamera langsung dan cetak PDF Daftar Hadir.
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Kelola Posko Trantibum, Posko Banjir, Posko Sampah, posko tambahan dinamis, Piket Loket Pelayanan, dan Kegiatan Khusus.
             </p>
           </div>
+          {!canManagePosko && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-[11px] font-semibold shrink-0">
+              <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span className="hidden sm:inline">Pembuat: Kasi Trantib &amp; Lurah</span>
+              <span className="sm:hidden">Hanya Baca</span>
+            </span>
+          )}
+        </div>
 
-          <div className="w-full lg:w-auto shrink-0">
-            {canManagePosko ? (
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 w-full lg:w-auto lg:max-w-md lg:justify-end">
+        {/* Baris 2: Action Bar 1 Baris Rapi */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+          {canManagePosko && (
+            <>
+              {/* Dropdown Primer + Buat Jadwal */}
+              <div className="relative" ref={createMenuRef}>
                 <button
                   type="button"
-                  onClick={() => handleOpenAddModal('posko_trantibum')}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-all shadow-md cursor-pointer active:scale-95 whitespace-nowrap"
+                  onClick={() => setIsCreateMenuOpen((prev) => !prev)}
+                  className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-4 h-4 shrink-0" />
-                  <span>Posko Trantibum</span>
+                  <span>Buat Jadwal</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                      isCreateMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddModal('posko_banjir')}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-black text-xs transition-all shadow-md cursor-pointer active:scale-95 whitespace-nowrap"
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>Posko Banjir</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddModal('posko_bersih_sampah')}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition-all shadow-md cursor-pointer active:scale-95 whitespace-nowrap"
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>Posko Sampah</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddModal('piket_loket_pelayanan')}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs transition-all shadow-md cursor-pointer active:scale-95 whitespace-nowrap"
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>Piket Loket</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsSaranLoketOpen(true)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 font-black text-xs transition-all shadow-md cursor-pointer active:scale-95 whitespace-nowrap"
-                  title="Saran petugas setiap loket awal bulan berdasarkan evaluasi bulan sebelumnya"
-                >
-                  <Sparkles className="w-4 h-4 shrink-0" />
-                  <span>Saran Petugas Loket</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddModal('kegiatan_khusus')}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs transition-all shadow-md cursor-pointer active:scale-95 whitespace-nowrap"
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>Kegiatan Khusus</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleManualSync}
-                  disabled={isSyncing}
-                  title="Sinkronkan dengan Firestore"
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  <RefreshCw className={`w-4 h-4 shrink-0 ${isSyncing ? 'animate-spin text-emerald-400' : ''}`} />
-                  <span className="sm:hidden lg:inline">{isSyncing ? 'Sinkron...' : 'Sinkronkan'}</span>
-                </button>
+
+                {isCreateMenuOpen && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute left-0 mt-1.5 w-64 bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 z-[999] max-h-[75vh] overflow-y-auto"
+                  >
+                    <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Posko Bawaan
+                    </p>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenAddModal('posko_trantibum');
+                        setIsCreateMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-amber-50 hover:text-amber-900 flex items-center gap-2 cursor-pointer"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>+ Posko Trantibum</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenAddModal('posko_banjir');
+                        setIsCreateMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-cyan-50 hover:text-cyan-900 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Waves className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                      <span>+ Posko Banjir</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenAddModal('posko_bersih_sampah');
+                        setIsCreateMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>+ Posko Sampah</span>
+                    </button>
+
+                    {activeCustomPoskos.length > 0 && (
+                      <>
+                        <div className="border-t border-slate-100 my-1" />
+                        <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Posko Tambahan
+                        </p>
+                        {activeCustomPoskos.map((custom) => {
+                          const key = buildCustomPoskoJenisKey(custom.id);
+                          return (
+                            <button
+                              key={custom.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenAddModal(key);
+                                setIsCreateMenuOpen(false);
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 flex items-center gap-2 cursor-pointer"
+                            >
+                              <Shield className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+                              <span className="truncate">+ {custom.nama}</span>
+                            </button>
+                          );
+                        })}
+                      </>
+                    )}
+
+                    <div className="border-t border-slate-100 my-1" />
+                    <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Piket &amp; Tugas Khusus
+                    </p>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenAddModal('piket_loket_pelayanan');
+                        setIsCreateMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-900 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <span>+ Piket Loket</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenAddModal('kegiatan_khusus');
+                        setIsCreateMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-purple-50 hover:text-purple-900 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Star className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                      <span>+ Kegiatan Khusus</span>
+                    </button>
+
+                    {isSuperAdmin && (
+                      <>
+                        <div className="border-t border-slate-100 my-1" />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsMasterPoskoModalOpen(true);
+                            setIsCreateMenuOpen(false);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-bold text-[#059669] hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Settings className="w-3.5 h-3.5 shrink-0" />
+                          <span>Kelola Jenis Posko</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-                <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-300 text-xs font-semibold flex-1 sm:flex-initial">
-                  <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Pembuat Jadwal: Kasi Trantib &amp; Lurah</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleManualSync}
-                  disabled={isSyncing}
-                  title="Sinkronkan dengan Firestore"
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-4 h-4 shrink-0 ${isSyncing ? 'animate-spin text-emerald-400' : ''}`} />
-                  <span className="sm:hidden">Sinkron</span>
-                </button>
-              </div>
-            )}
-          </div>
+
+              {/* Tombol Sekunder Saran Petugas Loket */}
+              <button
+                type="button"
+                onClick={() => setIsSaranLoketOpen(true)}
+                className="bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                title="Saran petugas setiap loket awal bulan berdasarkan evaluasi bulan sebelumnya"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Saran Petugas Loket</span>
+              </button>
+            </>
+          )}
+
+          {/* Tombol Sinkronkan */}
+          <button
+            type="button"
+            onClick={handleManualSync}
+            disabled={isSyncing}
+            title="Sinkronkan dengan Firestore"
+            className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin text-[#059669]' : 'text-slate-500'}`} />
+            <span>{isSyncing ? 'Sinkron...' : 'Sinkronkan'}</span>
+          </button>
         </div>
       </div>
 
@@ -1073,17 +1244,17 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
       )}
 
       {/* FILTER CONTROLS & SEARCH */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-2xs space-y-3">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-xs space-y-3">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          {/* Filter Jenis Posko (Grid 2x3 rapi di HP, inline sejajar di desktop) */}
-          <div className="grid grid-cols-2 sm:inline-flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-slate-100 rounded-xl border border-slate-200 w-full xl:w-auto">
+          {/* Filter Jenis Posko (Grid rapi di HP, inline sejajar di desktop) */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl w-full xl:w-auto">
             <button
               type="button"
               onClick={() => setFilterJenis('ALL')}
-              className={`inline-flex items-center justify-center px-2.5 sm:px-3 py-2 rounded-lg text-xs font-black transition-all cursor-pointer text-center ${
+              className={`h-8 inline-flex items-center justify-center px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center whitespace-nowrap ${
                 filterJenis === 'ALL'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
               <span>{isKepling ? `Jadwal Saya (${visiblePoskoList.length})` : `Semua (${visiblePoskoList.length})`}</span>
@@ -1091,62 +1262,80 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
             <button
               type="button"
               onClick={() => setFilterJenis('posko_trantibum')}
-              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+              className={`h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 filterJenis === 'posko_trantibum'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
               <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Posko Trantibum</span>
+              <span>Posko Trantibum</span>
             </button>
             <button
               type="button"
               onClick={() => setFilterJenis('posko_banjir')}
-              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+              className={`h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 filterJenis === 'posko_banjir'
-                  ? 'bg-cyan-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
               <Waves className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Posko Banjir</span>
+              <span>Posko Banjir</span>
             </button>
             <button
               type="button"
               onClick={() => setFilterJenis('posko_bersih_sampah')}
-              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+              className={`h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 filterJenis === 'posko_bersih_sampah'
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
               <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Posko Sampah</span>
+              <span>Posko Sampah</span>
             </button>
+            {activeCustomPoskos.map((custom) => {
+              const key = buildCustomPoskoJenisKey(custom.id);
+              return (
+                <button
+                  key={custom.id}
+                  type="button"
+                  onClick={() => setFilterJenis(key)}
+                  className={`h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    filterJenis === key
+                      ? 'bg-[#059669] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5 shrink-0" />
+                  <span>{custom.nama}</span>
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={() => setFilterJenis('piket_loket_pelayanan')}
-              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+              className={`h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 filterJenis === 'piket_loket_pelayanan'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
               <Building2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Piket Loket</span>
+              <span>Piket Loket</span>
             </button>
             <button
               type="button"
               onClick={() => setFilterJenis('kegiatan_khusus')}
-              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+              className={`h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 filterJenis === 'kegiatan_khusus'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
               <Star className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Kegiatan Khusus</span>
+              <span>Kegiatan Khusus</span>
             </button>
           </div>
 
@@ -1277,9 +1466,12 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
         <div className="grid grid-cols-1 gap-6">
           {filteredList.map((posko) => {
             const isTrantib = posko.jenisPosko === 'posko_trantibum';
+            const isBanjir = posko.jenisPosko === 'posko_banjir';
             const isSampah = posko.jenisPosko === 'posko_bersih_sampah';
             const isLoket = posko.jenisPosko === 'piket_loket_pelayanan';
             const isKhusus = posko.jenisPosko === 'kegiatan_khusus';
+            const customPoskoMeta = customPoskoByKey.get(posko.jenisPosko);
+            const isCustom = !isTrantib && !isBanjir && !isSampah && !isLoket && !isKhusus;
             const totalPetugas = posko.petugasKepling?.length || 0;
             const totalHadir =
               posko.petugasKepling?.filter((k) => k.statusKehadiran === 'Hadir').length || 0;
@@ -1310,6 +1502,8 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                     ? 'border-indigo-200/80 hover:border-indigo-300'
                     : isKhusus
                     ? 'border-purple-200/80 hover:border-purple-300'
+                    : isCustom
+                    ? 'border-teal-200/80 hover:border-teal-300'
                     : 'border-cyan-200/80 hover:border-cyan-300'
                 }`}
               >
@@ -1324,6 +1518,8 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                       ? 'bg-indigo-50/70 border-indigo-100'
                       : isKhusus
                       ? 'bg-purple-50/70 border-purple-100'
+                      : isCustom
+                      ? 'bg-teal-50/70 border-teal-100'
                       : 'bg-cyan-50/70 border-cyan-100'
                   }`}
                 >
@@ -1338,6 +1534,8 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                           ? 'bg-indigo-600 text-white'
                           : isKhusus
                           ? 'bg-purple-600 text-white'
+                          : isCustom
+                          ? 'bg-[#059669] text-white'
                           : 'bg-cyan-700 text-white'
                       }`}
                     >
@@ -1349,6 +1547,8 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                         <Building2 className="w-5 h-5 sm:w-6 sm:h-6" />
                       ) : isKhusus ? (
                         <Star className="w-5 h-5 sm:w-6 sm:h-6" />
+                      ) : isCustom ? (
+                        <Shield className="w-5 h-5 sm:w-6 sm:h-6" />
                       ) : (
                         <Waves className="w-5 h-5 sm:w-6 sm:h-6" />
                       )}
@@ -1365,6 +1565,8 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                               ? 'bg-indigo-200 text-indigo-900'
                               : isKhusus
                               ? 'bg-purple-200 text-purple-900'
+                              : isCustom
+                              ? 'bg-teal-200 text-teal-900'
                               : 'bg-cyan-200 text-cyan-900'
                           }`}
                         >
@@ -1376,6 +1578,8 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                             ? 'Piket Loket Pelayanan'
                             : isKhusus
                             ? 'Kegiatan Khusus'
+                            : isCustom
+                            ? customPoskoMeta?.nama || posko.namaPosko || 'Posko Kelurahan'
                             : 'Posko Kewaspadaan Banjir'}
                         </span>
 
@@ -1945,6 +2149,45 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                       <div className="text-[10px] text-slate-500 font-normal">Penugasan Khusus Pimpinan</div>
                     </div>
                   </button>
+
+                  {activeCustomPoskos.map((custom) => {
+                    const key = buildCustomPoskoJenisKey(custom.id);
+                    return (
+                      <button
+                        key={custom.id}
+                        type="button"
+                        onClick={() => {
+                          setFormJenis(key);
+                          setFormNama(custom.nama);
+                          setFormWaktu(
+                            custom.jamDefault
+                              ? `Pukul ${custom.jamDefault} s/d Selesai`.replace(/^Pukul Pukul /i, 'Pukul ')
+                              : 'Sesuai Jadwal Kegiatan'
+                          );
+                          setFormLokasi(custom.lokasiDefault || 'Wilayah Kelurahan Mangga');
+                          if (!editingItem) {
+                            setFormArahan(
+                              `Melaksanakan tugas ${custom.nama} di ${custom.lokasiDefault || 'Wilayah Kelurahan Mangga'} sesuai jadwal dan arahan pimpinan.`
+                            );
+                          }
+                        }}
+                        className={`p-3 rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
+                          formJenis === key
+                            ? 'bg-emerald-50 border-[#059669] text-emerald-950 font-black shadow-xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Shield className="w-5 h-5 text-[#059669] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-black truncate">{custom.nama}</div>
+                          <div className="text-[10px] text-slate-500 font-normal truncate">
+                            {custom.lokasiDefault || 'Posko Tambahan'}
+                            {custom.jamDefault ? ` (${custom.jamDefault})` : ''}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -2885,6 +3128,163 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
         onRefreshData={handleRefreshEvalData}
         onApplyToJadwalLoket={handleApplySaranToJadwal}
       />
+
+      {/* MODAL KELOLA JENIS POSKO DINAMIS (KHUSUS LURAH SUPER ADMIN) */}
+      {isMasterPoskoModalOpen && isSuperAdmin && (
+        <div
+          onClick={() => setIsMasterPoskoModalOpen(false)}
+          className="fixed inset-0 z-[1000] flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 bg-white">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Settings className="w-4 h-4 text-[#059669] shrink-0" />
+                  <span>Kelola Jenis Posko</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Tambahkan jenis posko baru secara permanen tanpa mengubah 3 posko bawaan atau Kegiatan Khusus.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMasterPoskoModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                aria-label="Tutup modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5 flex-1">
+              {/* Form Tambah Posko Baru */}
+              <form onSubmit={handleAddMasterPosko} className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-3">
+                <p className="text-xs font-bold text-slate-800">Tambah Posko Baru</p>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Nama Posko <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={masterNama}
+                    onChange={(e) => setMasterNama(e.target.value)}
+                    placeholder="Contoh: Posko Kamtibmas Natal & Tahun Baru"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Lokasi Default (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={masterLokasi}
+                      onChange={(e) => setMasterLokasi(e.target.value)}
+                      placeholder="Contoh: Kantor Lurah"
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Jam Default (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={masterJam}
+                      onChange={(e) => setMasterJam(e.target.value)}
+                      placeholder="Contoh: 20.00 WIB"
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSavingMaster || !masterNama.trim()}
+                  className="w-full h-9 rounded-lg bg-[#059669] hover:bg-[#047857] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isSavingMaster ? 'Menyimpan...' : 'Simpan Posko Baru'}</span>
+                </button>
+              </form>
+
+              {/* Daftar Posko Tambahan */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-slate-800">
+                    Daftar Posko Tambahan ({masterPoskoList.length})
+                  </p>
+                  <span className="text-[11px] text-slate-400">Nonaktifkan = arsip aman</span>
+                </div>
+
+                {masterPoskoList.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
+                    Belum ada jenis posko tambahan. Tambahkan di formulir di atas.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {masterPoskoList.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
+                          item.aktif
+                            ? 'bg-white border-slate-200'
+                            : 'bg-slate-50 border-slate-200/70 opacity-75'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="text-xs font-bold text-slate-900 truncate">{item.nama}</p>
+                            <span
+                              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${
+                                item.aktif
+                                  ? 'bg-emerald-50 text-[#059669] border border-emerald-200'
+                                  : 'bg-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {item.aktif ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </div>
+                          {(item.lokasiDefault || item.jamDefault) && (
+                            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                              {item.lokasiDefault || 'Lokasi fleksibel'}
+                              {item.jamDefault ? ` • ${item.jamDefault}` : ''}
+                            </p>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={togglingMasterId === item.id}
+                          onClick={() => handleToggleMasterPosko(item)}
+                          className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 border shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
+                            item.aktif
+                              ? 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
+                              : 'bg-emerald-50 hover:bg-emerald-100 text-[#059669] border-emerald-200'
+                          }`}
+                        >
+                          <Power className="w-3 h-3 shrink-0" />
+                          <span>
+                            {togglingMasterId === item.id
+                              ? '...'
+                              : item.aktif
+                              ? 'Nonaktifkan'
+                              : 'Aktifkan Kembali'}
+                          </span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL ZOOM IMAGE PREVIEW */}
       {zoomedImage && (

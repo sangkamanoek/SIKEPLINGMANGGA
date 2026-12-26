@@ -738,7 +738,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         iconBg: 'bg-teal-50 text-teal-700',
         badge: 'Pokja I–IV',
         badgeColor: 'text-teal-700',
-        bgGradient: 'bg-gradient-to-r from-teal-950 via-emerald-950 to-slate-900 text-white border-teal-600/60',
+        bgGradient: 'bg-white text-slate-900 border-slate-200/80',
         action: () => onNavigate('kegiatan_pkk'),
       },
       {
@@ -824,7 +824,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           iconBg: 'bg-teal-50 text-teal-700',
           badge: 'UTAMA PEMERINTAHAN',
           badgeColor: 'bg-teal-100 text-teal-900',
-          bgGradient: 'bg-gradient-to-r from-teal-950 via-emerald-950 to-slate-900 text-white border-teal-600/60',
+          bgGradient: 'bg-white text-slate-900 border-slate-200/80',
           action: () => onNavigate('dashboard_kasi'),
         },
         {
@@ -875,7 +875,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           iconBg: 'bg-blue-50 text-blue-700',
           badge: 'UTAMA PEMBANGUNAN',
           badgeColor: 'bg-blue-100 text-blue-900',
-          bgGradient: 'bg-gradient-to-r from-blue-950 via-indigo-950 to-slate-900 text-white border-blue-600/60',
+          bgGradient: 'bg-white text-slate-900 border-slate-200/80',
           action: () => onNavigate('dashboard_kasi'),
         },
         {
@@ -937,7 +937,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           iconBg: 'bg-amber-50 text-amber-700',
           badge: '7 BIDANG TRANTIBUM',
           badgeColor: 'bg-amber-100 text-amber-900',
-          bgGradient: 'bg-gradient-to-r from-amber-950 via-orange-950 to-slate-900 text-white border-amber-600/60',
+          bgGradient: 'bg-white text-slate-900 border-slate-200/80',
           action: () => onNavigate('dashboard_kasi'),
         },
         {

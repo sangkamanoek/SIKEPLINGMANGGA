@@ -83,8 +83,8 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
             onClick={() => handleNavClick('/')}
             className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 group min-h-[44px]"
           >
-            <div className="w-10 h-10 rounded-xl bg-teal-50/70 border border-teal-200/70 p-1.5 flex items-center justify-center shrink-0">
-              <BrandLogo size="sm" />
+            <div className="w-10 h-10 rounded-xl bg-teal-50/70 border border-teal-200/70 p-0.5 overflow-hidden flex items-center justify-center shrink-0">
+              <BrandLogo size="sm" className="!w-full !h-full" />
             </div>
             <div className="leading-tight">
               <span className="font-display block text-base font-extrabold tracking-tight text-[#0F172A] group-hover:text-[#0F766E] transition-colors whitespace-nowrap">
@@ -241,8 +241,8 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
             <div className="space-y-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-teal-50/70 border border-teal-200/70 p-1 flex items-center justify-center shrink-0">
-                  <BrandLogo size="xs" />
+                <div className="w-9 h-9 rounded-xl bg-teal-50/70 border border-teal-200/70 p-0.5 overflow-hidden flex items-center justify-center shrink-0">
+                  <BrandLogo size="xs" className="!w-full !h-full" />
                 </div>
                 <div>
                   <p className="font-display font-bold text-sm text-[#0F172A]">

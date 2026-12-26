@@ -554,84 +554,87 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
     <div className="space-y-6">
       {/* Dedicated Duty Scope Banner for Kepala Seksi */}
       {isKasiPem && (
-        <div className="bg-gradient-to-r from-teal-900 via-emerald-900 to-slate-900 text-white rounded-2xl p-5 border border-teal-600/60 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center shrink-0 text-teal-300">
+        <div className="bg-white text-slate-900 rounded-2xl p-4 border border-slate-200/80 border-l-4 border-l-teal-600 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0 text-teal-700">
               <Landmark className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-teal-400 text-teal-950 font-black text-[10px] uppercase tracking-wider">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700">
                   Pembagian Tugas: Seksi Tata Pemerintahan
                 </span>
-                <span className="text-xs text-teal-200 font-medium">Akses Bidang Terfokus</span>
+                <span className="text-slate-300">•</span>
+                <span className="text-xs text-slate-500 font-medium">Akses Bidang Terfokus</span>
               </div>
-              <h3 className="text-sm font-bold text-white mt-1">
+              <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                 Laporan & Data Kinerja: PBB-P2, IKD & Register Kependudukan
               </h3>
-              <p className="text-xs text-teal-100/80 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                 Menampilkan arsip laporan yang berhubungan dengan tugas pokok dan fungsi Seksi Tata Pemerintahan Kelurahan Mangga.
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0 bg-teal-950/60 px-3 py-2 rounded-xl border border-teal-700/50 text-xs font-bold text-teal-200">
-            <UserCheck className="w-4 h-4 text-teal-400" />
+          <div className="flex items-center gap-2 shrink-0 bg-teal-50 px-3 py-2 rounded-xl border border-teal-200 text-xs font-semibold text-teal-800">
+            <UserCheck className="w-4 h-4 text-teal-600" />
             <span>{filtered.length} Laporan Bidang Pemerintahan</span>
           </div>
         </div>
       )}
 
       {isKasiBang && (
-        <div className="bg-gradient-to-r from-blue-950 via-indigo-950 to-slate-900 text-white rounded-2xl p-5 border border-blue-600/60 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center shrink-0 text-blue-300">
+        <div className="bg-white text-slate-900 rounded-2xl p-4 border border-slate-200/80 border-l-4 border-l-blue-600 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center shrink-0 text-blue-700">
               <HeartHandshake className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-blue-400 text-blue-950 font-black text-[10px] uppercase tracking-wider">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
                   Pembagian Tugas: Seksi Pembangunan & Kesos
                 </span>
-                <span className="text-xs text-blue-200 font-medium">Akses Bidang Terfokus</span>
+                <span className="text-slate-300">•</span>
+                <span className="text-xs text-slate-500 font-medium">Akses Bidang Terfokus</span>
               </div>
-              <h3 className="text-sm font-bold text-white mt-1">
+              <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                 Laporan & Data Kinerja: Realisasi Infrastruktur, Perlinsos (DTKS), BPJS & Posyandu
               </h3>
-              <p className="text-xs text-blue-100/80 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                 Menampilkan arsip laporan yang berhubungan dengan sarana prasarana fisik, bansos warga rentan, dan kesejahteraan sosial.
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0 bg-blue-950/60 px-3 py-2 rounded-xl border border-blue-700/50 text-xs font-bold text-blue-200">
-            <Wrench className="w-4 h-4 text-blue-400" />
+          <div className="flex items-center gap-2 shrink-0 bg-blue-50 px-3 py-2 rounded-xl border border-blue-200 text-xs font-semibold text-blue-800">
+            <Wrench className="w-4 h-4 text-blue-600" />
             <span>{filtered.length} Laporan Bidang Pembangunan</span>
           </div>
         </div>
       )}
 
       {isKasiTrantib && (
-        <div className="bg-gradient-to-r from-amber-950 via-orange-950 to-slate-900 text-white rounded-2xl p-5 border border-amber-600/60 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center shrink-0 text-amber-300">
+        <div className="bg-white text-slate-900 rounded-2xl p-4 border border-slate-200/80 border-l-4 border-l-amber-500 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0 text-amber-700">
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-amber-400 text-amber-950 font-black text-[10px] uppercase tracking-wider">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
                   Pembagian Tugas: Seksi Trantibum & Linmas
                 </span>
-                <span className="text-xs text-amber-200 font-medium">Akses Bidang Terfokus</span>
+                <span className="text-slate-300">•</span>
+                <span className="text-xs text-slate-500 font-medium">Akses Bidang Terfokus</span>
               </div>
-              <h3 className="text-sm font-bold text-white mt-1">
+              <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                 Laporan & Data Kinerja: Poskamling, Linmas, Mediasi Sengketa, PKL & Kebersihan
               </h3>
-              <p className="text-xs text-amber-100/80 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                 Menampilkan arsip laporan ronda malam poskamling, patroli ketertiban umum, mediasi sengketa, dan tanggap darurat wilayah.
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0 bg-amber-950/60 px-3 py-2 rounded-xl border border-amber-700/50 text-xs font-bold text-amber-200">
-            <Shield className="w-4 h-4 text-amber-400" />
+          <div className="flex items-center gap-2 shrink-0 bg-amber-50 px-3 py-2 rounded-xl border border-amber-200 text-xs font-semibold text-amber-800">
+            <Shield className="w-4 h-4 text-amber-600" />
             <span>{filtered.length} Laporan Bidang Trantibum</span>
           </div>
         </div>
@@ -1124,29 +1127,29 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
 
       {/* Monthly Archive Summary Banner */}
       {selectedMonthFilter !== 'ALL' && (
-        <div className="p-4 bg-gradient-to-r from-emerald-800 to-teal-900 text-white rounded-2xl shadow-md border border-emerald-600/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
+        <div className="p-4 bg-white text-slate-900 rounded-2xl shadow-xs border border-slate-200/80 border-l-4 border-l-[#059669] flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-300 font-bold shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#059669] shrink-0">
               <Calendar className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-[10px] font-black uppercase text-amber-300 tracking-wider block">
+              <span className="text-[10px] font-bold uppercase text-emerald-700 tracking-wider block">
                 📁 Arsip Laporan Bulanan Terpilih
               </span>
-              <h3 className="text-sm font-bold text-white">
+              <h3 className="text-sm font-bold text-slate-900">
                 {availableMonthsList.find((m) => m.prefix === selectedMonthFilter)?.label || selectedMonthFilter}
               </h3>
-              <p className="text-xs text-emerald-200 mt-0.5">
-                Ditemukan <strong>{filtered.length} laporan harian</strong> tersimpan dalam periode ini.
+              <p className="text-xs text-slate-500 mt-0.5">
+                Ditemukan <strong className="text-slate-900">{filtered.length} laporan harian</strong> tersimpan dalam periode ini.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setSelectedMonthFilter('ALL')}
-            className="self-start sm:self-center px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
+            className="self-start sm:self-center h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
           >
-            <X className="w-4 h-4 text-rose-300" />
+            <X className="w-4 h-4 text-rose-500" />
             <span>Tampilkan Semua Bulan</span>
           </button>
         </div>

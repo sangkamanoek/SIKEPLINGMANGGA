@@ -266,8 +266,8 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
       <div className="min-h-14 px-3.5 pt-[calc(env(safe-area-inset-top)+1rem)] pb-3 md:pt-0 md:pb-0 md:h-14 flex items-center justify-between gap-2 border-b border-slate-200/80 shrink-0">
         {!collapsedMode ? (
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 p-1 flex items-center justify-center shrink-0">
-              <BrandLogo size="xs" />
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 p-0.5 overflow-hidden flex items-center justify-center shrink-0">
+              <BrandLogo size="xs" className="!w-full !h-full" />
             </div>
             <div className="min-w-0">
               <span className="font-display text-sm font-extrabold text-slate-900 tracking-tight truncate block leading-tight">
@@ -279,8 +279,8 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
             </div>
           </div>
         ) : (
-          <div className="mx-auto w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 p-1 flex items-center justify-center">
-            <BrandLogo size="xs" />
+          <div className="mx-auto w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 p-0.5 overflow-hidden flex items-center justify-center">
+            <BrandLogo size="xs" className="!w-full !h-full" />
           </div>
         )}
 

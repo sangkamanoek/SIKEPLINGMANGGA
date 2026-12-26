@@ -1173,27 +1173,25 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
         {(layoutMode === 'split' || activeSubTab === 'realisasi') && (
           <div className="space-y-6 bg-blue-950/10 p-4 sm:p-5 rounded-3xl border border-blue-200 shadow-sm animate-fade-in">
           {/* HEADER BANNER */}
-          <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-900 text-white shadow-md relative overflow-hidden border border-blue-500/30 space-y-5">
-        <div className="absolute -top-24 -right-24 w-80 h-80 bg-blue-400/10 rounded-full blur-3xl pointer-events-none" />
-        
+          <div className="p-4 sm:p-5 rounded-2xl bg-white text-slate-900 shadow-xs border border-slate-200/80 space-y-3.5">
         {/* Top Metadata & Title */}
-        <div className="space-y-2 relative z-10">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-blue-200 font-medium">
-            <span className="flex items-center gap-1.5 text-blue-200">
-              <Wrench className="w-3.5 h-3.5 text-blue-300" />
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 font-semibold">
+            <span className="flex items-center gap-1.5 text-blue-700">
+              <Wrench className="w-3.5 h-3.5 text-blue-600" />
               <span>Seksi Pembangunan &amp; Fasilitas Publik</span>
             </span>
             <span aria-hidden="true">·</span>
             <span>Kelurahan Mangga</span>
             <span aria-hidden="true">·</span>
-            <span className="flex items-center gap-1 text-emerald-300">
+            <span className="flex items-center gap-1 text-emerald-700">
               <Database className="w-3.5 h-3.5" />
               <span>Database Terhubung</span>
             </span>
             {isKeplingRole && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-300/30 text-emerald-200 font-bold">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
                   <CheckCircle2 className="w-3 h-3" />
                   <span>Otomatis Masuk Laporan Harian</span>
                 </span>
@@ -1201,11 +1199,11 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
             )}
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-snug">
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
             Realisasi Pembangunan Infrastruktur Wilayah
           </h1>
 
-          <p className="text-xs sm:text-sm text-blue-100 max-w-3xl font-normal leading-relaxed">
+          <p className="hidden sm:block text-xs text-slate-500 max-w-3xl font-normal leading-relaxed">
             {isKeplingRole
               ? `Monitoring realisasi perbaikan jalan, normalisasi drainase, perbaikan lampu LPJU, dan sarana publik khusus Lingkungan ${currentUser.nomorLingkungan || ''}.`
               : 'Monitoring realisasi perbaikan jalan, normalisasi drainase, perbaikan lampu LPJU, dan penambahan tiang LPJU baru secara akuntabel di 24 Lingkungan.'}
@@ -1213,12 +1211,12 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
         </div>
 
         {/* Action Toolbar */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-blue-600/50">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={openAddModal}
-              className="px-4 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+              className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>Input Realisasi Baru</span>
@@ -1227,18 +1225,18 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
               type="button"
               onClick={handleManualSync}
               disabled={isSyncing}
-              className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               title="Sinkronkan seluruh data ke database Firestore dan server"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-cyan-300 ${isSyncing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${isSyncing ? 'animate-spin text-[#059669]' : ''}`} />
               <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan DB'}</span>
             </button>
             <button
               type="button"
               onClick={handleExportExcel}
-              className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-300" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
               <span>Ekspor Excel</span>
             </button>
           </div>
@@ -1247,10 +1245,10 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
             <button
               type="button"
               onClick={() => setIsClearAllModalOpen(true)}
-              className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
               title="Hapus Semua Contoh Data Laporan"
             >
-              <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
               <span>Bersihkan Contoh Data</span>
             </button>
           )}
@@ -1960,22 +1958,20 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
       {/* COLUMN 2: LAPORAN MONITORING LAPANGAN (FRESH GREEN THEME) */}
       {(layoutMode === 'split' || activeSubTab === 'monitoring') && (
         <div className="space-y-6 bg-emerald-950/10 p-4 sm:p-5 rounded-3xl border border-emerald-200 shadow-sm animate-fade-in">
-          {/* HEADER BANNER MONITORING (FRESH VIBRANT GREEN THEME) */}
-          <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-emerald-700 via-teal-800 to-emerald-900 text-white shadow-md relative overflow-hidden border border-emerald-500/30 space-y-4">
-            <div className="absolute -top-24 -right-24 w-60 h-60 bg-emerald-400/20 rounded-full blur-3xl pointer-events-none" />
-
-            <div className="space-y-1.5 relative z-10">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-emerald-200 font-bold">
+          {/* HEADER BANNER MONITORING (CLEAN LIGHT CIVIC) */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-white text-slate-900 shadow-xs border border-slate-200/80 space-y-3.5">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-emerald-700 font-semibold">
                 <span className="flex items-center gap-1.5">
-                  <Eye className="w-3.5 h-3.5 text-emerald-300" />
+                  <Eye className="w-3.5 h-3.5 text-[#059669]" />
                   <span>Monitoring &amp; Pengawasan Lapangan</span>
                 </span>
-                <span aria-hidden="true">·</span>
-                <span>Kelurahan Mangga</span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span className="text-slate-500">Kelurahan Mangga</span>
                 {isKeplingRole && (
                   <>
-                    <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/15 border border-emerald-300/30 text-emerald-100 font-bold">
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
                       <CheckCircle2 className="w-3 h-3" />
                       <span>Otomatis Masuk Laporan Harian</span>
                     </span>
@@ -1983,22 +1979,22 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
                 )}
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-snug">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
                 Laporan Monitoring Infrastruktur &amp; Fasilitas
               </h1>
 
-              <p className="text-xs sm:text-sm text-emerald-100 max-w-3xl font-normal leading-relaxed">
+              <p className="hidden sm:block text-xs text-slate-500 max-w-3xl font-normal leading-relaxed">
                 Pencatatan hasil monitoring kondisi LPJU padam, jalan rusak, saluran drainase tersumbat, dan aduan fasilitas publik dengan pelacakan titik koordinat GPS &amp; 3 sudut pandang foto dokumentasi.
               </p>
             </div>
 
             {/* Action Toolbar Monitoring */}
-            <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-emerald-600/50">
-              <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleOpenAddMonitoring}
-                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                  className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 shrink-0" />
                   <span>Buat Laporan Monitoring Baru</span>
@@ -2006,9 +2002,9 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
                 <button
                   type="button"
                   onClick={handleExportMonitoringExcel}
-                  className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-300" />
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Ekspor Excel</span>
                 </button>
               </div>
@@ -2256,56 +2252,56 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
 
                     {/* SUPERVISI SUPER ADMIN: SUDAH DITANGANI / BELUM */}
                     {(currentUser.role === 'super_admin' || isKelurahanAdmin(currentUser.role)) && (
-                      <div className="p-3 sm:p-3.5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl border border-indigo-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md overflow-hidden">
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 overflow-hidden">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 shrink-0">
+                          <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-200 shrink-0">
                             <Shield className="w-4 h-4" />
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-[11px] font-black text-white uppercase tracking-wider">
+                              <span className="text-[11px] font-bold text-slate-900 uppercase tracking-wider">
                                 Supervisi Super Admin
                               </span>
-                              <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
+                              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
                                 mon.statusTindakLanjut === 'SELESAI_DIPERBAIKI'
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
                               }`}>
                                 Status: {mon.statusTindakLanjut === 'SELESAI_DIPERBAIKI' ? 'Sudah Ditangani' : 'Belum Ditangani'}
                               </span>
                             </div>
-                            <p className="text-[10px] text-slate-300 truncate">
+                            <p className="text-[10px] text-slate-500 truncate">
                               Ubah status tindak lanjut monitoring dengan 1 klik:
                             </p>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-800">
+                        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200">
                           <button
                             type="button"
                             onClick={() => handleToggleSupervisiStatus(mon, 'SELESAI_DIPERBAIKI')}
-                            className={`px-3 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                            className={`px-3 h-8 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                               mon.statusTindakLanjut === 'SELESAI_DIPERBAIKI'
-                                ? 'bg-emerald-600 text-white shadow-md ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900'
-                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-emerald-300 border border-slate-700'
+                                ? 'bg-[#059669] text-white'
+                                : 'bg-white text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200'
                             }`}
                             title="Tandai Sudah Ditangani"
                           >
-                            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                            <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${mon.statusTindakLanjut === 'SELESAI_DIPERBAIKI' ? 'text-white' : 'text-emerald-600'}`} />
                             <span className="truncate">Sudah Ditangani</span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleToggleSupervisiStatus(mon, 'MENUNGGU_TINDAK_LANJUT')}
-                            className={`px-3 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                            className={`px-3 h-8 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                               mon.statusTindakLanjut !== 'SELESAI_DIPERBAIKI'
-                                ? 'bg-rose-600 text-white shadow-md ring-2 ring-rose-400 ring-offset-2 ring-offset-slate-900'
-                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-rose-300 border border-slate-700'
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-white text-slate-700 hover:bg-rose-50 hover:text-rose-700 border border-slate-200'
                             }`}
                             title="Tandai Belum Ditangani"
                           >
-                            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                            <AlertCircle className={`w-3.5 h-3.5 shrink-0 ${mon.statusTindakLanjut !== 'SELESAI_DIPERBAIKI' ? 'text-white' : 'text-rose-600'}`} />
                             <span className="truncate">Belum Ditangani</span>
                           </button>
                         </div>

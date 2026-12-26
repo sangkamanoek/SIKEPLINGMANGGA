@@ -652,27 +652,27 @@ export const KunjunganHarianView: React.FC<KunjunganHarianViewProps> = ({
         )}
       </div>
 
-      {/* 1.5 ACCUMULATIVE VISITS STATUS BANNER */}
-      <div className="bg-gradient-to-r from-emerald-950 via-teal-900 to-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-sm border border-emerald-800/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
+      {/* 1.5 ACCUMULATIVE VISITS STATUS CARD (Clean Light Civic) */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-black tracking-wide border border-emerald-400/30 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              DATABASE KUNJUNGAN AKTIF
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#059669] text-[11px] font-semibold border border-emerald-200 inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              Database Kunjungan Aktif
             </span>
-            <span className="text-xs text-slate-300 font-medium">
-              Total Tercatat: <strong className="text-amber-300 font-black text-sm">{scopedVisits.length} Kunjungan Warga</strong>
+            <span className="text-xs text-slate-600 font-medium">
+              Total Tercatat: <strong className="text-slate-900 font-bold tabular-nums">{scopedVisits.length} Kunjungan</strong>
             </span>
           </div>
-          <div className="text-xs text-slate-200">
+          <div className="text-xs text-slate-500">
             {activePeriod === 'HARI_INI' ? (
               filteredVisits.length > 0 ? (
-                <span>Menampilkan <strong className="text-emerald-300">{filteredVisits.length} kunjungan</strong> yang tercatat hari ini ({formatTanggalIndonesia(selectedDate || getTodayLocalIso())}).</span>
+                <span>Menampilkan <strong className="text-[#059669]">{filteredVisits.length} kunjungan</strong> hari ini ({formatTanggalIndonesia(selectedDate || getTodayLocalIso())}).</span>
               ) : (
-                <span>Belum ada kunjungan yang diinput untuk hari ini ({formatTanggalIndonesia(selectedDate || getTodayLocalIso())}). Tersimpan <strong className="text-amber-300 font-bold">{scopedVisits.length} riwayat kunjungan</strong> pada periode sebelumnya.</span>
+                <span>Belum ada kunjungan hari ini ({formatTanggalIndonesia(selectedDate || getTodayLocalIso())}). Tersimpan <strong className="text-slate-800">{scopedVisits.length} riwayat</strong> pada periode sebelumnya.</span>
               )
             ) : (
-              <span>Menampilkan <strong className="text-emerald-300">{filteredVisits.length} kunjungan</strong> dari total {scopedVisits.length} kunjungan tersimpan (Filter: {activePeriod === 'SEMUA' ? 'Semua Riwayat' : activePeriod}).</span>
+              <span>Menampilkan <strong className="text-[#059669]">{filteredVisits.length} kunjungan</strong> dari total {scopedVisits.length} kunjungan tersimpan (Filter: {activePeriod === 'SEMUA' ? 'Semua Riwayat' : activePeriod}).</span>
             )}
           </div>
         </div>
@@ -682,19 +682,19 @@ export const KunjunganHarianView: React.FC<KunjunganHarianViewProps> = ({
             <button
               type="button"
               onClick={() => setActivePeriod('SEMUA')}
-              className="px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-2 shadow-md hover:scale-[1.02] transition-all cursor-pointer"
+              className="h-9 px-3.5 bg-[#059669] hover:bg-[#047857] text-white font-semibold rounded-lg text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Eye className="w-4 h-4 text-slate-950" />
-              <span>Lihat Seluruh {scopedVisits.length} Kunjungan (Semua Periode)</span>
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span>Lihat Semua ({scopedVisits.length})</span>
             </button>
           )}
           {activePeriod !== 'HARI_INI' && (
             <button
               type="button"
               onClick={() => setActivePeriod('HARI_INI')}
-              className="px-3.5 py-2 bg-emerald-700/80 hover:bg-emerald-600 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 border border-emerald-500/30 transition-all cursor-pointer"
+              className="h-9 px-3.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold rounded-lg text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Calendar className="w-3.5 h-3.5 text-emerald-300" />
+              <Calendar className="w-3.5 h-3.5 text-[#059669] shrink-0" />
               <span>Kembali ke Hari Ini</span>
             </button>
           )}

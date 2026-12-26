@@ -211,29 +211,29 @@ export const PengecekanDuplikasiView: React.FC<PengecekanDuplikasiViewProps> = (
   return (
     <div className="space-y-6 animate-fade-in pb-12">
       {/* Hero Header */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-950 text-white p-6 sm:p-8 shadow-xl border border-indigo-800/40">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-bold uppercase tracking-wider backdrop-blur-xs">
-              <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+      <div className="rounded-2xl bg-white text-slate-900 p-4 sm:p-5 shadow-xs border border-slate-200/80">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-2xl min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
               <span>Sistem Verifikasi & Integritas Data Instan</span>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
               Pengecekan Duplikasi NOP & NIK Instan
             </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
+            <p className="hidden sm:block text-xs text-slate-500 leading-relaxed">
               Pencarian cepat berkecepatan tinggi (debounced fast search) untuk mendeteksi ganda NIK kependudukan,
               nomor Kartu Keluarga, dan Nomor Objek Pajak (NOP) PBB-P2 di 24 Lingkungan Kelurahan Mangga.
             </p>
           </div>
 
-          <div className="flex flex-row sm:flex-col items-start sm:items-end gap-3 shrink-0">
-            <div className="p-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10 text-right min-w-[160px]">
-              <div className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">Skor Integritas Data</div>
-              <div className="text-2xl sm:text-3xl font-black text-emerald-400 mt-0.5">
+          <div className="flex flex-col sm:items-end gap-2.5 shrink-0">
+            <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 sm:gap-0 min-w-[160px]">
+              <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Skor Integritas Data</div>
+              <div className="text-xl sm:text-2xl font-bold text-[#059669]">
                 {auditSummary.integrityScore}%
               </div>
-              <div className="text-[10px] text-slate-400 font-medium">
+              <div className="text-[10px] text-slate-500 font-medium">
                 {auditSummary.duplicateItems.length === 0 ? '✓ Bersih Tanpa Duplikasi' : `${auditSummary.duplicateItems.length} Potensi Duplikasi`}
               </div>
             </div>
@@ -241,22 +241,22 @@ export const PengecekanDuplikasiView: React.FC<PengecekanDuplikasiViewProps> = (
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmCleanModal(true)}
-                disabled={isCleaning}
-                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-2 transition-all shadow-lg hover:shadow-rose-500/25 cursor-pointer active:scale-95"
-                title="Otomatis bersihkan data KK duplikat, mempertahankan yang memiliki lingkungan"
+                onClick={handleExportAuditExcel}
+                className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <ShieldAlert className="w-4 h-4 text-rose-200" />
-                <span>{isCleaning ? 'Membersihkan...' : 'Bersihkan Duplikasi Otomatis'}</span>
+                <Download className="w-4 h-4" />
+                <span>Ekspor Hasil Audit</span>
               </button>
 
               <button
                 type="button"
-                onClick={handleExportAuditExcel}
-                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-2 transition-all shadow-lg hover:shadow-indigo-500/25 cursor-pointer active:scale-95"
+                onClick={() => setConfirmCleanModal(true)}
+                disabled={isCleaning}
+                className="h-9 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                title="Otomatis bersihkan data KK duplikat, mempertahankan yang memiliki lingkungan"
               >
-                <Download className="w-4 h-4" />
-                <span>Ekspor Hasil Audit</span>
+                <ShieldAlert className="w-4 h-4 text-rose-600" />
+                <span>{isCleaning ? 'Membersihkan...' : 'Bersihkan Duplikasi Otomatis'}</span>
               </button>
             </div>
           </div>

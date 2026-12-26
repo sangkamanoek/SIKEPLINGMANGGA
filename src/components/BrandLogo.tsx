@@ -31,7 +31,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           viewBox="0 0 64 64"
           width={px}
           height={px}
-          className="w-full h-full transform scale-120"
+          className="w-full h-full object-contain scale-105"
           role="img"
           aria-label={alt}
         >
@@ -56,7 +56,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         alt={alt}
         decoding="async"
         onError={() => setSrcIndex((prev) => prev + 1)}
-        className="w-full h-full object-contain transform scale-120"
+        className="w-full h-full object-contain scale-105"
       />
     </div>
   );

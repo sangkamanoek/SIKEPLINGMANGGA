@@ -125,8 +125,8 @@ export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-16 flex items-center justify-between gap-3">
         {/* Left: Brand Identity & Role Badge */}
         <div className="flex items-center gap-3 shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-teal-50/70 border border-teal-200/70 p-1.5 flex items-center justify-center shrink-0">
-            <BrandLogo size="sm" />
+          <div className="w-10 h-10 rounded-xl bg-teal-50/70 border border-teal-200/70 p-0.5 overflow-hidden flex items-center justify-center shrink-0">
+            <BrandLogo size="sm" className="!w-full !h-full" />
           </div>
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-display text-base font-extrabold tracking-tight text-[#0F172A] hidden sm:inline">

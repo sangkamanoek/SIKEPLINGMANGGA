@@ -419,27 +419,22 @@ export const LaporanKeuanganPkkView: React.FC<LaporanKeuanganPkkViewProps> = ({ 
       )}
 
       {/* Header Banner Tim Penggerak PKK */}
-      <div className="bg-gradient-to-r from-tosca-900 via-tosca-900 to-tosca-950 text-white p-5 sm:p-7 rounded-3xl shadow-xl border border-tosca-700/50 relative overflow-hidden">
-        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-radial from-tosca-500/10 to-transparent pointer-events-none" />
-        
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 relative z-10">
-          <div className="flex items-start gap-3.5 flex-1 min-w-0">
-            <div className="p-3 bg-gradient-to-br from-tosca-500 to-tosca-600 rounded-2xl shadow-lg border border-tosca-300/30 text-white shrink-0">
-              <Wallet className="w-7 h-7" />
+      <div className="bg-white text-slate-900 p-4 sm:p-5 rounded-2xl shadow-xs border border-slate-200/80">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 flex-1 min-w-0">
+            <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 text-[#059669] shrink-0">
+              <Wallet className="w-5 h-5" />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wider uppercase bg-tosca-400/20 text-tosca-200 border border-tosca-400/30">
-                  Buku Administrasi III PKK
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-tosca-500/20 text-tosca-200 border border-tosca-400/30">
-                  Permendagri &amp; TP PKK Kota Medan
-                </span>
+              <div className="flex items-center gap-2 mb-0.5 flex-wrap text-[11px] font-semibold text-slate-500">
+                <span className="text-emerald-700">Buku Administrasi III PKK</span>
+                <span>•</span>
+                <span>Permendagri &amp; TP PKK Kota Medan</span>
               </div>
-              <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white leading-tight">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
                 Buku Kas Umum (BKU) Tim Penggerak PKK
               </h1>
-              <p className="text-xs sm:text-sm text-tosca-200/90 mt-1 max-w-2xl leading-relaxed">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5 max-w-2xl leading-relaxed">
                 Pencatatan transparan seluruh arus penerimaan &amp; pengeluaran kas keuangan PKK Kelurahan Mangga,
                 bantuan operasional, iuran pengurus, usaha UP2K, dan realisasi program Pokja I - IV.
               </p>
@@ -447,40 +442,40 @@ export const LaporanKeuanganPkkView: React.FC<LaporanKeuanganPkkViewProps> = ({ 
           </div>
 
           {/* Action Header Buttons */}
-          <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto shrink-0 pt-2 lg:pt-0 border-t border-tosca-800/80 lg:border-t-0">
+          <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto shrink-0 pt-2 lg:pt-0 border-t border-slate-100 lg:border-t-0">
             <button
-              onClick={() => setIsPrintModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl border border-white/20 transition-all cursor-pointer shadow-xs active:scale-95 whitespace-nowrap"
-              title="Cetak Buku Kas Format Resmi PKK"
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 h-9 px-3.5 bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Printer className="w-3.5 h-3.5 text-tosca-300" />
-              <span>Cetak BKU</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Catat Transaksi Baru</span>
             </button>
 
             <button
               onClick={handleExportExcel}
-              className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 bg-tosca-600 hover:bg-tosca-500 text-white font-bold text-xs rounded-xl shadow-md transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+              className="flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-lg border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
               title="Ekspor ke Excel .xlsx"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 text-slate-500" />
               <span>Ekspor Excel</span>
             </button>
 
             <button
-              onClick={handleResetData}
-              className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 hover:text-white font-bold text-xs rounded-xl border border-rose-400/40 transition-all cursor-pointer active:scale-95 shadow-xs whitespace-nowrap"
-              title="Reset Semua Data Keuangan ke NOL"
+              onClick={() => setIsPrintModalOpen(true)}
+              className="flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-lg border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+              title="Cetak Buku Kas Format Resmi PKK"
             >
-              <Trash2 className="w-3.5 h-3.5 text-rose-300" />
-              <span>Reset Kas</span>
+              <Printer className="w-3.5 h-3.5 text-slate-500" />
+              <span>Cetak BKU</span>
             </button>
 
             <button
-              onClick={handleOpenAdd}
-              className="flex items-center gap-1.5 px-4 py-2 sm:px-5 sm:py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-black text-xs rounded-xl shadow-lg shadow-tosca-950/40 transition-all cursor-pointer active:scale-95 border border-emerald-300/30 whitespace-nowrap"
+              onClick={handleResetData}
+              className="flex items-center gap-1.5 h-9 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs rounded-lg border border-rose-200 transition-colors cursor-pointer whitespace-nowrap"
+              title="Reset Semua Data Keuangan ke NOL"
             >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Catat Transaksi Baru</span>
+              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+              <span>Reset Kas</span>
             </button>
           </div>
         </div>
@@ -529,19 +524,19 @@ export const LaporanKeuanganPkkView: React.FC<LaporanKeuanganPkkViewProps> = ({ 
         </div>
 
         {/* Card 3: Saldo Kas Berjalan */}
-        <div className="bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 text-white p-5 rounded-2xl border border-indigo-700/50 shadow-md relative overflow-hidden">
+        <div className="bg-white p-5 rounded-2xl border border-emerald-200/80 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-indigo-200 uppercase tracking-wider">Saldo Kas Berjalan</span>
-            <div className="p-2.5 bg-indigo-500/20 text-indigo-300 rounded-xl border border-indigo-400/20">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Saldo Kas Berjalan</span>
+            <div className="p-2.5 bg-emerald-50 text-[#059669] rounded-xl">
               <Wallet className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-3">
-            <span className={`text-2xl font-black tracking-tight ${totals.saldoAkhir >= 0 ? 'text-indigo-200' : 'text-rose-400'}`}>
+            <span className={`text-2xl font-black tracking-tight ${totals.saldoAkhir >= 0 ? 'text-slate-900' : 'text-rose-600'}`}>
               Rp {totals.saldoAkhir.toLocaleString('id-ID')}
             </span>
           </div>
-          <div className="mt-2 text-xs text-indigo-300/80 font-medium">
+          <div className={`mt-2 text-xs font-medium ${totals.saldoAkhir >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
             {totals.saldoAkhir >= 0 ? '✓ Saldo Kas Sehat & Terverifikasi' : '⚠️ Saldo Mengalami Defisit Kas'}
           </div>
         </div>

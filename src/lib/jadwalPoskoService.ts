@@ -1,10 +1,14 @@
 import {
+  addDoc,
   collection,
+  doc,
   getDocs,
   getDocsFromServer,
   onSnapshot,
   query,
   orderBy,
+  serverTimestamp,
+  updateDoc,
 } from 'firebase/firestore';
 import {
   db,
@@ -18,7 +22,7 @@ import {
   deleteReportFromIndexedDB,
   saveSingleReportToIndexedDB,
 } from './indexedDbStorage';
-import { JadwalPoskoItem, KeplingPetugasPosko, LaporanHarianItem } from '../types';
+import { JadwalPoskoItem, KeplingPetugasPosko, LaporanHarianItem, MasterPoskoItem } from '../types';
 import {
   KEPLING_ACCOUNTS,
   KEPLING_DATA_RESMI,
@@ -29,6 +33,85 @@ import {
 export const JADWAL_POSKO_STORAGE_KEY = 'sikepling_jadwal_posko_v1';
 export const JADWAL_POSKO_DELETED_KEY = 'sikepling_jadwal_posko_deleted_v1';
 export const JADWAL_POSKO_COLLECTION = 'jadwal_posko_kelurahan';
+export const MASTER_POSKO_COLLECTION = 'master_posko';
+
+export const buildCustomPoskoJenisKey = (id: string): string =>
+  `posko_custom_${String(id || '').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
+export const subscribeMasterPoskoFromFirestore = (
+  cb: (items: MasterPoskoItem[]) => void
+): (() => void) => {
+  if (!db || isFirestoreQuotaCooldownActive()) {
+    cb([]);
+    return () => {};
+  }
+  try {
+    const colRef = collection(db, MASTER_POSKO_COLLECTION);
+    const unsub = onSnapshot(
+      colRef,
+      (snap) => {
+        const list: MasterPoskoItem[] = [];
+        snap.forEach((d) => {
+          const data = d.data() || {};
+          if (typeof data.nama === 'string' && data.nama.trim()) {
+            list.push({
+              id: d.id,
+              nama: data.nama.trim(),
+              lokasiDefault: typeof data.lokasiDefault === 'string' ? data.lokasiDefault.trim() : '',
+              jamDefault: typeof data.jamDefault === 'string' ? data.jamDefault.trim() : '',
+              aktif: data.aktif !== false,
+              createdAt: data.createdAt,
+            });
+          }
+        });
+        list.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+        cb(list);
+      },
+      (err) => {
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreQuotaExhausted(err);
+        } else {
+          console.warn('master_posko snapshot error:', err);
+        }
+        cb([]);
+      }
+    );
+    return () => {
+      try {
+        unsub();
+      } catch {}
+    };
+  } catch (err) {
+    console.warn('master_posko subscribe error:', err);
+    cb([]);
+    return () => {};
+  }
+};
+
+export const addMasterPoskoItem = async (payload: {
+  nama: string;
+  lokasiDefault?: string;
+  jamDefault?: string;
+}): Promise<string> => {
+  if (!db) throw new Error('Firestore belum terhubung.');
+  const cleanNama = payload.nama.trim();
+  if (!cleanNama) throw new Error('Nama posko wajib diisi.');
+  const docRef = await addDoc(collection(db, MASTER_POSKO_COLLECTION), {
+    nama: cleanNama,
+    lokasiDefault: (payload.lokasiDefault || '').trim(),
+    jamDefault: (payload.jamDefault || '').trim(),
+    aktif: true,
+    createdAt: serverTimestamp(),
+  });
+  return docRef.id;
+};
+
+export const toggleMasterPoskoAktif = async (id: string, aktif: boolean): Promise<void> => {
+  if (!db || !id) throw new Error('Data posko tidak valid.');
+  await updateDoc(doc(db, MASTER_POSKO_COLLECTION, id), {
+    aktif,
+  });
+};
 
 let memoryJadwalPoskoList: JadwalPoskoItem[] = [];
 let memoryPoskoHydrated = false;
@@ -401,7 +484,7 @@ export const syncPoskoKehadiranToLaporanHarian = async (
       case 'kegiatan_khusus':
         return 'Kegiatan Khusus';
       default:
-        return 'Posko Kelurahan';
+        return posko.namaPosko || 'Posko Kelurahan';
     }
   };
   const jenisLabel = getPoskoLabel(posko.jenisPosko);

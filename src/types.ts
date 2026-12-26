@@ -706,8 +706,18 @@ export type JenisPosko =
   | 'posko_banjir'
   | 'posko_bersih_sampah'
   | 'piket_loket_pelayanan'
-  | 'kegiatan_khusus';
+  | 'kegiatan_khusus'
+  | (string & {});
 export type StatusPosko = 'TERJADWAL' | 'BERLANGSUNG' | 'SELESAI';
+
+export interface MasterPoskoItem {
+  id: string;
+  nama: string;
+  lokasiDefault?: string;
+  jamDefault?: string;
+  aktif: boolean;
+  createdAt?: any;
+}
 
 export interface KeplingPetugasPosko {
   keplingId: string;

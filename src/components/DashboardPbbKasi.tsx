@@ -405,85 +405,84 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
   return (
     <div id="lembar-cetak-rekap-pbb" className="space-y-6 pb-12">
       {/* Header Banner Khusus Seksi Pemerintahan */}
-      <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-white/5 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-700/60 border border-emerald-500/40 text-emerald-200 text-xs font-bold mb-3">
-              <Landmark className="w-3.5 h-3.5 text-emerald-300" />
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 mb-1">
+              <Landmark className="w-3.5 h-3.5 text-[#059669]" />
               <span>Seksi Tata Pemerintahan • Kelurahan Mangga</span>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
               Dashboard Laporan Pajak Bumi & Bangunan (PBB)
             </h2>
-            <p className="text-white/95 font-medium text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
+            <p className="hidden sm:block text-slate-500 text-xs mt-0.5 max-w-2xl leading-relaxed">
               Monitoring realisasi opsir PBB, pelaporan penyampaian SPPT, dan penagihan Wajib Pajak (WP) oleh 24 Kepala Lingkungan.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportExcel}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-emerald-950 font-black text-xs hover:bg-emerald-50 shadow-md transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs transition-colors cursor-pointer"
               title="Unduh Rekap Excel Laporan PBB 24 Kepling"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+              <FileSpreadsheet className="w-4 h-4" />
               <span>Ekspor Rekap Excel (.xlsx)</span>
             </button>
 
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-700/80 hover:bg-emerald-600/80 text-white font-bold text-xs border border-emerald-500/40 transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs border border-slate-200 transition-colors cursor-pointer"
               title="Cetak format cetak resmi Seksi Pemerintahan"
             >
-              <Printer className="w-4 h-4 text-emerald-200" />
+              <Printer className="w-4 h-4 text-slate-500" />
               <span className="hidden sm:inline">Cetak Rekap</span>
             </button>
           </div>
         </div>
 
         {/* Sub-view Navigation Tabs */}
-        <div className="mt-6 pt-5 border-t border-emerald-700/60 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 bg-emerald-950/80 p-1.5 rounded-xl border border-emerald-700/60">
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
             <button
               type="button"
               onClick={() => setSubView('pbb')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 subView === 'pbb'
-                  ? 'bg-white text-emerald-950 shadow-md'
-                  : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
-              <Landmark className="w-4 h-4" />
+              <Landmark className="w-3.5 h-3.5" />
               <span>Giat PBB & Capaian</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSubView('ikd')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 subView === 'ikd'
-                  ? 'bg-white text-emerald-950 shadow-md'
-                  : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
-              <Smartphone className="w-4 h-4" />
+              <Smartphone className="w-3.5 h-3.5" />
               <span>Capaian IKD</span>
             </button>
           </div>
 
           {(subView === 'pbb' || subView === 'ikd') && (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1 bg-emerald-950/80 p-1 rounded-xl border border-emerald-700/60 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80 text-xs">
                 <button
                   type="button"
                   onClick={() => setPeriod('all')}
-                  className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                     period === 'all'
-                      ? 'bg-white text-emerald-950 shadow-xs'
-                      : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   Semua Waktu
@@ -491,10 +490,10 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
                 <button
                   type="button"
                   onClick={() => setPeriod('today')}
-                  className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                     period === 'today'
-                      ? 'bg-white text-emerald-950 shadow-xs'
-                      : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   Hari Ini
@@ -502,10 +501,10 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
                 <button
                   type="button"
                   onClick={() => setPeriod('7days')}
-                  className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                     period === '7days'
-                      ? 'bg-white text-emerald-950 shadow-xs'
-                      : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   7 Hari
@@ -513,17 +512,17 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
                 <button
                   type="button"
                   onClick={() => setPeriod('month')}
-                  className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                     period === 'month'
-                      ? 'bg-white text-emerald-950 shadow-xs'
-                      : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   Bulan Ini
                 </button>
               </div>
-              <div className="text-xs text-emerald-200 font-medium">
-                Menampilkan data dari <span className="font-bold text-white">{filteredReports.length}</span> laporan harian
+              <div className="text-xs text-slate-500 font-medium">
+                Menampilkan data dari <span className="font-bold text-slate-900">{filteredReports.length}</span> laporan harian
               </div>
             </div>
           )}
@@ -562,20 +561,21 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
           )}
 
           {/* Realisasi Penerimaan Ketetapan PBB-P2 24 Lingkungan (SPPT Nominal & Kepatuhan) */}
-          <div className="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 rounded-3xl p-6 text-white border border-emerald-800/60 shadow-xl space-y-5">
+          <div className="bg-white rounded-2xl p-4 sm:p-5 text-slate-900 border border-slate-200/80 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shadow-md shrink-0">
-                  <Coins className="w-6 h-6" />
+                <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                  <Coins className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[10px] font-black uppercase tracking-wider">
+                    <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">
                       Database SPPT Resmi
                     </span>
-                    <span className="text-xs text-emerald-300 font-bold">24 Lingkungan</span>
+                    <span className="text-slate-300">•</span>
+                    <span className="text-xs text-slate-500 font-medium">24 Lingkungan</span>
                   </div>
-                  <h3 className="text-lg sm:text-xl font-black text-white mt-1">
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900">
                     Realisasi Penerimaan PBB-P2 Kelurahan Mangga
                   </h3>
                 </div>
@@ -583,9 +583,9 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
 
               <div className="flex flex-wrap items-center gap-2">
                 {/* Year Selector */}
-                <div className="flex items-center gap-1.5 bg-emerald-900/80 border border-emerald-500/50 px-3 py-1.5 rounded-xl shadow-xs">
-                  <Calendar className="w-4 h-4 text-amber-400" />
-                  <span className="text-xs font-bold text-amber-300">Tahun:</span>
+                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-2.5 h-9 rounded-lg">
+                  <Calendar className="w-4 h-4 text-slate-500" />
+                  <span className="text-xs font-semibold text-slate-600">Tahun:</span>
                   <select
                     value={pbbYear}
                     onChange={(e) => {
@@ -595,10 +595,10 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
                         localStorage.setItem('sikepling_pbb_selected_year', String(yr));
                       } catch {}
                     }}
-                    className="bg-emerald-950 text-amber-300 text-xs font-black rounded-lg px-2 py-1 border border-emerald-400/50 focus:outline-none cursor-pointer"
+                    className="bg-transparent text-slate-900 text-xs font-bold rounded focus:outline-none cursor-pointer"
                   >
                     {selectableYears.map((yr) => (
-                      <option key={yr} value={yr} className="bg-slate-900 text-white font-bold">
+                      <option key={yr} value={yr} className="bg-white text-slate-900 font-semibold">
                         {yr} {yr === currentWibYear ? '★ (Aktif WIB)' : ''}
                       </option>
                     ))}
@@ -611,9 +611,9 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
                   onClick={handleManualSyncPbb}
                   disabled={isSyncingPbb}
                   title="Sinkronkan data PBB dari Server Buffer & Cloud Firestore"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold border border-emerald-500/50 transition-all cursor-pointer shadow-xs"
+                  className="flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPbb ? 'animate-spin text-amber-300' : 'text-emerald-300'}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPbb ? 'animate-spin text-[#059669]' : 'text-slate-500'}`} />
                   <span className="hidden sm:inline">{isSyncingPbb ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
                 </button>
 
@@ -622,13 +622,13 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
                   type="button"
                   onClick={handleCopyPbbWa}
                   title="Salin rekapitulasi capaian persentase PBB 24 Lingkungan ke format WhatsApp"
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-black transition-all shadow-xs cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
                     copiedWaHeader
-                      ? 'bg-emerald-400 text-slate-950 scale-102 ring-2 ring-emerald-300'
-                      : 'bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white border border-emerald-400/60'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
                   }`}
                 >
-                  {copiedWaHeader ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5 text-emerald-200" />}
+                  {copiedWaHeader ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
                   <span>{copiedWaHeader ? 'Tersalin!' : 'Salin Rekap WA'}</span>
                 </button>
 
@@ -636,7 +636,7 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
                   <button
                     type="button"
                     onClick={onOpenRekapPbb}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-98 text-slate-950 text-xs font-black transition-all cursor-pointer shadow-md"
+                    className="flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
                     <FileSpreadsheet className="w-4 h-4" />
                     <span>Buka Rincian SPPT & Rekap</span>
@@ -646,57 +646,57 @@ export const DashboardPbbKasi: React.FC<DashboardPbbKasiProps> = ({
             </div>
 
             {/* Realisasi KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
-                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
                   Target Ketetapan PBB ({pbbYear})
                 </span>
-                <span className="text-base sm:text-lg font-black text-white block mt-1 whitespace-nowrap truncate" title={formatRupiah(pbbOverview.totalTargetNominal)}>
+                <span className="text-base sm:text-lg font-bold text-slate-900 block mt-1 whitespace-nowrap truncate" title={formatRupiah(pbbOverview.totalTargetNominal)}>
                   {formatRupiah(pbbOverview.totalTargetNominal)}
                 </span>
-                <span className="text-[11px] text-emerald-300 mt-1 block">
+                <span className="text-[11px] text-slate-500 mt-1 block">
                   Dari 24 Lingkungan Kelurahan
                 </span>
               </div>
 
-              <div className="bg-emerald-900/50 backdrop-blur-md p-4 rounded-2xl border border-emerald-500/40">
-                <span className="text-[11px] font-bold text-emerald-200 uppercase tracking-wider block">
+              <div className="bg-emerald-50/70 p-4 rounded-xl border border-emerald-200/80">
+                <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">
                   Realisasi Terbayar (Lunas)
                 </span>
-                <span className="text-base sm:text-lg font-black text-amber-300 block mt-1 whitespace-nowrap truncate" title={formatRupiah(pbbOverview.totalRealisasiNominal)}>
+                <span className="text-base sm:text-lg font-bold text-emerald-700 block mt-1 whitespace-nowrap truncate" title={formatRupiah(pbbOverview.totalRealisasiNominal)}>
                   {formatRupiah(pbbOverview.totalRealisasiNominal)}
                 </span>
-                <div className="flex items-center justify-between text-[11px] text-emerald-200 mt-1">
+                <div className="flex items-center justify-between text-[11px] text-emerald-700 mt-1">
                   <span>Capaian:</span>
-                  <span className="font-bold text-white">{pbbOverview.persentaseRealisasiNominal.toFixed(2)}%</span>
+                  <span className="font-bold text-emerald-900">{pbbOverview.persentaseRealisasiNominal.toFixed(2)}%</span>
                 </div>
               </div>
 
-              <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
-                <span className="text-[11px] font-bold text-rose-300 uppercase tracking-wider block">
+              <div className="bg-rose-50/60 p-4 rounded-xl border border-rose-200/80">
+                <span className="text-[11px] font-semibold text-rose-700 uppercase tracking-wider block">
                   Sisa Belum Bayar
                 </span>
-                <span className="text-base sm:text-lg font-black text-rose-200 block mt-1 whitespace-nowrap truncate" title={formatRupiah(pbbOverview.totalSisaNominal)}>
+                <span className="text-base sm:text-lg font-bold text-rose-700 block mt-1 whitespace-nowrap truncate" title={formatRupiah(pbbOverview.totalSisaNominal)}>
                   {formatRupiah(pbbOverview.totalSisaNominal)}
                 </span>
-                <span className="text-[11px] text-slate-300 mt-1 block">
+                <span className="text-[11px] text-slate-500 mt-1 block">
                   Tunggakan Wajib Pajak
                 </span>
               </div>
 
-              <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
-                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
                   Kepatuhan Wajib Pajak
                 </span>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-xl sm:text-2xl font-black text-white">
+                  <span className="text-xl sm:text-2xl font-bold text-slate-900">
                     {pbbOverview.totalWpLunas}
                   </span>
-                  <span className="text-xs text-slate-300">/ {pbbOverview.totalWp} WP Lunas</span>
+                  <span className="text-xs text-slate-500">/ {pbbOverview.totalWp} WP Lunas</span>
                 </div>
-                <div className="mt-2 w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div className="mt-2 w-full bg-slate-200 h-2 rounded-full overflow-hidden">
                   <div
-                    className="bg-amber-400 h-full rounded-full transition-all duration-500"
+                    className="bg-[#059669] h-full rounded-full transition-all duration-500"
                     style={{ width: `${Math.min(pbbOverview.persentaseWpLunas, 100)}%` }}
                   />
                 </div>

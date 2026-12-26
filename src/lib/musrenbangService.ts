@@ -126,13 +126,17 @@ export function buildGoogleMapsLink(coords: string): string {
   return `https://www.google.com/maps?q=${encodeURIComponent(cleaned)}`;
 }
 
-export function getPublicMusrenbangShareUrl(): string {
-  if (typeof window === 'undefined') return '/musrenbang';
-  let origin = window.location.origin;
-  if (/^https:\/\/ais-dev-/i.test(origin)) {
-    origin = origin.replace(/^https:\/\/ais-dev-/i, 'https://ais-pre-');
+export function getPublicBaseUrl(): string {
+  if (typeof window === 'undefined') return 'https://sikeplingmangga.vercel.app';
+  const hostname = (window.location.hostname || '').toLowerCase();
+  if (hostname.includes('run.app') || hostname.includes('localhost')) {
+    return 'https://sikeplingmangga.vercel.app';
   }
-  return `${origin}/musrenbang`;
+  return window.location.origin;
+}
+
+export function getPublicMusrenbangShareUrl(): string {
+  return `${getPublicBaseUrl()}/musrenbang`;
 }
 
 export function getMusrenbangWhatsAppMessage(shareUrl: string = getPublicMusrenbangShareUrl()): string {
@@ -141,7 +145,7 @@ export function getMusrenbangWhatsAppMessage(shareUrl: string = getPublicMusrenb
     'Kecamatan Medan Tuntungan · Kota Medan',
     '',
     'Yth. Bapak/Ibu Kepling, LPM, PKK, Karang Taruna, Posyandu, Tokoh Masyarakat & Warga Kelurahan Mangga,',
-    'Silakan sampaikan usulan kegiatan pembangunan prioritas lingkungan Anda untuk Tahun Anggaran 2027 melalui tautan resmi berikut:',
+    'Silakan sampaikan usulan pembangunan prioritas di lingkungan Anda untuk disampaikan pada Rancangan Pembangunan Pemerintah Kota Medan Tahun Anggaran 2028 melalui tautan resmi berikut:',
     '',
     shareUrl,
     '',

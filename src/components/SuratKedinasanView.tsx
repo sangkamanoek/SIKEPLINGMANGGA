@@ -385,32 +385,25 @@ export const SuratKedinasanView: React.FC<SuratKedinasanViewProps> = ({ currentU
 
   return (
     <div className="space-y-6 pb-12 animate-in fade-in duration-200">
-      {/* Top Header Banner for Surat Kedinasan */}
-      <div className="bg-gradient-to-r from-blue-900 via-indigo-800 to-slate-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6">
-        <div className="absolute -right-12 -bottom-12 w-64 h-64 bg-white/5 rounded-full blur-2xl pointer-events-none" />
-        <div className="relative z-10 space-y-2 max-w-xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/30 border border-blue-400/40 text-blue-200 text-xs font-bold">
-            <FileText className="w-3.5 h-3.5" />
-            <span>Pilar 3 • Layanan Surat Kedinasan & Pengarsipan</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            Pusat Pengarsipan & Surat Kedinasan
+      {/* Compact White Header Card (Clean Light Civic) */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+            Surat Kedinasan &amp; Arsip
           </h1>
-          <p className="text-blue-100/90 text-xs sm:text-sm leading-relaxed">
-            Kelola surat masuk, surat keluar, nota dinas, surat edaran, SK lurah, dan undangan resmi Kelurahan Mangga secara terintegrasi dan transparan lengkap dengan lampiran berkas digital (PDF).
+          <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+            Kelola surat masuk, surat keluar, nota dinas, surat edaran, SK lurah, dan undangan resmi lengkap dengan lampiran PDF.
           </p>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="px-5 py-3 rounded-2xl bg-white hover:bg-blue-50 text-blue-950 font-black text-xs sm:text-sm shadow-lg transition-all cursor-pointer flex items-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <Plus className="w-4 h-4 text-blue-700" />
-            <span>Catat / Buat Surat Baru</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleOpenAdd}
+          className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs shadow-xs transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Catat / Buat Surat Baru</span>
+        </button>
       </div>
 
       {/* Stats Summary Cards */}

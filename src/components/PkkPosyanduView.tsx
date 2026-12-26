@@ -853,15 +853,15 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
   return (
     <div className="space-y-5 pb-12 animate-in fade-in duration-300 max-w-7xl mx-auto">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-rose-900 via-rose-800 to-rose-700 text-white rounded-2xl p-5 sm:p-6 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1.5 flex-1 min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-200">
+      <div className="bg-white text-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-0.5 flex-1 min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">
             Pokja IV PKK · Permendagri No. 13 Tahun 2024
           </p>
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
             Laporan Posyandu 6 Bidang SPM
           </h1>
-          <p className="text-xs sm:text-sm text-rose-100/95 max-w-2xl leading-relaxed">
+          <p className="hidden sm:block text-xs text-slate-500 max-w-2xl leading-relaxed">
             Pelayanan terpadu lintas Pendidikan, Kesehatan (ILP), Pekerjaan Umum, Perumahan Rakyat, Trantibumlinmas, dan Sosial dengan alur pelaporan berjenjang Pasal 24.
           </p>
         </div>
@@ -869,19 +869,19 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setIsRecapModalOpen(true)}
-            className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ClipboardList className="w-4 h-4 shrink-0" />
-            <span>Rekap Periodik</span>
-          </button>
-          <button
-            type="button"
             onClick={handleOpenAdd}
-            className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm active:scale-95 whitespace-nowrap shrink-0"
+            className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4 shrink-0" />
             <span>Buat Laporan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsRecapModalOpen(true)}
+            className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ClipboardList className="w-4 h-4 shrink-0 text-slate-500" />
+            <span>Rekap Periodik</span>
           </button>
         </div>
       </div>

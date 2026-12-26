@@ -20,6 +20,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
+import { getPublicBaseUrl } from './musrenbangService';
 import {
   db,
   isFirestoreQuotaCooldownActive,
@@ -174,13 +175,13 @@ export function getUmkmSlug(item: Pick<UmkmItem, 'slug' | 'namaUmkm'>): string {
 }
 
 export function getUmkmStoreUrl(item: Pick<UmkmItem, 'slug' | 'namaUmkm'>): string {
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const origin = getPublicBaseUrl();
   const slug = getUmkmSlug(item);
   return slug ? `${origin}/umkm/${slug}` : `${origin}/umkm`;
 }
 
 export function getUmkmManageUrl(item: Pick<UmkmItem, 'slug' | 'namaUmkm'>): string {
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const origin = getPublicBaseUrl();
   const slug = getUmkmSlug(item);
   return slug ? `${origin}/kelola-toko/${slug}` : `${origin}/umkm`;
 }
@@ -2187,7 +2188,7 @@ export function buildUmkmApprovalWhatsAppUrl(
 ): string {
   const cleanPhone = normalizeWaNumber(store.nomorWhatsApp);
   if (!cleanPhone) return '';
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const origin = getPublicBaseUrl();
   const slugToko = getUmkmSlug(store);
   const storeUrl = slugToko ? `${origin}/umkm/${slugToko}` : `${origin}/umkm`;
   const portalUrl = `${origin}/umkm?fokus=umkm`;

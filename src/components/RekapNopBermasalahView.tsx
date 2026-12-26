@@ -348,18 +348,18 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header Banner & Tombol Ekspor Excel */}
-      <div className="bg-gradient-to-r from-rose-700 via-rose-800 to-slate-900 text-white rounded-2xl p-5 shadow-lg border border-rose-500/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/30 border border-rose-300/40 text-rose-100 text-[10px] font-black uppercase tracking-wider">
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-300" />
+      <div className="bg-white text-slate-900 rounded-2xl p-4 sm:p-5 shadow-xs border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-0.5 min-w-0">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-700">
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
             <span>Monitoring Kendala Lapangan PBB-P2 • Tahun {selectedYear}</span>
           </div>
-          <h3 className="text-base sm:text-lg font-black tracking-tight">
+          <h3 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
             {isKepling
               ? `Rekapitulasi & Diagram NOP Bermasalah Lingkungan ${keplingLingkunganNum}`
               : 'Rekapitulasi & Diagram NOP Bermasalah 24 Lingkungan'}
           </h3>
-          <p className="text-xs text-rose-100/90 max-w-2xl">
+          <p className="hidden sm:block text-xs text-slate-500 max-w-2xl">
             {isKepling
               ? 'Daftar rekapitulasi kendala NOP khusus wilayah lingkungan Anda. Klik batang diagram atau kartu wilayah untuk melihat popup rincian.'
               : 'Setiap NOP yang ditandai bermasalah oleh Kepala Lingkungan otomatis terekap di sini. Klik batang lingkungan pada diagram atau kartu lingkungan di bawah untuk melihat popup daftar NOP & Wajib Pajak.'}
@@ -381,7 +381,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
               )
             }
             disabled={allBermasalahItems.length === 0}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black text-xs shadow-lg transition-all cursor-pointer border border-emerald-300"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4" />
             <span>Ekspor Excel NOP Bermasalah (.xlsx)</span>

@@ -878,43 +878,43 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
       )}
 
       {/* Evaluasi & Analisis Strategis Card */}
-      <div className="bg-gradient-to-r from-emerald-900 to-teal-950 text-white rounded-2xl p-5 sm:p-6 shadow-md space-y-3">
-        <div className="flex items-center gap-2 text-amber-300 font-black text-sm uppercase tracking-wide">
-          <Info className="w-4 h-4" />
+      <div className="bg-white text-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs space-y-3">
+        <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs uppercase tracking-wider">
+          <Info className="w-4 h-4 text-[#059669]" />
           <span>Analisis Kinerja &amp; Rencana Aksi Pemungutan</span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm text-emerald-100 leading-relaxed">
-          <div className="bg-white/10 p-4 rounded-xl backdrop-blur-xs border border-white/10 space-y-1">
-            <span className="font-bold text-white flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs leading-relaxed">
+          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1">
+            <span className="font-bold text-slate-900 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-[#059669]" />
               <span>Status Realisasi</span>
             </span>
-            <p className="text-slate-200 text-xs">
+            <p className="text-slate-600 text-xs">
               Realisasi {selectedLingkungan === 'all' ? 'Kelurahan Mangga' : `Lingkungan ${selectedLingkungan}`} telah mencapai{' '}
-              <strong className="text-amber-300">{persentaseCapaianAktif.toFixed(2)}%</strong> dari total target ketetapan {selectedYear}.
+              <strong className="text-emerald-700">{persentaseCapaianAktif.toFixed(2)}%</strong> dari total target ketetapan {selectedYear}.
             </p>
           </div>
 
-          <div className="bg-white/10 p-4 rounded-xl backdrop-blur-xs border border-white/10 space-y-1">
-            <span className="font-bold text-white flex items-center gap-1.5">
-              <Target className="w-4 h-4 text-amber-400" />
+          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1">
+            <span className="font-bold text-slate-900 flex items-center gap-1.5">
+              <Target className="w-4 h-4 text-amber-600" />
               <span>Target Bulanan</span>
             </span>
-            <p className="text-slate-200 text-xs">
+            <p className="text-slate-600 text-xs">
               Diperlukan rata-rata penghimpunan{' '}
-              <strong className="text-amber-300">
+              <strong className="text-amber-700">
                 {formatShortRupiah(Math.max(0, currentTargetNominal - currentRealisasiNominal) / 3)} / bulan
               </strong>{' '}
               pada triwulan akhir untuk mencapai 100% target tahunan.
             </p>
           </div>
 
-          <div className="bg-white/10 p-4 rounded-xl backdrop-blur-xs border border-white/10 space-y-1">
-            <span className="font-bold text-white flex items-center gap-1.5">
-              <ArrowUpRight className="w-4 h-4 text-teal-300" />
+          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1">
+            <span className="font-bold text-slate-900 flex items-center gap-1.5">
+              <ArrowUpRight className="w-4 h-4 text-teal-600" />
               <span>Pendekatan Wajib Pajak</span>
             </span>
-            <p className="text-slate-200 text-xs">
+            <p className="text-slate-600 text-xs">
               Kepling dapat menggunakan fitur <em>Detail SPPT</em> untuk mendata NOP yang belum lunas dan melakukan kunjungan langsung secara bertahap.
             </p>
           </div>
