@@ -1128,6 +1128,10 @@ export interface UmkmItem {
   approvedAt?: string;
   isVisible?: boolean;
   hasKtp?: boolean;
+  createdByUid?: string;
+  didaftarkanOleh?: string;
+  didaftarkanOlehRole?: string;
+  didaftarkanOlehLingkungan?: string;
   createdAt: string;
   updatedAt?: string;
 }

@@ -28,6 +28,7 @@ import {
   ShieldCheck,
   Radio,
   CalendarCheck,
+  Store,
 } from 'lucide-react';
 import {
   LaporanHarianItem,
@@ -40,6 +41,7 @@ import {
   JadwalPoskoItem,
   StatusApelPagi,
   StatusKehadiranKepling,
+  UmkmItem,
   type CustomEvent,
 } from '../types';
 import { KEPLING_ACCOUNTS } from '../data/keplingList';
@@ -132,6 +134,12 @@ import {
   subscribeJadwalPoskoFromFirestore,
   isKeplingPoskoDutyScored,
 } from '../lib/jadwalPoskoService';
+import {
+  subscribeUmkmItems,
+  isUmkmRegisteredByKepling,
+  isUmkmApprovedTab,
+  isUmkmPending,
+} from '../lib/umkmService';
 
 export type LeaderboardSortCriterion =
   | 'KOMPOSIT'
@@ -144,7 +152,8 @@ export type LeaderboardSortCriterion =
   | 'APEL'
   | 'KEHADIRAN'
   | 'KEGIATAN'
-  | 'KONSISTENSI';
+  | 'KONSISTENSI'
+  | 'UMKM';
 
 interface DashboardCapaianKeplingProps {
   reports: LaporanHarianItem[];
@@ -493,6 +502,21 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
       unsub();
       window.removeEventListener('kunjungan-data-updated', handleKunjunganLocalUpdate);
     };
+  }, []);
+
+  // Real-time Data UMKM (Poin ke-10: Pendaftaran UMKM oleh Kepling)
+  const [umkmList, setUmkmList] = useState<UmkmItem[]>([]);
+
+  useEffect(() => {
+    const unsubUmkm = subscribeUmkmItems(
+      (items) => {
+        if (Array.isArray(items)) {
+          setUmkmList(items);
+        }
+      },
+      () => {}
+    );
+    return () => unsubUmkm();
   }, []);
 
   // Real-time Absensi Kehadiran Kepala Lingkungan berdasarkan Agenda Kelurahan
@@ -1211,13 +1235,21 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
         Math.round((hariMelapor / Math.max(1, konsistensiTargetHari)) * 100)
       );
 
-      // SKOR KOMPOSIT 9 KRITERIA TERPADU (Indeks Kinerja Kepling / IKKT - Total 100%)
-      // PBB (20%) + Perlinsos (10%) + IKD (10%) + BPJS TK (10%) + Kunjungan (10%)
-      // + Posko/Poskamling (10%) + Apel Pagi (10%) + Agenda/Rapat (5%) + Konsistensi Lapor (15%) = 100%
+      // 10. PENDAFTARAN UMKM (Otomatis & Real-time dari koleksi `umkm_mangga`, terverifikasi Lurah)
+      const keplingUmkmItems = umkmList.filter((u) => isUmkmRegisteredByKepling(u, k));
+      const umkmApprovedCount = keplingUmkmItems.filter(isUmkmApprovedTab).length;
+      const umkmPendingCount = keplingUmkmItems.filter(isUmkmPending).length;
+      const targetUmkm = 5;
+      const umkmPercentage = Math.min(100, Math.round((umkmApprovedCount / targetUmkm) * 100));
+
+      // SKOR KOMPOSIT 10 KRITERIA TERPADU (Indeks Kinerja Kepling / IKKT)
+      // Poin 1–9 tetap utuh (PBB 20%, Perlinsos 10%, IKD 10%, BPJS TK 10%, Kunjungan 10%,
+      // Posko/Poskamling 10%, Apel Pagi 10%, Agenda/Rapat 5%, Konsistensi Lapor 15% = 100%)
+      // + Poin 10 Pendaftaran UMKM Terverifikasi Lurah (bobot setara 10%, dinormalisasi ke skala 100)
       // Dikurangi penalti langsung ketidakhadiran tanpa keterangan:
       // - Alpa Apel Pagi: -3.0 Poin / kejadian
       // - Tidak Hadir Agenda/Posko tanpa keterangan: -1.5 Poin / kejadian
-      const baseCompositeScoreRaw =
+      const base9ScoreRaw =
         Math.min(100, pbbPercentage) * 0.20 +
         Math.min(100, perlinsosPercentage) * 0.10 +
         Math.min(100, ikdPercentage) * 0.10 +
@@ -1227,6 +1259,9 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
         Math.min(100, apelPercentage) * 0.10 +
         Math.min(100, agendaPercentage) * 0.05 +
         Math.min(100, konsistensiPercentage) * 0.15;
+
+      const baseCompositeScoreRaw =
+        (base9ScoreRaw + Math.min(100, umkmPercentage) * 0.10) / 1.10;
 
       const totalKegiatanTanpaKeterangan = kehadiranTidakHadir + poskoTidakHadirCount;
       const {
@@ -1246,6 +1281,11 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
         hariMelapor,
         konsistensiTargetHari,
         konsistensiPercentage,
+        // Poin 10: Pendaftaran UMKM (Real-Time)
+        umkmApprovedCount,
+        umkmPendingCount,
+        targetUmkm,
+        umkmPercentage,
         // Pilar Dasar
         pbb: effective.pbb,
         perlinsos: effective.perlinsos,
@@ -1322,6 +1362,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     mode,
     periodPbbOverview.lingkunganSummaries,
     pbbOverview.lingkunganSummaries,
+    umkmList,
   ]);
 
   // Sorted leaderboard - Mendukung Pengurutan Komposit 9 Kriteria & Kriteria Spesifik
@@ -1358,8 +1399,14 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
         if (b.poskamlingCount !== a.poskamlingCount) return b.poskamlingCount - a.poskamlingCount;
         if (b.poskamlingPercentage !== a.poskamlingPercentage)
           return b.poskamlingPercentage - a.poskamlingPercentage;
+      } else if (leaderboardSort === 'UMKM') {
+        if (b.umkmApprovedCount !== a.umkmApprovedCount)
+          return b.umkmApprovedCount - a.umkmApprovedCount;
+        if (b.umkmPendingCount !== a.umkmPendingCount)
+          return b.umkmPendingCount - a.umkmPendingCount;
+        if (b.umkmPercentage !== a.umkmPercentage) return b.umkmPercentage - a.umkmPercentage;
       } else {
-        // 'KOMPOSIT' (Default: 9 Kriteria Terpadu)
+        // 'KOMPOSIT' (Default: 10 Kriteria Terpadu)
         if (b.compositeScoreDecimal !== a.compositeScoreDecimal) {
           return b.compositeScoreDecimal - a.compositeScoreDecimal;
         }
@@ -1471,6 +1518,9 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     let totalApelTerlambat = 0;
     let totalApelAlpa = 0;
     let sumKonsistensiPct = 0;
+    let totalUmkmKeplingApproved = 0;
+    let totalUmkmKeplingPending = 0;
+    let totalTargetUmkm = 0;
     let totalReports = filteredReportsByPeriod.length;
 
     keplingSummaryList.forEach((item) => {
@@ -1491,6 +1541,9 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
       totalApelTerlambat += item.apelTerlambat;
       totalApelAlpa += item.apelAlpa;
       sumKonsistensiPct += item.konsistensiPercentage;
+      totalUmkmKeplingApproved += item.umkmApprovedCount;
+      totalUmkmKeplingPending += item.umkmPendingCount;
+      totalTargetUmkm += item.targetUmkm;
     });
 
     const totalAgendaTercatat = filteredAbsensiAgendaByPeriod.length;
@@ -1517,6 +1570,8 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
       totalTargetBpjs > 0 ? Math.round((totalBpjs / totalTargetBpjs) * 100) : 0;
     const kunjunganPercentage =
       totalTargetPerlinsos > 0 ? Math.round((totalKunjungan / totalTargetPerlinsos) * 100) : 0;
+    const umkmKeplingPercentage =
+      totalTargetUmkm > 0 ? Math.min(100, Math.round((totalUmkmKeplingApproved / totalTargetUmkm) * 100)) : 0;
 
     return {
       totalPbb,
@@ -1547,6 +1602,10 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
       totalApelAlpa,
       avgKonsistensiRate,
       konsistensiTargetHari,
+      totalUmkmKeplingApproved,
+      totalUmkmKeplingPending,
+      totalTargetUmkm,
+      umkmKeplingPercentage,
     };
   }, [
     filteredReportsByPeriod,
@@ -2023,10 +2082,10 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                 </div>
               </div>
 
-              {/* 9 Indikator Breakdown Mini Bar untuk Kepling (Total 100%) */}
+              {/* 10 Indikator Breakdown Mini Bar untuk Kepling */}
               {myPerformanceData.item && (
                 <div
-                  className={`mt-4 pt-3 border-t grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 text-[10px] ${
+                  className={`mt-4 pt-3 border-t grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2 text-[10px] ${
                     myPerformanceData.isBottom5
                       ? 'border-red-400/40'
                       : myPerformanceData.rank === 1
@@ -2090,12 +2149,32 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                       )}
                     </strong>
                   </div>
-                  <div className="bg-black/20 p-2 rounded-xl text-center col-span-3 sm:col-span-1">
+                  <div className="bg-black/20 p-2 rounded-xl text-center">
                     <span className="block opacity-80 font-bold">📅 Konsistensi (15%)</span>
                     <strong className="text-xs block mt-0.5">
                       {myPerformanceData.item.konsistensiPercentage}%
                       <span className="font-normal opacity-80 ml-1">
                         ({myPerformanceData.item.hariMelapor}/{myPerformanceData.item.konsistensiTargetHari})
+                      </span>
+                    </strong>
+                  </div>
+                  <div
+                    className="bg-black/20 p-2 rounded-xl text-center"
+                    title={`${myPerformanceData.item.umkmApprovedCount} UMKM Disetujui${
+                      myPerformanceData.item.umkmPendingCount > 0
+                        ? ` (${myPerformanceData.item.umkmPendingCount} Menunggu Verifikasi)`
+                        : ''
+                    }`}
+                  >
+                    <span className="block opacity-80 font-bold">🏪 UMKM (Poin 10)</span>
+                    <strong className="text-xs block mt-0.5">
+                      {myPerformanceData.item.umkmPercentage}%
+                      <span className="font-normal opacity-80 ml-1">
+                        ({myPerformanceData.item.umkmApprovedCount}
+                        {myPerformanceData.item.umkmPendingCount > 0
+                          ? `+${myPerformanceData.item.umkmPendingCount}`
+                          : ''}
+                        )
                       </span>
                     </strong>
                   </div>
@@ -2700,6 +2779,61 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                         </p>
                       </div>
                     </div>
+
+                    {/* Poin ke-10: Pendaftaran UMKM (Real-Time dari Portal UMKM Kelurahan) */}
+                    {(() => {
+                      const approvedUmkm = myPerformanceData?.item?.umkmApprovedCount ?? 0;
+                      const pendingUmkm = myPerformanceData?.item?.umkmPendingCount ?? 0;
+                      const targetUmkmCount = myPerformanceData?.item?.targetUmkm ?? 5;
+                      const pctUmkm = myPerformanceData?.item?.umkmPercentage ?? 0;
+                      return (
+                        <div className="bg-white rounded-2xl p-5 border-2 border-teal-200 shadow-xs flex flex-col justify-between gap-4 lg:col-span-2">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-start gap-3">
+                              <div className="w-11 h-11 rounded-2xl bg-teal-100 text-[#0F766E] flex items-center justify-center shrink-0">
+                                <Store className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-[11px] font-black text-teal-900 uppercase tracking-wider">
+                                    10. Pendaftaran UMKM
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded bg-teal-100 text-[#0F766E] text-[10px] font-black">
+                                    Poin 10 IKKT · Otomatis Real-Time
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  Capaian sah dihitung otomatis dari UMKM yang Anda daftarkan dan telah Disetujui / Tayang oleh Lurah.
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="text-left sm:text-right shrink-0">
+                              <div className="text-2xl font-black text-teal-950">
+                                {approvedUmkm} UMKM Disetujui
+                              </div>
+                              <div className="text-xs font-bold text-slate-600 mt-0.5 flex flex-wrap sm:justify-end items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded bg-teal-50 text-[#0F766E] border border-teal-200 font-black">
+                                  {pctUmkm}% (Target {targetUmkmCount} UMKM)
+                                </span>
+                                {pendingUmkm > 0 && (
+                                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                                    ({pendingUmkm} Menunggu)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-[#0F766E] rounded-full transition-all duration-500"
+                              style={{ width: `${Math.min(100, pctUmkm)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })()}
@@ -3207,6 +3341,42 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                 Tersinkronisasi Real-Time
               </p>
             </div>
+
+            {/* Poin ke-10: Pendaftaran UMKM (Via Kepling - Real-Time) */}
+            <div
+              className="bg-white rounded-2xl p-4 sm:p-5 border-2 border-teal-200 shadow-xs"
+              title={`Total UMKM Terverifikasi dari Kepling: ${kelurahanTotals.totalUmkmKeplingApproved} Disetujui${
+                kelurahanTotals.totalUmkmKeplingPending > 0
+                  ? ` (${kelurahanTotals.totalUmkmKeplingPending} Menunggu Verifikasi)`
+                  : ''
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] sm:text-[11px] font-black text-teal-900 uppercase block">
+                  10. Pendaftaran UMKM
+                </span>
+                <span className="text-[10px] bg-teal-100 text-[#0F766E] font-black px-1.5 py-0.5 rounded">
+                  {kelurahanTotals.umkmKeplingPercentage}%
+                </span>
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-teal-950 mt-1">
+                {kelurahanTotals.totalUmkmKeplingApproved}
+                <span className="text-xs font-semibold text-slate-500 ml-1">
+                  UMKM Disetujui
+                </span>
+              </div>
+              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
+                <div
+                  className="bg-[#0F766E] h-full rounded-full transition-all duration-500"
+                  style={{ width: `${Math.min(100, kelurahanTotals.umkmKeplingPercentage)}%` }}
+                />
+              </div>
+              <p className="text-[10px] text-slate-500 mt-1">
+                {kelurahanTotals.totalUmkmKeplingPending > 0
+                  ? `${kelurahanTotals.totalUmkmKeplingApproved} UMKM Disetujui (${kelurahanTotals.totalUmkmKeplingPending} Menunggu)`
+                  : `Via 24 Kepling · Target ${kelurahanTotals.totalTargetUmkm} UMKM`}
+              </p>
+            </div>
           </div>
 
           {/* Grafik Garis Tren Mingguan & Bulanan (Lazy Loaded Recharts) */}
@@ -3258,10 +3428,12 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                           ? 'bg-cyan-100 text-cyan-900 border-cyan-300'
                           : leaderboardSort === 'KUNJUNGAN'
                           ? 'bg-amber-100 text-amber-900 border-amber-300'
+                          : leaderboardSort === 'UMKM'
+                          ? 'bg-teal-100 text-teal-950 border-teal-300'
                           : 'bg-fuchsia-100 text-fuchsia-900 border-fuchsia-300'
                       }`}
                     >
-                      {leaderboardSort === 'KOMPOSIT' && '⭐ 9 Kriteria Terpadu (100%)'}
+                      {leaderboardSort === 'KOMPOSIT' && '⭐ 10 Kriteria Terpadu (100%)'}
                       {leaderboardSort === 'PBB' && '💰 Realisasi PBB (20%)'}
                       {leaderboardSort === 'PERLINSOS' && '📋 Perlinsos (10%)'}
                       {leaderboardSort === 'IKD' && '📱 Aktivasi IKD (10%)'}
@@ -3271,6 +3443,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                       {leaderboardSort === 'APEL' && '🫡 Apel Pagi (10%)'}
                       {(leaderboardSort === 'KEHADIRAN' || leaderboardSort === 'KEGIATAN') && '🏛️ Agenda / Rapat (5%)'}
                       {leaderboardSort === 'KONSISTENSI' && '📅 Konsistensi Lapor (15%)'}
+                      {leaderboardSort === 'UMKM' && '🏪 Pendaftaran UMKM (Poin 10)'}
                     </span>
 
                     <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
@@ -3280,9 +3453,10 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                   </div>
                   <p className="text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed">
                     Peringkat resmi terpadu untuk periode <strong>{getPeriodLabel(period, now)}</strong> dihitung dari{' '}
-                    <strong>9 Kriteria Kinerja (Total 100%)</strong>: Realisasi PBB 20%, Perlinsos 10%, IKD 10%, BPJS TK 10%,
-                    Kunjungan Warga 10%, Posko & Poskamling Terverifikasi 10%, Apel Pagi 10%, Agenda/Rapat 5%, dan
-                    Konsistensi Laporan Harian 15% (target {konsistensiTargetHari} hari kalender berjalan).{' '}
+                    <strong>10 Kriteria Kinerja Terpadu</strong>: Realisasi PBB 20%, Perlinsos 10%, IKD 10%, BPJS TK 10%,
+                    Kunjungan Warga 10%, Posko & Poskamling Terverifikasi 10%, Apel Pagi 10%, Agenda/Rapat 5%,
+                    Konsistensi Laporan Harian 15% (target {konsistensiTargetHari} hari kalender berjalan), dan{' '}
+                    <strong>Poin 10: Pendaftaran UMKM</strong> terverifikasi Lurah (real-time).{' '}
                     <span className="text-rose-700 font-semibold">
                       Penalti Kedisiplinan: Setiap ketidakhadiran tanpa keterangan mengurangi langsung Poin Capaian Target (-3 Poin per Alpa Apel Pagi &amp; -1,5 Poin per Tidak Hadir Agenda/Kegiatan tanpa keterangan).
                     </span>
@@ -3344,7 +3518,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>9 Kriteria Terpadu (100%)</span>
+                  <span>10 Kriteria Terpadu</span>
                 </button>
 
                 {isPbbAllowed && (
@@ -3465,6 +3639,19 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                   <CalendarCheck className="w-3.5 h-3.5" />
                   <span>Konsistensi Lapor (15%)</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setLeaderboardSort('UMKM')}
+                  className={`px-2.5 py-1.5 rounded-xl font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer ${
+                    leaderboardSort === 'UMKM'
+                      ? 'bg-[#0F766E] text-white shadow-sm ring-2 ring-teal-300 scale-102'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  <Store className="w-3.5 h-3.5" />
+                  <span>Pendaftaran UMKM (10)</span>
+                </button>
               </div>
             </div>
 
@@ -3583,20 +3770,38 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                         <span className="text-slate-400 block font-medium">📅 Lapor</span>
                         <strong className="text-teal-800">{podium.row.hariMelapor}/{podium.row.konsistensiTargetHari}h</strong>
                       </div>
+                      <div
+                        className={`p-1.5 rounded-lg border col-span-3 ${podium.cellClass}`}
+                        title={`${podium.row.umkmApprovedCount} UMKM Disetujui${
+                          podium.row.umkmPendingCount > 0
+                            ? ` (${podium.row.umkmPendingCount} Menunggu)`
+                            : ''
+                        }`}
+                      >
+                        <span className="text-slate-400 font-medium">🏪 Poin 10 · Pendaftaran UMKM: </span>
+                        <strong className="text-[#0F766E]">
+                          {podium.row.umkmApprovedCount} UMKM Disetujui
+                          {podium.row.umkmPendingCount > 0 && (
+                            <span className="text-amber-700 font-semibold ml-1">
+                              ({podium.row.umkmPendingCount} Menunggu)
+                            </span>
+                          )}
+                        </strong>
+                      </div>
                     </div>
                   </div>
                 ))}
               </div>
             )}
 
-            {/* List / Table of All 24 Kepling Performance (9 Kriteria Terpadu = 100%) */}
+            {/* List / Table of All 24 Kepling Performance (10 Kriteria Terpadu) */}
             <div className="mt-4 overflow-x-auto">
-              <div className="divide-y divide-slate-100 xl:min-w-[1220px]">
+              <div className="divide-y divide-slate-100 xl:min-w-[1320px]">
                 <div
                   className={`hidden xl:grid gap-1.5 py-2.5 px-3 text-[10px] font-black text-slate-500 uppercase tracking-wider items-center bg-slate-50/90 rounded-xl mb-1 border border-slate-200/70 ${
                     isPbbAllowed
-                      ? 'xl:[grid-template-columns:48px_minmax(185px,1.5fr)_74px_repeat(9,minmax(76px,1fr))_72px]'
-                      : 'xl:[grid-template-columns:48px_minmax(195px,1.5fr)_74px_repeat(8,minmax(80px,1fr))_72px]'
+                      ? 'xl:[grid-template-columns:48px_minmax(175px,1.4fr)_72px_repeat(10,minmax(72px,1fr))_70px]'
+                      : 'xl:[grid-template-columns:48px_minmax(185px,1.4fr)_72px_repeat(9,minmax(76px,1fr))_70px]'
                   }`}
                 >
                   <div className="text-center">Rank</div>
@@ -3613,6 +3818,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                   <div className="text-center">🫡 Apel (10%)</div>
                   <div className="text-center">🏛️ Agenda (5%)</div>
                   <div className="text-center">📅 Lapor (15%)</div>
+                  <div className="text-center">🏪 UMKM (10)</div>
                   <div className="text-right">Aksi</div>
                 </div>
 
@@ -3635,8 +3841,8 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                       key={item.kepling.id}
                       className={`py-3 px-3 hover:bg-slate-50/80 rounded-xl transition-colors flex flex-col xl:grid gap-2 xl:gap-1.5 items-start xl:items-center text-xs ${
                         isPbbAllowed
-                          ? 'xl:[grid-template-columns:48px_minmax(185px,1.5fr)_74px_repeat(9,minmax(76px,1fr))_72px]'
-                          : 'xl:[grid-template-columns:48px_minmax(195px,1.5fr)_74px_repeat(8,minmax(80px,1fr))_72px]'
+                          ? 'xl:[grid-template-columns:48px_minmax(175px,1.4fr)_72px_repeat(10,minmax(72px,1fr))_70px]'
+                          : 'xl:[grid-template-columns:48px_minmax(185px,1.4fr)_72px_repeat(9,minmax(76px,1fr))_70px]'
                       }`}
                     >
                       {/* Rank Badge & Mobile Header */}
@@ -3914,7 +4120,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
 
                         {/* 9. Konsistensi Laporan Harian (15%) */}
                         <div
-                          className="w-full xl:w-auto text-center bg-slate-50 xl:bg-transparent p-1.5 xl:p-0 rounded-lg col-span-2 sm:col-span-1"
+                          className="w-full xl:w-auto text-center bg-slate-50 xl:bg-transparent p-1.5 xl:p-0 rounded-lg"
                           title={`Konsistensi Laporan: ${item.hariMelapor} hari melapor dari target ${item.konsistensiTargetHari} hari kalender berjalan`}
                         >
                           <div className="text-[10px] text-slate-400 font-bold xl:hidden mb-0.5">📅 Konsistensi (15%)</div>
@@ -3931,6 +4137,37 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                           </span>
                           <span className="text-[10px] text-slate-500 block truncate">
                             {item.hariMelapor}/{item.konsistensiTargetHari} Hari
+                          </span>
+                        </div>
+
+                        {/* 10. Pendaftaran UMKM (Real-Time) */}
+                        <div
+                          className="w-full xl:w-auto text-center bg-slate-50 xl:bg-transparent p-1.5 xl:p-0 rounded-lg"
+                          title={`${item.umkmApprovedCount} UMKM Disetujui${
+                            item.umkmPendingCount > 0
+                              ? ` (${item.umkmPendingCount} Menunggu Verifikasi)`
+                              : ''
+                          }`}
+                        >
+                          <div className="text-[10px] text-slate-400 font-bold xl:hidden mb-0.5">🏪 UMKM (Poin 10)</div>
+                          <span
+                            className={`inline-block font-black px-1.5 py-0.5 rounded text-[11px] ${
+                              item.umkmPercentage >= 80
+                                ? 'text-[#0F766E] bg-teal-50'
+                                : item.umkmPercentage >= 40
+                                ? 'text-amber-700 bg-amber-50'
+                                : 'text-slate-600 bg-slate-100'
+                            }`}
+                          >
+                            {item.umkmPercentage}%
+                          </span>
+                          <span className="text-[10px] text-slate-500 block truncate">
+                            {item.umkmApprovedCount} UMKM
+                            {item.umkmPendingCount > 0 && (
+                              <span className="text-amber-700 font-bold ml-0.5">
+                                ({item.umkmPendingCount} Mng)
+                              </span>
+                            )}
                           </span>
                         </div>
                       </div>

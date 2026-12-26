@@ -317,6 +317,12 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
     approvedAt: raw.approvedAt ? String(raw.approvedAt) : '',
     isVisible: raw.isVisible !== false,
     hasKtp: raw.hasKtp === true,
+    createdByUid: raw.createdByUid ? String(raw.createdByUid).trim() : '',
+    didaftarkanOleh: raw.didaftarkanOleh ? String(raw.didaftarkanOleh).trim() : '',
+    didaftarkanOlehRole: raw.didaftarkanOlehRole ? String(raw.didaftarkanOlehRole).trim() : '',
+    didaftarkanOlehLingkungan: raw.didaftarkanOlehLingkungan
+      ? String(raw.didaftarkanOlehLingkungan).trim()
+      : '',
     createdAt: raw.createdAt ? String(raw.createdAt) : '',
     updatedAt: raw.updatedAt ? String(raw.updatedAt) : '',
   };
@@ -354,6 +360,27 @@ export function isUmkmHidden(item: UmkmItem): boolean {
 export function isUmkmApprovedTab(item: UmkmItem): boolean {
   if (isUmkmPending(item) || isUmkmHidden(item) || item.status === 'rejected') return false;
   return !item.status || item.status === 'approved';
+}
+
+/**
+ * Cocokkan apakah sebuah dokumen UMKM didaftarkan oleh akun Kepling tertentu.
+ * Memprioritaskan kecocokan `createdByUid === kepling.id`, dengan fallback aman untuk
+ * dokumen tanpa `createdByUid` berdasarkan `didaftarkanOlehRole === 'kepling'` & lingkungan.
+ */
+export function isUmkmRegisteredByKepling(
+  item: UmkmItem,
+  kepling: { id?: string; lingkungan?: string }
+): boolean {
+  const uid = String(kepling.id || '').trim();
+  const itemUid = String(item.createdByUid || '').trim();
+  if (uid && itemUid) {
+    return itemUid === uid;
+  }
+  const role = String(item.didaftarkanOlehRole || '').trim().toLowerCase();
+  if (role !== 'kepling') return false;
+  const targetLing = String(kepling.lingkungan || '').trim().toLowerCase();
+  const itemLing = String(item.didaftarkanOlehLingkungan || '').trim().toLowerCase();
+  return Boolean(targetLing && itemLing && itemLing === targetLing);
 }
 
 /**
@@ -512,6 +539,12 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
     approvedAt: item.approvedAt ? String(item.approvedAt).trim() : '',
     isVisible: resolvedStatus === 'approved' ? item.isVisible !== false : false,
     hasKtp: item.hasKtp === true,
+    createdByUid: item.createdByUid ? String(item.createdByUid).trim() : '',
+    didaftarkanOleh: item.didaftarkanOleh ? String(item.didaftarkanOleh).trim() : '',
+    didaftarkanOlehRole: item.didaftarkanOlehRole ? String(item.didaftarkanOlehRole).trim() : '',
+    didaftarkanOlehLingkungan: item.didaftarkanOlehLingkungan
+      ? String(item.didaftarkanOlehLingkungan).trim()
+      : '',
     createdAt: item.createdAt ? String(item.createdAt) : nowIso,
     updatedAt: nowIso,
   });

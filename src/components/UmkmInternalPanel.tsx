@@ -54,6 +54,7 @@ import {
   isUmkmApprovedTab,
   isUmkmHidden,
   isUmkmPending,
+  isUmkmRegisteredByKepling,
   mergePendingProductsToExistingStore,
   normalizeJenisProdukLabel,
   normalizeStatusHalal,
@@ -100,11 +101,12 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   onShowToast,
 }) => {
   const isLurah = currentUser.role === 'super_admin';
+  const isKepling = currentUser.role === 'kepling';
 
   const [items, setItems] = useState<UmkmItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeSubTab, setActiveSubTab] = useState<'pending' | 'approved' | 'hidden'>(
-    isLurah ? 'pending' : 'approved'
+    isLurah || isKepling ? 'pending' : 'approved'
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [filterLingkungan, setFilterLingkungan] = useState('all');
@@ -171,9 +173,14 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     return () => unsub();
   }, [onShowToast]);
 
-  const pendingItems = useMemo(() => items.filter(isUmkmPending), [items]);
-  const approvedItems = useMemo(() => items.filter(isUmkmApprovedTab), [items]);
-  const hiddenItems = useMemo(() => items.filter(isUmkmHidden), [items]);
+  const scopedItems = useMemo(
+    () => (isKepling ? items.filter((item) => isUmkmRegisteredByKepling(item, currentUser)) : items),
+    [items, isKepling, currentUser]
+  );
+
+  const pendingItems = useMemo(() => scopedItems.filter(isUmkmPending), [scopedItems]);
+  const approvedItems = useMemo(() => scopedItems.filter(isUmkmApprovedTab), [scopedItems]);
+  const hiddenItems = useMemo(() => scopedItems.filter(isUmkmHidden), [scopedItems]);
 
   const displayedItems = useMemo(() => {
     const base =
@@ -216,7 +223,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setNoSertifikatHalal('');
     setFotoSertifikatHalal('');
     setFotoSertifikatSizeKb(0);
-    setLingkungan('');
+    setLingkungan(isKepling ? currentUser.lingkungan || '' : '');
     setAlamatLengkap('');
     setNomorWhatsApp('');
     setTautanTokoOnline('');
@@ -470,6 +477,11 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       ])
     );
 
+    if (editingItem && isKepling) {
+      setErrorMsg('Akun Kepling tidak memiliki akses untuk mengubah data UMKM.');
+      return;
+    }
+
     const item: UmkmItem = {
       id: editingItem
         ? editingItem.id
@@ -501,13 +513,25 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       fotoFlyerUrl: fotoToko || firstProd.fotoUrl || '',
       produkList,
       status: nextStatus,
-      sumber: editingItem?.sumber || (isLurah ? 'dashboard_lurah' : 'input_petugas'),
+      sumber:
+        editingItem?.sumber ||
+        (isLurah ? 'dashboard_lurah' : isKepling ? 'input_kepling' : 'input_petugas'),
       persetujuanPublikasi: true,
       approvedBy:
         !editingItem && isLurah ? currentUser.nama || 'Lurah Kelurahan Mangga' : editingItem?.approvedBy || '',
       approvedAt: !editingItem && isLurah ? nowIso : editingItem?.approvedAt || '',
       isVisible: nextVisible,
       hasKtp: editingItem ? editingItem.hasKtp === true : false,
+      createdByUid: editingItem ? editingItem.createdByUid || '' : currentUser.id || '',
+      didaftarkanOleh: editingItem ? editingItem.didaftarkanOleh || '' : currentUser.nama || '',
+      didaftarkanOlehRole: editingItem
+        ? editingItem.didaftarkanOlehRole || ''
+        : isKepling
+        ? 'kepling'
+        : currentUser.role || '',
+      didaftarkanOlehLingkungan: editingItem
+        ? editingItem.didaftarkanOlehLingkungan || ''
+        : currentUser.lingkungan || '',
       createdAt: editingItem ? editingItem.createdAt : nowIso,
       updatedAt: nowIso,
     };
@@ -730,6 +754,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
           <p className="text-xs sm:text-sm text-[#64748B]">
             {isLurah
               ? 'Verifikasi pendaftaran warga, kelola etalase multi-produk, dan tayangkan langsung ke /umkm.'
+              : isKepling
+              ? 'Daftarkan UMKM baru warga dan pantau status verifikasi Lurah untuk UMKM yang Anda daftarkan.'
               : 'Bantu input dan perbarui data UMKM warga. Persetujuan tayang dilakukan oleh akun Lurah.'}
           </p>
         </div>
@@ -896,18 +922,20 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
               />
             </div>
 
-            <select
-              value={filterLingkungan}
-              onChange={(e) => setFilterLingkungan(e.target.value)}
-              className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
-            >
-              <option value="all">Semua Lingkungan</option>
-              {LINGKUNGAN_ROMAWI_LIST.map((lk) => (
-                <option key={lk} value={lk}>
-                  {lk}
-                </option>
-              ))}
-            </select>
+            {!isKepling && (
+              <select
+                value={filterLingkungan}
+                onChange={(e) => setFilterLingkungan(e.target.value)}
+                className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+              >
+                <option value="all">Semua Lingkungan</option>
+                {LINGKUNGAN_ROMAWI_LIST.map((lk) => (
+                  <option key={lk} value={lk}>
+                    {lk}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
       </div>
@@ -923,13 +951,19 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
           <Store className="w-10 h-10 text-slate-300 mx-auto" />
           <h3 className="text-base font-bold text-slate-800">
             {activeSubTab === 'pending'
-              ? 'Tidak Ada Pendaftaran Menunggu Verifikasi'
+              ? isKepling
+                ? 'Belum Ada UMKM Menunggu Verifikasi'
+                : 'Tidak Ada Pendaftaran Menunggu Verifikasi'
               : activeSubTab === 'hidden'
               ? 'Tidak Ada UMKM Disembunyikan'
+              : isKepling
+              ? 'Belum Ada UMKM Anda yang Tayang'
               : 'Belum Ada UMKM Tayang'}
           </h3>
           <p className="text-xs sm:text-sm text-slate-500">
-            {activeSubTab === 'pending'
+            {isKepling
+              ? 'Klik "Tambah UMKM Baru" untuk mendaftarkan usaha warga. Daftar ini hanya menampilkan UMKM yang Anda daftarkan.'
+              : activeSubTab === 'pending'
               ? 'Semua pengajuan pendaftaran warga sudah diverifikasi.'
               : activeSubTab === 'hidden'
               ? 'UMKM yang disembunyikan dari katalog publik akan tampil di sini.'
@@ -946,7 +980,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                   <th className="p-4">Pemilik &amp; Kontak</th>
                   <th className="p-4">Lokasi</th>
                   <th className="p-4">Status</th>
-                  <th className="p-4 text-right">Aksi</th>
+                  {!isKepling && <th className="p-4 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] text-[#0F172A]">
@@ -1106,35 +1140,42 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                       </td>
 
                       <td className="p-4 align-top">
-                        {pending ? (
-                          <div className="space-y-0.5">
+                        <div className="space-y-1">
+                          {pending ? (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
                               <Clock className="w-3.5 h-3.5 shrink-0" />
                               <span>Menunggu Verifikasi Lurah</span>
                             </span>
-                            {item.sumber && (
-                              <span className="block text-[11px] text-slate-500">
-                                Sumber:{' '}
-                                {item.sumber === 'pendaftaran_warga'
-                                  ? 'Pendaftaran Warga'
-                                  : 'Input Petugas'}
-                              </span>
-                            )}
-                          </div>
-                        ) : hidden ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
-                            <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                            <span>Disembunyikan</span>
-                          </span>
-                        ) : (
-                          <span className="text-xs font-semibold text-[#0F766E]">
-                            Tayang di /umkm
-                          </span>
-                        )}
+                          ) : hidden ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                              <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                              <span>Disembunyikan</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E]">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Tayang di /umkm</span>
+                            </span>
+                          )}
+
+                          {isLurah && item.didaftarkanOlehRole === 'kepling' ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-[#0F766E] text-[11px] font-semibold">
+                              Via Kepling {item.didaftarkanOlehLingkungan || item.lingkungan}
+                            </span>
+                          ) : pending && item.sumber ? (
+                            <span className="block text-[11px] text-slate-500">
+                              Sumber:{' '}
+                              {item.sumber === 'pendaftaran_warga'
+                                ? 'Pendaftaran Warga'
+                                : 'Input Petugas'}
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
 
-                      <td className="p-4 text-right align-top">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {!isKepling && (
+                        <td className="p-4 text-right align-top">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                           {/* Tombol Verifikasi KHUSUS LURAH (super_admin) pada tab Menunggu Verifikasi */}
                           {isLurah && pending && duplicateMatch ? (
                             <>
@@ -1321,8 +1362,9 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                               <Trash2 className="w-4 h-4" />
                             </button>
                           )}
-                        </div>
-                      </td>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
