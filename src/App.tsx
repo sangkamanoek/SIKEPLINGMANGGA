@@ -32,6 +32,9 @@ const PublicUmkmPage = React.lazy(() =>
 const PublicDaftarUmkmPage = React.lazy(() =>
   import('./components/PublicDaftarUmkmPage').then((m) => ({ default: m.PublicDaftarUmkmPage }))
 );
+const KelolaTokoPage = React.lazy(() =>
+  import('./components/KelolaTokoPage').then((m) => ({ default: m.KelolaTokoPage }))
+);
 
 // Lazy-loaded Public Modals
 const PrivacyPolicyModal = React.lazy(() =>
@@ -92,6 +95,16 @@ function parseUmkmSlugFromLocation(): string {
   }
 }
 
+function parseKelolaTokoSlugFromLocation(): string {
+  try {
+    const path = window.location.pathname;
+    const match = /^\/kelola-toko\/([^/?#]+)\/?$/i.exec(path);
+    return match && match[1] ? decodeURIComponent(match[1]) : '';
+  } catch {
+    return '';
+  }
+}
+
 function syncBrowserUrlPath(path: string, replace: boolean = false) {
   try {
     const currentFull = `${window.location.pathname}${window.location.search}`;
@@ -128,6 +141,9 @@ export default function App() {
     parseUmkmFocusModeFromLocation()
   );
   const [umkmSlug, setUmkmSlug] = useState<string>(() => parseUmkmSlugFromLocation());
+  const [kelolaTokoSlug, setKelolaTokoSlug] = useState<string>(() =>
+    parseKelolaTokoSlugFromLocation()
+  );
   const [lacakInitialTicket, setLacakInitialTicket] = useState<string>('');
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState<boolean>(false);
   const [isPanduanModalOpen, setIsPanduanModalOpen] = useState<boolean>(false);
@@ -144,6 +160,7 @@ export default function App() {
       setPublicRoute(parsePublicRouteFromLocation());
       setIsUmkmFocusMode(parseUmkmFocusModeFromLocation());
       setUmkmSlug(parseUmkmSlugFromLocation());
+      setKelolaTokoSlug(parseKelolaTokoSlugFromLocation());
     };
     window.addEventListener('popstate', handlePopOrHash);
     window.addEventListener('hashchange', handlePopOrHash);
@@ -186,6 +203,7 @@ export default function App() {
     setPublicRoute(path);
     setIsUmkmFocusMode(false);
     setUmkmSlug('');
+    setKelolaTokoSlug('');
     if (path === '/lacak') {
       setLacakInitialTicket(prefillTicket ?? '');
     } else if (prefillTicket !== undefined) {
@@ -199,6 +217,7 @@ export default function App() {
     setPublicRoute('/umkm');
     setIsUmkmFocusMode(true);
     setUmkmSlug('');
+    setKelolaTokoSlug('');
     syncBrowserUrlPath('/umkm?fokus=umkm', false);
     window.scrollTo(0, 0);
   }, []);
@@ -207,6 +226,7 @@ export default function App() {
     setPublicRoute('/daftar-umkm');
     setIsUmkmFocusMode(true);
     setUmkmSlug('');
+    setKelolaTokoSlug('');
     syncBrowserUrlPath('/daftar-umkm', false);
     window.scrollTo(0, 0);
   }, []);
@@ -215,6 +235,8 @@ export default function App() {
     setLoggedInAccount(account);
     setIsLoggedIn(true);
     setPublicRoute('/');
+    setUmkmSlug('');
+    setKelolaTokoSlug('');
     syncBrowserUrlPath('/', true);
     try {
       localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, account.id);
@@ -230,8 +252,33 @@ export default function App() {
     setLoginToast(null);
     setIsLoggedIn(false);
     setPublicRoute('/');
+    setUmkmSlug('');
+    setKelolaTokoSlug('');
     syncBrowserUrlPath('/', true);
   }, []);
+
+  if (kelolaTokoSlug) {
+    return (
+      <React.Suspense fallback={<ComponentLoader label="Memuat halaman kelola produk toko..." />}>
+        <KelolaTokoPage
+          slugToko={kelolaTokoSlug}
+          onOpenStoreEtalase={(slug) => {
+            const targetPath = slug ? `/umkm/${slug}` : '/umkm';
+            setKelolaTokoSlug('');
+            setPublicRoute('/umkm');
+            setIsUmkmFocusMode(false);
+            setUmkmSlug(slug || '');
+            syncBrowserUrlPath(targetPath, false);
+            window.scrollTo(0, 0);
+          }}
+          onBackToPortal={() => {
+            setKelolaTokoSlug('');
+            navigateUmkmFocusPortal();
+          }}
+        />
+      </React.Suspense>
+    );
+  }
 
   if (
     !isLoggedIn ||

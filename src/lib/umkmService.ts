@@ -121,6 +121,38 @@ export function getUmkmStoreUrl(item: Pick<UmkmItem, 'slug' | 'namaUmkm'>): stri
   return slug ? `${origin}/umkm/${slug}` : `${origin}/umkm`;
 }
 
+export function getUmkmManageUrl(item: Pick<UmkmItem, 'slug' | 'namaUmkm'>): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const slug = getUmkmSlug(item);
+  return slug ? `${origin}/kelola-toko/${slug}` : `${origin}/umkm`;
+}
+
+/**
+ * Buat 6 digit angka acak (100000 - 999999) untuk PIN rahasia pemilik toko UMKM.
+ */
+export function generateRandomPin6(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    const num = 100000 + (arr[0] % 900000);
+    return String(num);
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+/**
+ * Hash PIN pemilik UMKM memakai Web Crypto API (SHA-256) dari `${normalizeWaNumber(wa)}:${pin.trim()}`.
+ */
+export async function hashPin(wa: string, pin: string): Promise<string> {
+  const normalized = normalizeWaNumber(wa);
+  const input = `${normalized}:${String(pin || '').trim()}`;
+  const encoder = new TextEncoder();
+  const data = encoder.encode(input);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export function matchesUmkmSlug(
   item: Pick<UmkmItem, 'slug' | 'namaUmkm'>,
   rawParam: string
@@ -361,6 +393,7 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
     approvedAt: raw.approvedAt ? String(raw.approvedAt) : '',
     isVisible: raw.isVisible !== false,
     hasKtp: raw.hasKtp === true,
+    pinHash: raw.pinHash ? String(raw.pinHash).trim() : '',
     createdByUid: raw.createdByUid ? String(raw.createdByUid).trim() : '',
     didaftarkanOleh: raw.didaftarkanOleh ? String(raw.didaftarkanOleh).trim() : '',
     didaftarkanOlehRole: raw.didaftarkanOlehRole ? String(raw.didaftarkanOlehRole).trim() : '',
@@ -587,6 +620,7 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
     approvedAt: item.approvedAt ? String(item.approvedAt).trim() : '',
     isVisible: resolvedStatus === 'approved' ? item.isVisible !== false : false,
     hasKtp: item.hasKtp === true,
+    pinHash: item.pinHash ? String(item.pinHash).trim() : '',
     createdByUid: item.createdByUid ? String(item.createdByUid).trim() : '',
     didaftarkanOleh: item.didaftarkanOleh ? String(item.didaftarkanOleh).trim() : '',
     didaftarkanOlehRole: item.didaftarkanOlehRole ? String(item.didaftarkanOlehRole).trim() : '',
@@ -842,13 +876,17 @@ export async function saveUmkmKtpPrivat(params: {
 
   try {
     const ref = doc(db, UMKM_KTP_COLLECTION, cleanId);
-    await setDoc(ref, {
-      tokoId: cleanId,
-      namaToko: String(params.namaToko || '').trim(),
-      namaPemilik: String(params.namaPemilik || '').trim(),
-      fotoKtp: params.fotoKtp,
-      uploadedAt: serverTimestamp(),
-    });
+    await setDoc(
+      ref,
+      {
+        tokoId: cleanId,
+        namaToko: String(params.namaToko || '').trim(),
+        namaPemilik: String(params.namaPemilik || '').trim(),
+        fotoKtp: params.fotoKtp,
+        uploadedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
     return { success: true, id: cleanId };
   } catch (err: any) {
     if (isQuotaExhaustedError(err)) {
@@ -909,6 +947,7 @@ export async function fetchUmkmKtpPrivat(tokoId: string): Promise<{
         namaToko: String(raw.namaToko || ''),
         namaPemilik: String(raw.namaPemilik || ''),
         fotoKtp: String(raw.fotoKtp || ''),
+        pinPlain: raw.pinPlain ? String(raw.pinPlain).trim() : '',
         uploadedAt: raw.uploadedAt,
       },
     };
@@ -917,6 +956,119 @@ export async function fetchUmkmKtpPrivat(tokoId: string): Promise<{
       markFirestoreQuotaExhausted(err);
     }
     console.error('fetchUmkmKtpPrivat error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+/**
+ * Ambil seluruh PIN kelola UMKM dari koleksi privat `umkm_ktp_privat` (khusus Dashboard Lurah).
+ */
+export async function fetchAllUmkmPinsPrivat(): Promise<Record<string, string>> {
+  if (!db || isFirestoreQuotaCooldownActive()) return {};
+  try {
+    const snap = await getDocs(collection(db, UMKM_KTP_COLLECTION));
+    const pinMap: Record<string, string> = {};
+    snap.forEach((d) => {
+      const raw = d.data();
+      if (raw && raw.pinPlain) {
+        pinMap[d.id] = String(raw.pinPlain).trim();
+      }
+    });
+    return pinMap;
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('fetchAllUmkmPinsPrivat error:', err);
+    return {};
+  }
+}
+
+/**
+ * Buat atau reset PIN 6 digit pemilik toko:
+ * - Simpan hanya `pinHash` (SHA-256) di dokumen publik `umkm_mangga/{tokoId}`
+ * - Simpan `pinPlain` hanya di dokumen privat `umkm_ktp_privat/{tokoId}` dengan `{ merge: true }`
+ */
+export async function generateAndSaveUmkmPin(
+  store: Pick<UmkmItem, 'id' | 'namaUmkm' | 'namaPemilik' | 'nomorWhatsApp'>
+): Promise<{
+  success: boolean;
+  pinPlain?: string;
+  pinHash?: string;
+  error?: { code?: string; message?: string };
+}> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+  const cleanId = store.id?.trim();
+  if (!cleanId) {
+    return {
+      success: false,
+      error: { code: 'invalid-argument', message: 'ID toko tidak valid.' },
+    };
+  }
+  const normalizedWa = normalizeWaNumber(store.nomorWhatsApp);
+  if (!normalizedWa) {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-argument',
+        message: 'Nomor WhatsApp pemilik belum terdaftar sehingga PIN tidak dapat dibuat.',
+      },
+    };
+  }
+
+  try {
+    const pin = generateRandomPin6();
+    const pinHash = await hashPin(normalizedWa, pin);
+    const nowIso = new Date().toISOString();
+
+    await updateDoc(
+      doc(db, UMKM_COLLECTION, cleanId),
+      sanitizeFirestorePayload({
+        pinHash,
+        updatedAt: nowIso,
+      })
+    );
+
+    await setDoc(
+      doc(db, UMKM_KTP_COLLECTION, cleanId),
+      sanitizeFirestorePayload({
+        tokoId: cleanId,
+        namaToko: String(store.namaUmkm || '').trim(),
+        namaPemilik: String(store.namaPemilik || '').trim(),
+        pinPlain: pin,
+      }),
+      { merge: true }
+    );
+
+    return { success: true, pinPlain: pin, pinHash };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('generateAndSaveUmkmPin error:', err);
     return {
       success: false,
       error: {
@@ -955,7 +1107,16 @@ export async function deleteUmkmKtpPrivat(tokoId: string): Promise<UmkmMutationR
   }
 
   try {
-    await deleteDoc(doc(db, UMKM_KTP_COLLECTION, cleanId));
+    const ktpRef = doc(db, UMKM_KTP_COLLECTION, cleanId);
+    const existingSnap = await getDoc(ktpRef);
+    const existingPin = existingSnap.exists() ? String(existingSnap.data()?.pinPlain || '').trim() : '';
+
+    if (existingPin) {
+      await setDoc(ktpRef, { fotoKtp: '' }, { merge: true });
+    } else {
+      await deleteDoc(ktpRef);
+    }
+
     await updateDoc(doc(db, UMKM_COLLECTION, cleanId), {
       hasKtp: false,
       updatedAt: new Date().toISOString(),
@@ -1807,10 +1968,144 @@ export function buildUmkmWhatsAppOrderUrl({
 }
 
 /**
+ * Simpan perubahan produk mandiri oleh pemilik toko (`/kelola-toko/:slugToko`).
+ * Hanya mengubah daftar produk (`produkList` / subkoleksi `produk`), `jumlahProduk`,
+ * dan `lastOwnerUpdatedAt: serverTimestamp()` — tidak pernah mengubah nama toko, status, atau label halal.
+ */
+export async function saveOwnerStoreProducts(params: {
+  store: UmkmItem;
+  baseProducts: UmkmProdukItem[];
+  extraProductOp?:
+    | { type: 'add'; product: UmkmProdukItem }
+    | { type: 'update'; productId: string; product: UmkmProdukItem }
+    | { type: 'delete'; productId: string };
+  extraProductsCount: number;
+}): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+
+  const tokoId = params.store.id?.trim();
+  if (!tokoId) {
+    return {
+      success: false,
+      error: { code: 'invalid-argument', message: 'ID toko tidak valid.' },
+    };
+  }
+
+  try {
+    const nowIso = new Date().toISOString();
+    const cleanedBase = params.baseProducts
+      .slice(0, MAX_UMKM_PRODUCTS)
+      .map((p) => ({
+        nama: String(p.nama || '').trim(),
+        harga: String(p.harga || '').trim(),
+        satuanHarga: String(p.satuanHarga || '').trim(),
+        fotoUrl: String(p.fotoUrl || '').trim(),
+      }))
+      .filter((p) => p.nama || p.fotoUrl);
+
+    if (params.extraProductOp) {
+      const subColRef = collection(db, UMKM_COLLECTION, tokoId, 'produk');
+      if (params.extraProductOp.type === 'add') {
+        const p = params.extraProductOp.product;
+        await addDoc(
+          subColRef,
+          sanitizeFirestorePayload({
+            nama: String(p.nama || '').trim(),
+            harga: String(p.harga || '').trim(),
+            satuanHarga: String(p.satuanHarga || '').trim(),
+            fotoUrl: String(p.fotoUrl || '').trim(),
+            jenisProduk: normalizeJenisProdukLabel(params.store.jenisProduk),
+            createdAt: nowIso,
+          })
+        );
+      } else if (params.extraProductOp.type === 'update') {
+        const p = params.extraProductOp.product;
+        await updateDoc(
+          doc(db, UMKM_COLLECTION, tokoId, 'produk', params.extraProductOp.productId),
+          sanitizeFirestorePayload({
+            nama: String(p.nama || '').trim(),
+            harga: String(p.harga || '').trim(),
+            satuanHarga: String(p.satuanHarga || '').trim(),
+            fotoUrl: String(p.fotoUrl || '').trim(),
+          })
+        );
+      } else if (params.extraProductOp.type === 'delete') {
+        await deleteDoc(
+          doc(db, UMKM_COLLECTION, tokoId, 'produk', params.extraProductOp.productId)
+        );
+      }
+    }
+
+    const firstProd = cleanedBase[0];
+    const totalCount = Math.max(0, cleanedBase.length + Math.max(0, params.extraProductsCount));
+
+    const parentPatch = sanitizeFirestorePayload({
+      produkList: cleanedBase,
+      namaProduk: firstProd?.nama || '',
+      harga: firstProd?.harga || '',
+      satuanHarga: firstProd?.satuanHarga || '',
+      fotoUrl: firstProd?.fotoUrl || params.store.fotoToko || '',
+      fotoFlyerUrl: params.store.fotoToko || firstProd?.fotoUrl || params.store.fotoFlyerUrl || '',
+      jumlahProduk: totalCount,
+      updatedAt: nowIso,
+    });
+
+    const approxBytes = estimateUtf8Bytes(parentPatch);
+    if (approxBytes > MAX_UMKM_DOC_BYTES) {
+      return {
+        success: false,
+        error: {
+          code: 'invalid-argument',
+          message:
+            'Ukuran total foto produk mendekati batas 1 MB. Silakan gunakan foto dengan ukuran lebih kecil.',
+        },
+      };
+    }
+
+    await updateDoc(doc(db, UMKM_COLLECTION, tokoId), {
+      ...parentPatch,
+      lastOwnerUpdatedAt: serverTimestamp(),
+    });
+
+    return { success: true, id: tokoId };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('saveOwnerStoreProducts error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+/**
  * Membangun tautan WhatsApp konfirmasi verifikasi & tayang untuk dikirim Lurah kepada pemilik UMKM.
  */
 export function buildUmkmApprovalWhatsAppUrl(
-  store: Pick<UmkmItem, 'namaUmkm' | 'nomorWhatsApp' | 'slug'>
+  store: Pick<UmkmItem, 'namaUmkm' | 'nomorWhatsApp' | 'slug'>,
+  pinPlain?: string
 ): string {
   const cleanPhone = normalizeWaNumber(store.nomorWhatsApp);
   if (!cleanPhone) return '';
@@ -1818,6 +2113,8 @@ export function buildUmkmApprovalWhatsAppUrl(
   const slugToko = getUmkmSlug(store);
   const storeUrl = slugToko ? `${origin}/umkm/${slugToko}` : `${origin}/umkm`;
   const portalUrl = `${origin}/umkm?fokus=umkm`;
+  const manageUrl = slugToko ? `${origin}/kelola-toko/${slugToko}` : `${origin}/umkm`;
+  const pinDisplay = (pinPlain || '').trim() || '(Hubungi Kelurahan Mangga untuk aktivasi PIN)';
   const lines = [
     `Halo Bapak/Ibu pemilik usaha *${store.namaUmkm}*, selamat! Pendaftaran usaha Anda telah diverifikasi dan kini resmi tayang di *Portal UMKM Kelurahan Mangga*.`,
     '',
@@ -1827,7 +2124,11 @@ export function buildUmkmApprovalWhatsAppUrl(
     '🛍️ *Portal UMKM Kelurahan Mangga:*',
     portalUrl,
     '',
-    'Silakan cek etalase usaha Anda dan bagikan link toko di atas ke pelanggan, status WhatsApp, maupun bio media sosial Anda.',
+    '🔧 *Kelola / Tambah Produk (Khusus Pemilik):*',
+    manageUrl,
+    `🔑 *PIN Rahasia:* ${pinDisplay} _(Jangan bagikan PIN ke orang lain)_`,
+    '',
+    'Silakan bagikan link etalase toko Anda ke pelanggan, status WhatsApp, maupun bio media sosial.',
     '',
     'Terima kasih telah bergabung. Mari tumbuh bersama! 🙏🏻',
     '*Pemerintah Kelurahan Mangga*',

@@ -1129,6 +1129,7 @@ export interface UmkmItem {
   approvedAt?: string;
   isVisible?: boolean;
   hasKtp?: boolean;
+  pinHash?: string;
   createdByUid?: string;
   didaftarkanOleh?: string;
   didaftarkanOlehRole?: string;
@@ -1142,6 +1143,7 @@ export interface UmkmKtpPrivatRecord {
   namaToko: string;
   namaPemilik: string;
   fotoKtp: string;
+  pinPlain?: string;
   uploadedAt?: unknown;
 }
 

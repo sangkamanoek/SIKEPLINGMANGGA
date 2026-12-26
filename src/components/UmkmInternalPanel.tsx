@@ -34,6 +34,7 @@ import {
   AlertTriangle,
   ShieldCheck,
   Link2,
+  KeyRound,
 } from 'lucide-react';
 import { JenisProdukUmkm, UmkmItem, UserAccount } from '../types';
 import {
@@ -43,9 +44,11 @@ import {
   compressUmkmPhotoFile,
   deleteUmkmItemServer,
   deleteUmkmKtpPrivat,
+  fetchAllUmkmPinsPrivat,
   fetchUmkmKtpPrivat,
   findMatchingApprovedStore,
   formatHargaProduk,
+  generateAndSaveUmkmPin,
   getSatuanHargaSuggestions,
   getUmkmCoverPhoto,
   getUmkmDisplayPrice,
@@ -118,6 +121,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   const [editingItem, setEditingItem] = useState<UmkmItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; isReject: boolean } | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [busyPinId, setBusyPinId] = useState<string | null>(null);
+  const [pinMap, setPinMap] = useState<Record<string, string>>({});
   const [approvedBannerItem, setApprovedBannerItem] = useState<UmkmItem | null>(null);
   const [sertifikatPreviewModal, setSertifikatPreviewModal] = useState<{
     namaUmkm: string;
@@ -175,6 +180,18 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     );
     return () => unsub();
   }, [onShowToast]);
+
+  // Muat daftar PIN rahasia pemilik toko khusus untuk akun Lurah (super_admin)
+  useEffect(() => {
+    if (!isLurah) return;
+    let active = true;
+    fetchAllUmkmPinsPrivat().then((map) => {
+      if (active) setPinMap(map);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isLurah]);
 
   const scopedItems = useMemo(
     () => (isKepling ? items.filter((item) => isUmkmRegisteredByKepling(item, currentUser)) : items),
@@ -526,6 +543,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       approvedAt: !editingItem && isLurah ? nowIso : editingItem?.approvedAt || '',
       isVisible: nextVisible,
       hasKtp: editingItem ? editingItem.hasKtp === true : false,
+      pinHash: editingItem ? editingItem.pinHash || '' : '',
       createdByUid: editingItem ? editingItem.createdByUid || '' : currentUser.id || '',
       didaftarkanOleh: editingItem ? editingItem.didaftarkanOleh || '' : currentUser.nama || '',
       didaftarkanOlehRole: editingItem
@@ -545,6 +563,17 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setIsSubmitting(false);
 
     if (res.success) {
+      if (!editingItem && isLurah && res.id) {
+        const pinRes = await generateAndSaveUmkmPin({
+          id: res.id,
+          namaUmkm: item.namaUmkm,
+          namaPemilik: item.namaPemilik,
+          nomorWhatsApp: item.nomorWhatsApp,
+        });
+        if (pinRes.success && pinRes.pinPlain) {
+          setPinMap((prev) => ({ ...prev, [res.id!]: pinRes.pinPlain! }));
+        }
+      }
       if (!editingItem && !isLurah) {
         onShowToast(
           'Berhasil tersimpan ke Firestore (umkm_mangga) — Menunggu Verifikasi Lurah',
@@ -564,6 +593,19 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     }
   };
 
+  const handleGenerateOrResetPin = async (item: UmkmItem) => {
+    if (!isLurah) return;
+    setBusyPinId(item.id);
+    const res = await generateAndSaveUmkmPin(item);
+    setBusyPinId(null);
+    if (res.success && res.pinPlain) {
+      setPinMap((prev) => ({ ...prev, [item.id]: res.pinPlain! }));
+      onShowToast(`PIN Kelola "${item.namaUmkm}" berhasil dibuat: ${res.pinPlain}`, 'success');
+    } else {
+      onShowToast(res.error?.message || 'Gagal membuat PIN Kelola.', 'error');
+    }
+  };
+
   const handleApproveAndPublish = async (item: UmkmItem) => {
     if (!isLurah) return;
     setBusyActionId(item.id);
@@ -572,12 +614,26 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       'approved',
       currentUser.nama || 'Lurah Kelurahan Mangga'
     );
-    setBusyActionId(null);
 
     if (res.success) {
+      let generatedPin = pinMap[item.id] || '';
+      if (!item.pinHash || !generatedPin) {
+        const pinRes = await generateAndSaveUmkmPin(item);
+        if (pinRes.success && pinRes.pinPlain) {
+          generatedPin = pinRes.pinPlain;
+          setPinMap((prev) => ({ ...prev, [item.id]: pinRes.pinPlain! }));
+        }
+      }
+      setBusyActionId(null);
       setApprovedBannerItem(item);
-      onShowToast(`UMKM "${item.namaUmkm}" disetujui & langsung tayang di /umkm.`, 'success');
+      onShowToast(
+        generatedPin
+          ? `UMKM "${item.namaUmkm}" disetujui & tayang di /umkm (PIN Kelola: ${generatedPin}).`
+          : `UMKM "${item.namaUmkm}" disetujui & langsung tayang di /umkm.`,
+        'success'
+      );
     } else {
+      setBusyActionId(null);
       const code = res.error?.code || 'firestore-error';
       const msg = res.error?.message || 'Gagal menyetujui UMKM.';
       onShowToast(`Gagal menyetujui UMKM [${code}]: ${msg}`, 'error');
@@ -808,7 +864,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
 
       {/* Notifikasi Aksi Cepat "Kabari via WA" tepat setelah Lurah menyetujui UMKM */}
       {isLurah && approvedBannerItem && (() => {
-        const waNotifyUrl = buildUmkmApprovalWhatsAppUrl(approvedBannerItem);
+        const bannerPin = pinMap[approvedBannerItem.id] || '';
+        const waNotifyUrl = buildUmkmApprovalWhatsAppUrl(approvedBannerItem, bannerPin);
         return (
           <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
             <div className="flex items-start gap-3 min-w-0">
@@ -821,7 +878,9 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                 </p>
                 <p className="text-xs text-emerald-800">
                   {waNotifyUrl
-                    ? 'Kirim pesan selamat dan tautan etalase langsung kepada pemilik usaha melalui WhatsApp.'
+                    ? `Kirim link etalase, link kelola produk, dan PIN rahasia${
+                        bannerPin ? ` (${bannerPin})` : ''
+                      } langsung ke pemilik via WhatsApp.`
                     : 'Nomor WhatsApp pemilik belum tersedia untuk dikirim notifikasi.'}
                 </p>
               </div>
@@ -1149,6 +1208,33 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                             <span>Lihat KTP Pemilik</span>
                           </button>
                         )}
+                        {isLurah && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold">
+                              <KeyRound className="w-3 h-3 text-amber-700 shrink-0" />
+                              <span>
+                                PIN Kelola:{' '}
+                                <strong className="font-mono tracking-wider">
+                                  {pinMap[item.id] || (item.pinHash ? '••••••' : 'Belum dibuat')}
+                                </strong>
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busyPinId === item.id}
+                              onClick={() => handleGenerateOrResetPin(item)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-amber-50 disabled:opacity-60 text-amber-900 border border-amber-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
+                              title="Buat baru atau reset PIN 6 digit pemilik toko"
+                            >
+                              {busyPinId === item.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                              ) : (
+                                <RefreshCw className="w-3 h-3 shrink-0" />
+                              )}
+                              <span>{pinMap[item.id] || item.pinHash ? 'Reset PIN' : 'Buat PIN'}</span>
+                            </button>
+                          </div>
+                        )}
                       </td>
 
                       <td className="p-4 align-top">
@@ -1288,7 +1374,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
 
                           {/* Tombol pada tab Sudah Tayang khusus Lurah: Salin Link Toko, Kabari via WA & Sembunyikan */}
                           {isLurah && !pending && !hidden && (() => {
-                            const waNotifyUrl = buildUmkmApprovalWhatsAppUrl(item);
+                            const waNotifyUrl = buildUmkmApprovalWhatsAppUrl(item, pinMap[item.id]);
                             return (
                               <>
                                 <button
