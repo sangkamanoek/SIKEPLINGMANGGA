@@ -2,40 +2,51 @@
  * GaleriKegiatanSection.tsx
  * Seksi "Galeri Kegiatan Kelurahan Mangga" pada halaman Beranda publik (`/`).
  * Menggabungkan secara otomatis seluruh dokumentasi berfoto dari 4 sumber koleksi Firestore:
- *  - `kegiatan_kelurahan`   -> Kelurahan (badge Emerald)
+ *  - `kegiatan_kelurahan`    -> Kelurahan (badge Emerald)
  *  - `realisasi_pembangunan` -> Pembangunan (badge Biru)
- *  - `pkk_kegiatan`         -> TP PKK (badge Rose/Pink lembut)
- *  - `pkk_posyandu_reports` (+ `pkk_posyandu` bila berfoto) -> Posyandu (badge Teal/Cyan lembut)
- * Hanya menampilkan informasi publik umum tanpa data pribadi warga/balita/ibu hamil maupun data keuangan internal.
+ *  - `pkk_kegiatan`          -> TP PKK (badge Rose/Pink lembut)
+ *  - `pkk_posyandu_reports`  -> Posyandu (badge Teal/Cyan lembut)
+ * Menggunakan query satu kali (`getDocs` + `limit(16)` per koleksi) dengan cache memori 3 menit
+ * dan timeout 15 detik agar ringan serta tahan sinyal HP lemah.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Calendar,
   ExternalLink,
   X,
   AlertCircle,
-  Loader2,
+  RefreshCw,
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   MapPin,
 } from 'lucide-react';
-import { collection, getDocs } from 'firebase/firestore';
+import {
+  collection,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  type DocumentData,
+  type QuerySnapshot,
+} from 'firebase/firestore';
 import {
   db,
   isFirestoreQuotaCooldownActive,
   isQuotaExhaustedError,
   markFirestoreQuotaExhausted,
 } from '../lib/firebase';
-import { KegiatanKelurahanItem } from '../types';
+import { KategoriKegiatanKelurahan, KegiatanKelurahanItem } from '../types';
 import {
   INSTAGRAM_KELURAHAN_URL,
+  KATEGORI_KEGIATAN_OPTIONS,
+  KEGIATAN_KELURAHAN_COLLECTION,
+  MAX_KEGIATAN_PHOTOS,
   getKegiatanDescription,
   getKegiatanInstagramUrl,
   getKegiatanPhotos,
-  subscribeKegiatanKelurahan,
 } from '../lib/galeriKegiatanService';
 import { ROMAN_NUMERALS } from '../data/keplingList';
 import { formatJudulKegiatan } from '../lib/civicFormatters';
@@ -69,6 +80,103 @@ const FILTER_OPTIONS: GaleriFilter[] = [
 ];
 
 const ITEMS_PER_PAGE = 8;
+const PUBLIC_GALLERY_FETCH_LIMIT = 16;
+const PUBLIC_GALLERY_CACHE_TTL_MS = 3 * 60 * 1000;
+const PUBLIC_GALLERY_TIMEOUT_MS = 15000;
+
+interface PublicGalleryCacheEntry {
+  fetchedAt: number;
+  kelurahanItems: GaleriItemNormalized[];
+  pembangunanItems: GaleriItemNormalized[];
+  pkkItems: GaleriItemNormalized[];
+  posyanduItems: GaleriItemNormalized[];
+}
+
+// Cache memori di luar komponen (berlaku 3 menit) agar perpindahan Beranda <-> /umkm <-> /layanan instan
+let publicGalleryCache: PublicGalleryCacheEntry | null = null;
+
+function getFreshGalleryCache(): PublicGalleryCacheEntry | null {
+  if (!publicGalleryCache) return null;
+  if (Date.now() - publicGalleryCache.fetchedAt < PUBLIC_GALLERY_CACHE_TTL_MS) {
+    return publicGalleryCache;
+  }
+  return null;
+}
+
+function createTimeoutError(): Error & { code: string } {
+  const err = new Error('Koneksi lambat, permintaan melebihi batas waktu 15 detik.') as Error & {
+    code: string;
+  };
+  err.code = 'timeout';
+  return err;
+}
+
+function isTimeoutError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { code?: string }).code === 'timeout');
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timerId = window.setTimeout(() => {
+      reject(createTimeoutError());
+    }, ms);
+
+    promise.then(
+      (value) => {
+        window.clearTimeout(timerId);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timerId);
+        reject(err);
+      }
+    );
+  });
+}
+
+/**
+ * Ambil maks. `limit(16)` dokumen terbaru dari 1 koleksi tanpa `where` + `orderBy` lintas field
+ * agar tidak membutuhkan composite index, lengkap dengan fallback aman bila field tanggal kosong.
+ */
+async function fetchCollectionLatestLimited(
+  collectionName: string,
+  primaryOrderField: string,
+  fallbackOrderField?: string
+): Promise<QuerySnapshot<DocumentData>> {
+  if (!db) {
+    throw Object.assign(new Error('Koneksi Firestore belum tersedia.'), {
+      code: 'firestore-unavailable',
+    });
+  }
+
+  const colRef = collection(db, collectionName);
+
+  const runFetch = async (): Promise<QuerySnapshot<DocumentData>> => {
+    try {
+      const primarySnap = await getDocs(
+        query(colRef, orderBy(primaryOrderField, 'desc'), limit(PUBLIC_GALLERY_FETCH_LIMIT))
+      );
+      if (!primarySnap.empty) return primarySnap;
+    } catch (err) {
+      if (isQuotaExhaustedError(err) || isTimeoutError(err)) throw err;
+    }
+
+    if (fallbackOrderField && fallbackOrderField !== primaryOrderField) {
+      try {
+        const secondarySnap = await getDocs(
+          query(colRef, orderBy(fallbackOrderField, 'desc'), limit(PUBLIC_GALLERY_FETCH_LIMIT))
+        );
+        if (!secondarySnap.empty) return secondarySnap;
+      } catch (err) {
+        if (isQuotaExhaustedError(err) || isTimeoutError(err)) throw err;
+      }
+    }
+
+    return getDocs(query(colRef, limit(PUBLIC_GALLERY_FETCH_LIMIT)));
+  };
+
+  return withTimeout(runFetch(), PUBLIC_GALLERY_TIMEOUT_MS);
+}
 
 const BULAN_SHORT = [
   'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
@@ -325,16 +433,57 @@ function containsRapatKeyword(...values: unknown[]): boolean {
   });
 }
 
-function normalizeKelurahanDoc(item: KegiatanKelurahanItem): GaleriItemNormalized | null {
+function normalizeKelurahanKategori(raw: unknown): KategoriKegiatanKelurahan {
+  const val = String(raw || '').trim();
+  if (KATEGORI_KEGIATAN_OPTIONS.includes(val as KategoriKegiatanKelurahan)) {
+    return val as KategoriKegiatanKelurahan;
+  }
+  return 'Umum';
+}
+
+function normalizeKelurahanDoc(docId: string, raw: Record<string, any>): GaleriItemNormalized | null {
+  const rawList: string[] = Array.isArray(raw.fotoList)
+    ? raw.fotoList
+        .map((u: unknown) => String(u ?? '').trim())
+        .filter(Boolean)
+        .slice(0, MAX_KEGIATAN_PHOTOS)
+    : [];
+  const legacySingle = String(raw.foto ?? raw.fotoUrl ?? '').trim();
+  const fotoList = rawList.length > 0 ? rawList : legacySingle ? [legacySingle] : [];
+  const coverPhoto = fotoList[0] || '';
+  const desc = String(raw.keterangan ?? raw.deskripsi ?? '').trim();
+  const igLink = String(raw.linkInstagram ?? raw.tautanInstagram ?? '').trim();
+
+  const item: KegiatanKelurahanItem = {
+    id: docId,
+    judul: String(raw.judul ?? '').trim(),
+    tanggal: String(raw.tanggal ?? '').trim(),
+    kategori: normalizeKelurahanKategori(raw.kategori),
+    keterangan: desc,
+    deskripsi: desc,
+    fotoUrl: coverPhoto,
+    foto: coverPhoto,
+    fotoList,
+    tautanInstagram: igLink,
+    linkInstagram: igLink,
+    createdBy: raw.createdBy ? String(raw.createdBy).trim() : '',
+    createdAt: raw.createdAt ? String(raw.createdAt) : '',
+    updatedAt: raw.updatedAt ? String(raw.updatedAt) : '',
+  };
+
   if (containsRapatKeyword(item.judul, item.kategori)) return null;
   const photos = collectUniquePhotos(getKegiatanPhotos(item));
-  const { raw, timestampMs } = resolveBestDate([item.tanggal, item.createdAt, item.updatedAt]);
+  const { raw: rawDate, timestampMs } = resolveBestDate([
+    item.tanggal,
+    item.createdAt,
+    item.updatedAt,
+  ]);
   return {
     id: `kelurahan_${item.id}`,
     sumber: 'Kelurahan',
     badgeLabel: getShortKelurahanBadge(item.kategori),
     judul: formatJudulKegiatan(String(item.judul || 'Kegiatan Kelurahan Mangga')),
-    tanggal: formatTanggalRapi(raw, timestampMs),
+    tanggal: formatTanggalRapi(rawDate, timestampMs),
     timestampMs,
     createdAtMs: parseDateMs(item.createdAt || item.updatedAt),
     keterangan: getKegiatanDescription(item),
@@ -524,119 +673,161 @@ function sortGalleryNewestFirst(items: GaleriItemNormalized[]): GaleriItemNormal
 }
 
 export const GaleriKegiatanSection: React.FC = () => {
-  const [kelurahanItems, setKelurahanItems] = useState<GaleriItemNormalized[]>([]);
-  const [pembangunanItems, setPembangunanItems] = useState<GaleriItemNormalized[]>([]);
-  const [pkkItems, setPkkItems] = useState<GaleriItemNormalized[]>([]);
-  const [posyanduItems, setPosyanduItems] = useState<GaleriItemNormalized[]>([]);
+  const initialCache = getFreshGalleryCache();
+  const [kelurahanItems, setKelurahanItems] = useState<GaleriItemNormalized[]>(
+    () => initialCache?.kelurahanItems ?? []
+  );
+  const [pembangunanItems, setPembangunanItems] = useState<GaleriItemNormalized[]>(
+    () => initialCache?.pembangunanItems ?? []
+  );
+  const [pkkItems, setPkkItems] = useState<GaleriItemNormalized[]>(
+    () => initialCache?.pkkItems ?? []
+  );
+  const [posyanduItems, setPosyanduItems] = useState<GaleriItemNormalized[]>(
+    () => initialCache?.posyanduItems ?? []
+  );
 
-  const [kelurahanLoaded, setKelurahanLoaded] = useState(false);
-  const [otherSourcesLoaded, setOtherSourcesLoaded] = useState(false);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !initialCache);
   const [loadError, setLoadError] = useState('');
 
   const sectionRef = useRef<HTMLElement | null>(null);
+  const isMountedRef = useRef(true);
+  const requestIdRef = useRef(0);
   const [activeFilter, setActiveFilter] = useState<GaleriFilter>('Semua');
   const [currentPage, setCurrentPage] = useState(1);
   const [lightboxItem, setLightboxItem] = useState<GaleriItemNormalized | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
-  // 1. Langganan real-time koleksi utama `kegiatan_kelurahan`
   useEffect(() => {
-    const unsub = subscribeKegiatanKelurahan(
-      (fetched) => {
-        const normalized = fetched
-          .map(normalizeKelurahanDoc)
-          .filter((x): x is GaleriItemNormalized => Boolean(x));
-        setKelurahanItems(normalized);
-        setLoadError('');
-        setKelurahanLoaded(true);
-      },
-      (err) => {
-        const code = err?.code || 'firestore-error';
-        const msg = err?.message || 'Gagal memuat galeri kegiatan.';
-        setLoadError(`[${code}] ${msg}`);
-        setKelurahanLoaded(true);
-      },
-      200
-    );
-    return () => unsub();
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
   }, []);
 
-  // 2. Pengambilan satu kali (hemat kuota) dari `realisasi_pembangunan`, `pkk_kegiatan`, `pkk_posyandu_reports`, dan `pkk_posyandu`
-  useEffect(() => {
-    let active = true;
-    const loadOtherSources = async () => {
-      if (!db || isFirestoreQuotaCooldownActive()) {
-        if (active) setOtherSourcesLoaded(true);
+  // Pengambilan satu kali (`getDocs` + `limit(16)` per koleksi) dengan cache memori 3 menit & Promise.allSettled
+  const loadGalleryData = useCallback(async (forceRefresh: boolean = false) => {
+    if (!forceRefresh) {
+      const cached = getFreshGalleryCache();
+      if (cached) {
+        setKelurahanItems(cached.kelurahanItems);
+        setPembangunanItems(cached.pembangunanItems);
+        setPkkItems(cached.pkkItems);
+        setPosyanduItems(cached.posyanduItems);
+        setLoadError('');
+        setIsLoading(false);
         return;
       }
+    }
 
-      const [pbRes, pkkRes, posRes, posMasterRes] = await Promise.allSettled([
-        getDocs(collection(db, 'realisasi_pembangunan')),
-        getDocs(collection(db, 'pkk_kegiatan')),
-        getDocs(collection(db, 'pkk_posyandu_reports')),
-        getDocs(collection(db, 'pkk_posyandu')),
-      ]);
+    const reqId = ++requestIdRef.current;
+    setIsLoading(true);
+    setLoadError('');
 
-      if (!active) return;
+    if (!db || isFirestoreQuotaCooldownActive()) {
+      if (!isMountedRef.current || reqId !== requestIdRef.current) return;
+      setLoadError('Koneksi lambat, gagal memuat data');
+      setIsLoading(false);
+      return;
+    }
 
-      const handleErr = (reason: unknown, label: string) => {
-        if (isQuotaExhaustedError(reason)) {
-          markFirestoreQuotaExhausted(reason);
-        } else {
-          console.warn(`[GaleriKegiatanSection] Gagal memuat ${label}:`, reason);
-        }
+    const [kelRes, pbRes, pkkRes, posRes] = await Promise.allSettled([
+      fetchCollectionLatestLimited(KEGIATAN_KELURAHAN_COLLECTION, 'tanggal', 'createdAt'),
+      fetchCollectionLatestLimited('realisasi_pembangunan', 'createdAt', 'updatedAt'),
+      fetchCollectionLatestLimited('pkk_kegiatan', 'tanggal', 'createdAt'),
+      fetchCollectionLatestLimited('pkk_posyandu_reports', 'tanggal', 'createdAt'),
+    ]);
+
+    if (!isMountedRef.current || reqId !== requestIdRef.current) return;
+
+    const handleErr = (reason: unknown, label: string) => {
+      if (isQuotaExhaustedError(reason)) {
+        markFirestoreQuotaExhausted(reason);
+      } else {
+        console.warn(`[GaleriKegiatanSection] Gagal memuat ${label}:`, reason);
+      }
+    };
+
+    let succeededCount = 0;
+    let failedCount = 0;
+
+    const nextKelurahan: GaleriItemNormalized[] = [];
+    if (kelRes.status === 'fulfilled') {
+      succeededCount += 1;
+      kelRes.value.forEach((docSnap) => {
+        const item = normalizeKelurahanDoc(docSnap.id, docSnap.data() || {});
+        if (item) nextKelurahan.push(item);
+      });
+    } else {
+      failedCount += 1;
+      handleErr(kelRes.reason, KEGIATAN_KELURAHAN_COLLECTION);
+    }
+
+    const nextPembangunan: GaleriItemNormalized[] = [];
+    if (pbRes.status === 'fulfilled') {
+      succeededCount += 1;
+      pbRes.value.forEach((docSnap) => {
+        const item = normalizePembangunanDoc(docSnap.id, docSnap.data() || {});
+        if (item) nextPembangunan.push(item);
+      });
+    } else {
+      failedCount += 1;
+      handleErr(pbRes.reason, 'realisasi_pembangunan');
+    }
+
+    const nextPkk: GaleriItemNormalized[] = [];
+    if (pkkRes.status === 'fulfilled') {
+      succeededCount += 1;
+      pkkRes.value.forEach((docSnap) => {
+        const item = normalizePkkKegiatanDoc(docSnap.id, docSnap.data() || {});
+        if (item) nextPkk.push(item);
+      });
+    } else {
+      failedCount += 1;
+      handleErr(pkkRes.reason, 'pkk_kegiatan');
+    }
+
+    const nextPosyandu: GaleriItemNormalized[] = [];
+    if (posRes.status === 'fulfilled') {
+      succeededCount += 1;
+      posRes.value.forEach((docSnap) => {
+        const item = normalizePosyanduDoc(docSnap.id, docSnap.data() || {}, 'posyandu');
+        if (item) nextPosyandu.push(item);
+      });
+    } else {
+      failedCount += 1;
+      handleErr(posRes.reason, 'pkk_posyandu_reports');
+    }
+
+    if (succeededCount === 0) {
+      setLoadError('Koneksi lambat, gagal memuat data');
+      setIsLoading(false);
+      return;
+    }
+
+    setKelurahanItems(nextKelurahan);
+    setPembangunanItems(nextPembangunan);
+    setPkkItems(nextPkk);
+    setPosyanduItems(nextPosyandu);
+    setLoadError('');
+    setIsLoading(false);
+
+    // Simpan ke cache memori 3 menit saat seluruh koleksi berhasil dimuat
+    if (failedCount === 0) {
+      publicGalleryCache = {
+        fetchedAt: Date.now(),
+        kelurahanItems: nextKelurahan,
+        pembangunanItems: nextPembangunan,
+        pkkItems: nextPkk,
+        posyanduItems: nextPosyandu,
       };
-
-      if (pbRes.status === 'fulfilled') {
-        const list: GaleriItemNormalized[] = [];
-        pbRes.value.forEach((docSnap) => {
-          const item = normalizePembangunanDoc(docSnap.id, docSnap.data() || {});
-          if (item) list.push(item);
-        });
-        setPembangunanItems(list);
-      } else {
-        handleErr(pbRes.reason, 'realisasi_pembangunan');
-      }
-
-      if (pkkRes.status === 'fulfilled') {
-        const list: GaleriItemNormalized[] = [];
-        pkkRes.value.forEach((docSnap) => {
-          const item = normalizePkkKegiatanDoc(docSnap.id, docSnap.data() || {});
-          if (item) list.push(item);
-        });
-        setPkkItems(list);
-      } else {
-        handleErr(pkkRes.reason, 'pkk_kegiatan');
-      }
-
-      const combinedPosyandu: GaleriItemNormalized[] = [];
-      if (posRes.status === 'fulfilled') {
-        posRes.value.forEach((docSnap) => {
-          const item = normalizePosyanduDoc(docSnap.id, docSnap.data() || {}, 'posyandu');
-          if (item) combinedPosyandu.push(item);
-        });
-      } else {
-        handleErr(posRes.reason, 'pkk_posyandu_reports');
-      }
-
-      if (posMasterRes.status === 'fulfilled') {
-        posMasterRes.value.forEach((docSnap) => {
-          const item = normalizePosyanduDoc(docSnap.id, docSnap.data() || {}, 'posyandu_master');
-          if (item) combinedPosyandu.push(item);
-        });
-      } else {
-        handleErr(posMasterRes.reason, 'pkk_posyandu');
-      }
-      setPosyanduItems(combinedPosyandu);
-      setOtherSourcesLoaded(true);
-    };
-
-    loadOtherSources();
-    return () => {
-      active = false;
-    };
+    }
   }, []);
+
+  useEffect(() => {
+    loadGalleryData(false);
+  }, [loadGalleryData]);
 
   const allItems = useMemo(
     () =>
@@ -709,7 +900,6 @@ export const GaleriKegiatanSection: React.FC = () => {
     });
   };
 
-  const isLoading = !kelurahanLoaded && !otherSourcesLoaded;
 
   const openLightbox = (item: GaleriItemNormalized) => {
     setLightboxItem(item);
@@ -748,7 +938,7 @@ export const GaleriKegiatanSection: React.FC = () => {
     <section
       ref={sectionRef}
       aria-labelledby="kegiatan-kelurahan-heading"
-      className="space-y-4 scroll-mt-20"
+      className="space-y-4 scroll-mt-20 pb-16 sm:pb-20"
     >
       {/* Header Seksi */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -815,19 +1005,46 @@ export const GaleriKegiatanSection: React.FC = () => {
 
       {/* Konten Galeri */}
       {isLoading ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center space-y-2">
-          <Loader2 className="w-6 h-6 animate-spin text-[#0F766E] mx-auto" />
-          <p className="text-xs sm:text-sm text-slate-500">
-            Memuat dokumentasi kegiatan dari Firestore...
-          </p>
+        <div
+          className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+          aria-busy="true"
+          aria-label="Memuat galeri kegiatan Kelurahan Mangga"
+        >
+          {Array.from({ length: ITEMS_PER_PAGE }).map((_, idx) => (
+            <div
+              key={`galeri_skeleton_${idx}`}
+              className="flex flex-col rounded-2xl border border-slate-200/80 bg-white overflow-hidden animate-pulse"
+            >
+              <div className="h-36 sm:h-44 w-full bg-slate-200/80" />
+              <div className="p-2.5 sm:p-3.5 space-y-2.5">
+                <div className="h-3.5 w-4/5 bg-slate-200 rounded-md" />
+                <div className="h-3 w-3/5 bg-slate-100 rounded-md" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : loadError && allItems.length === 0 ? (
-        <div className="bg-rose-50 rounded-2xl border border-rose-200 p-6 flex items-start gap-3 text-rose-800">
-          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          <div className="space-y-0.5 text-xs sm:text-sm">
-            <p className="font-bold">Gagal Memuat Galeri Kegiatan</p>
-            <p className="break-words text-rose-700">{loadError}</p>
+        <div className="bg-amber-50/80 rounded-2xl border border-amber-200 p-6 sm:p-8 text-center space-y-3">
+          <div className="w-11 h-11 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-5 h-5" />
           </div>
+          <div className="space-y-1">
+            <p className="text-sm sm:text-base font-bold text-slate-900">
+              Koneksi lambat, gagal memuat data
+            </p>
+            <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+              Pastikan jaringan internet Anda stabil lalu coba muat ulang tanpa perlu menyegarkan
+              seluruh halaman.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadGalleryData(true)}
+            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4 shrink-0" />
+            <span>Muat Ulang Data</span>
+          </button>
         </div>
       ) : allItems.length === 0 ? (
         /* Kartu Ajakan Ringkas Bila Belum Ada Kegiatan */

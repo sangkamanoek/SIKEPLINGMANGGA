@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { doc, increment, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, increment, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import {
   Store,
@@ -19,6 +19,7 @@ import {
   X,
   AlertCircle,
   Loader2,
+  RefreshCw,
   Eye,
   Plus,
   Minus,
@@ -33,6 +34,8 @@ import {
   JENIS_PRODUK_OPTIONS,
   UmkmDeliveryMethod,
   buildUmkmWhatsAppOrderUrl,
+  fetchAllUmkmItems,
+  fetchStoreExtraProducts,
   formatHargaProduk,
   formatOrderQtyLabel,
   getCombinedStoreProducts,
@@ -51,14 +54,58 @@ import {
   normalizeJenisProdukLabel,
   parseHarga,
   parseStoreLink,
-  subscribeStoreExtraProducts,
-  subscribeUmkmItems,
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { StoreLinkIcon } from './StoreLinkIcon';
 import { UmkmTransactionWarning } from './UmkmTransactionWarning';
 
 const UMKM_PAGE_SIZE = 8;
+const PUBLIC_UMKM_CACHE_TTL_MS = 3 * 60 * 1000;
+const PUBLIC_UMKM_TIMEOUT_MS = 15000;
+
+interface PublicUmkmCacheEntry {
+  fetchedAt: number;
+  items: UmkmItem[];
+  totalTransaksi: number;
+}
+
+// Cache memori di luar komponen (berlaku 3 menit) agar perpindahan Beranda <-> /umkm <-> /layanan instan
+let publicUmkmCache: PublicUmkmCacheEntry | null = null;
+const publicExtraProductsCache = new Map<
+  string,
+  { fetchedAt: number; products: UmkmProdukItem[] }
+>();
+
+function getFreshUmkmCache(): PublicUmkmCacheEntry | null {
+  if (!publicUmkmCache) return null;
+  if (Date.now() - publicUmkmCache.fetchedAt < PUBLIC_UMKM_CACHE_TTL_MS) {
+    return publicUmkmCache;
+  }
+  return null;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timerId = window.setTimeout(() => {
+      const err = new Error('Koneksi lambat, permintaan melebihi batas waktu 15 detik.') as Error & {
+        code: string;
+      };
+      err.code = 'timeout';
+      reject(err);
+    }, ms);
+
+    promise.then(
+      (value) => {
+        window.clearTimeout(timerId);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timerId);
+        reject(err);
+      }
+    );
+  });
+}
 
 interface PublicUmkmPageProps {
   onBackToHome: () => void;
@@ -75,9 +122,10 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   initialSlug = '',
   onSlugCleared,
 }) => {
-  const [items, setItems] = useState<UmkmItem[]>([]);
+  const initialCache = getFreshUmkmCache();
+  const [items, setItems] = useState<UmkmItem[]>(() => initialCache?.items ?? []);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !initialCache);
   const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedJenis, setSelectedJenis] = useState<string>('all');
@@ -94,32 +142,30 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const [slugNotFoundMsg, setSlugNotFoundMsg] = useState<string>('');
   const [copiedLinkToast, setCopiedLinkToast] = useState<string>('');
   const [expandedDescKeys, setExpandedDescKeys] = useState<Record<string, boolean>>({});
-  const [totalTransaksi, setTotalTransaksi] = useState<number>(0);
+  const [totalTransaksi, setTotalTransaksi] = useState<number>(
+    () => initialCache?.totalTransaksi ?? 0
+  );
   const handledSlugRef = useRef<string>('');
   const copiedTimerRef = useRef<number | null>(null);
   const catalogTopRef = useRef<HTMLDivElement | null>(null);
+  const isMountedRef = useRef(true);
+  const requestIdRef = useRef(0);
 
-  // Langganan real-time statistik total transaksi pesanan dari `counters/umkm_stats`
   useEffect(() => {
-    const statsRef = doc(db, 'counters', 'umkm_stats');
-    const unsub = onSnapshot(
-      statsRef,
-      (snap) => {
-        if (snap.exists()) {
-          const raw = Number(snap.data()?.totalTransaksi);
-          setTotalTransaksi(Number.isFinite(raw) && raw >= 0 ? raw : 0);
-        } else {
-          setTotalTransaksi(0);
-        }
-      },
-      () => {
-        // Biarkan nilai saat ini/0 bila terjadi gangguan jaringan tanpa memblokir katalog
-      }
-    );
-    return () => unsub();
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
   }, []);
 
   const handleTrackWaOrder = useCallback((estimasiTotal: number) => {
+    setTotalTransaksi((prev) => {
+      const next = prev + 1;
+      if (publicUmkmCache) {
+        publicUmkmCache = { ...publicUmkmCache, totalTransaksi: next };
+      }
+      return next;
+    });
     try {
       setDoc(
         doc(db, 'counters', 'umkm_stats'),
@@ -195,25 +241,40 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     };
   }, []);
 
-  // Muat produk tambahan tanpa batas dari sub-koleksi `umkm_mangga/{tokoId}/produk` saat modal dibuka
+  // Muat produk tambahan sekali ambil (`getDocs`) + cache 3 menit saat modal toko dibuka
   useEffect(() => {
-    if (!activeStore?.id) {
+    const storeId = activeStore?.id?.trim();
+    if (!storeId) {
       setExtraProducts([]);
       setIsLoadingExtraProducts(false);
       return;
     }
+
+    const cached = publicExtraProductsCache.get(storeId);
+    if (cached && Date.now() - cached.fetchedAt < PUBLIC_UMKM_CACHE_TTL_MS) {
+      setExtraProducts(cached.products);
+      setIsLoadingExtraProducts(false);
+      return;
+    }
+
+    let cancelled = false;
     setIsLoadingExtraProducts(true);
-    const unsub = subscribeStoreExtraProducts(
-      activeStore.id,
-      (prods) => {
+
+    withTimeout(fetchStoreExtraProducts(storeId), PUBLIC_UMKM_TIMEOUT_MS)
+      .then((prods) => {
+        if (cancelled) return;
+        publicExtraProductsCache.set(storeId, { fetchedAt: Date.now(), products: prods });
         setExtraProducts(prods);
         setIsLoadingExtraProducts(false);
-      },
-      () => {
+      })
+      .catch(() => {
+        if (cancelled) return;
         setIsLoadingExtraProducts(false);
-      }
-    );
-    return () => unsub();
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeStore?.id]);
 
   const handleAdjustQty = (index: number, delta: number) => {
@@ -224,22 +285,61 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     });
   };
 
-  useEffect(() => {
-    const unsub = subscribeUmkmItems(
-      (allFetched) => {
-        setItems(allFetched.filter(isUmkmApprovedForPublic));
+  // Pengambilan satu kali (`getDocs` & `getDoc`) + cache memori 3 menit & timeout 15 detik
+  const loadUmkmData = useCallback(async (forceRefresh: boolean = false) => {
+    if (!forceRefresh) {
+      const cached = getFreshUmkmCache();
+      if (cached) {
+        setItems(cached.items);
+        setTotalTransaksi(cached.totalTransaksi);
         setLoadError('');
         setIsLoading(false);
-      },
-      (err) => {
-        const code = err?.code || 'firestore-error';
-        const msg = err?.message || String(err || 'Gagal memuat data UMKM.');
-        setLoadError(`[${code}] ${msg}`);
-        setIsLoading(false);
+        return;
       }
-    );
-    return () => unsub();
+    }
+
+    const reqId = ++requestIdRef.current;
+    setIsLoading(true);
+    setLoadError('');
+
+    const [umkmRes, statsRes] = await Promise.allSettled([
+      withTimeout(fetchAllUmkmItems(), PUBLIC_UMKM_TIMEOUT_MS),
+      db
+        ? withTimeout(getDoc(doc(db, 'counters', 'umkm_stats')), PUBLIC_UMKM_TIMEOUT_MS)
+        : Promise.resolve(null),
+    ]);
+
+    if (!isMountedRef.current || reqId !== requestIdRef.current) return;
+
+    let nextTotalTransaksi = publicUmkmCache?.totalTransaksi ?? 0;
+    if (statsRes.status === 'fulfilled' && statsRes.value && statsRes.value.exists()) {
+      const raw = Number(statsRes.value.data()?.totalTransaksi);
+      if (Number.isFinite(raw) && raw >= 0) {
+        nextTotalTransaksi = raw;
+      }
+    }
+
+    if (umkmRes.status === 'fulfilled') {
+      const approved = umkmRes.value.filter(isUmkmApprovedForPublic);
+      setItems(approved);
+      setTotalTransaksi(nextTotalTransaksi);
+      setLoadError('');
+      setIsLoading(false);
+      publicUmkmCache = {
+        fetchedAt: Date.now(),
+        items: approved,
+        totalTransaksi: nextTotalTransaksi,
+      };
+    } else {
+      setTotalTransaksi(nextTotalTransaksi);
+      setLoadError('Koneksi lambat, gagal memuat data');
+      setIsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadUmkmData(false);
+  }, [loadUmkmData]);
 
   // Buka Modal Etalase otomatis saat mengunjungi link khusus `/umkm/:slugToko`
   useEffect(() => {
@@ -409,7 +509,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 pb-10 animate-in fade-in duration-300">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 pb-16 sm:pb-20 animate-in fade-in duration-300">
       {/* Header & Aksi Daftar UMKM */}
       <div
         className={`flex flex-wrap items-center gap-2.5 mb-3 ${
@@ -615,33 +715,35 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
               className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden flex flex-col animate-pulse"
             >
               <div className="aspect-[4/3] bg-slate-200/80" />
-              <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-3">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <div className="h-2.5 w-14 bg-slate-200 rounded-full" />
-                    <div className="h-2.5 w-12 bg-slate-200 rounded-full" />
-                  </div>
-                  <div className="h-4 w-4/5 bg-slate-200 rounded-lg" />
-                  <div className="h-3.5 w-1/2 bg-teal-100 rounded-lg" />
-                  <div className="h-3 w-5/6 bg-slate-100 rounded-md" />
-                </div>
-                <div className="pt-2.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <div className="h-9 bg-slate-200 rounded-xl" />
-                  <div className="h-9 bg-emerald-100 rounded-xl" />
-                </div>
+              <div className="p-3 sm:p-4 space-y-2.5">
+                <div className="h-4 w-4/5 bg-slate-200 rounded-md" />
+                <div className="h-3 w-3/5 bg-slate-100 rounded-md" />
               </div>
             </div>
           ))}
         </div>
       ) : loadError ? (
-        <div className="bg-rose-50 rounded-2xl border border-rose-200 p-8 text-center space-y-2">
-          <AlertCircle className="w-10 h-10 text-rose-600 mx-auto" />
-          <h3 className="text-base font-bold text-rose-900">
-            Gagal Memuat Data UMKM dari Firestore
-          </h3>
-          <p className="text-xs sm:text-sm text-rose-700 max-w-xl mx-auto break-words">
-            {loadError}
-          </p>
+        <div className="bg-amber-50/80 rounded-2xl border border-amber-200 p-6 sm:p-8 text-center space-y-3">
+          <div className="w-11 h-11 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900">
+              Koneksi lambat, gagal memuat data
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+              Pastikan jaringan internet Anda stabil lalu coba muat ulang tanpa perlu menyegarkan
+              seluruh halaman.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadUmkmData(true)}
+            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4 shrink-0" />
+            <span>Muat Ulang Data</span>
+          </button>
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-12 text-center space-y-3">
