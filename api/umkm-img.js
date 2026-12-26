@@ -52,14 +52,17 @@ function matchesSlug(fields, targetSlug) {
 }
 
 function getCoverImageValue(fields) {
-  const fotoToko = readString(fields.fotoToko);
-  if (fotoToko) return fotoToko;
+  const directFields = ['fotoToko', 'foto', 'fotoUtama'];
+  for (const key of directFields) {
+    const val = readString(fields[key]);
+    if (val) return val;
+  }
 
   const produkValues = fields.produkList?.arrayValue?.values;
   if (Array.isArray(produkValues) && produkValues.length > 0) {
     for (const entry of produkValues) {
       const pf = entry?.mapValue?.fields || {};
-      const prodPhoto = readString(pf.fotoUrl);
+      const prodPhoto = readString(pf.foto) || readString(pf.fotoUrl);
       if (prodPhoto) return prodPhoto;
     }
   }
@@ -107,6 +110,7 @@ export default async function handler(req, res) {
             if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
             const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
             res.setHeader('Content-Type', mimeType);
+            res.setHeader('Content-Length', String(buffer.length));
             res.setHeader('Cache-Control', 'public, max-age=3600');
             res.status(200).send(buffer);
             return;

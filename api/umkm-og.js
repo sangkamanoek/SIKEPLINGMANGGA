@@ -134,7 +134,7 @@ export default async function handler(req, res) {
         const resolvedEncoded = encodeURIComponent(resolvedSlug);
 
         title = `${namaToko} — Portal UMKM Kelurahan Mangga`;
-        description = `${kategori} • ${lingkungan} • ${jumlahProduk} Produk/Layanan tersedia. Pesan langsung via WhatsApp!`;
+        description = `${kategori} • ${lingkungan} • Pesan langsung via WhatsApp!`;
         imageUrl = `${SITE_URL}/api/umkm-img?slug=${resolvedEncoded}`;
         pageUrl = `${SITE_URL}/umkm/${resolvedEncoded}`;
         redirectPath = `/umkm/${resolvedEncoded}`;
@@ -154,6 +154,10 @@ export default async function handler(req, res) {
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
   <meta property="og:image" content="${escapeHtml(imageUrl)}" />
+  <meta property="og:image:secure_url" content="${escapeHtml(imageUrl)}" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="800" />
+  <meta property="og:image:height" content="800" />
   <meta property="og:url" content="${escapeHtml(pageUrl)}" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Portal UMKM Kelurahan Mangga" />
