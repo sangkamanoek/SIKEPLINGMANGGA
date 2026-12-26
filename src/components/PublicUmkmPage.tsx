@@ -7,6 +7,8 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { doc, increment, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import {
   Store,
   Search,
@@ -93,8 +95,45 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const [slugNotFoundMsg, setSlugNotFoundMsg] = useState<string>('');
   const [copiedLinkToast, setCopiedLinkToast] = useState<string>('');
   const [expandedDescKeys, setExpandedDescKeys] = useState<Record<string, boolean>>({});
+  const [totalTransaksi, setTotalTransaksi] = useState<number>(0);
   const handledSlugRef = useRef<string>('');
   const copiedTimerRef = useRef<number | null>(null);
+
+  // Langganan real-time statistik total transaksi pesanan dari `counters/umkm_stats`
+  useEffect(() => {
+    const statsRef = doc(db, 'counters', 'umkm_stats');
+    const unsub = onSnapshot(
+      statsRef,
+      (snap) => {
+        if (snap.exists()) {
+          const raw = Number(snap.data()?.totalTransaksi);
+          setTotalTransaksi(Number.isFinite(raw) && raw >= 0 ? raw : 0);
+        } else {
+          setTotalTransaksi(0);
+        }
+      },
+      () => {
+        // Biarkan nilai saat ini/0 bila terjadi gangguan jaringan tanpa memblokir katalog
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const handleTrackWaOrder = useCallback((estimasiTotal: number) => {
+    try {
+      setDoc(
+        doc(db, 'counters', 'umkm_stats'),
+        {
+          totalTransaksi: increment(1),
+          totalEstimasiRp: increment(Number(estimasiTotal) || 0),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ).catch(() => {});
+    } catch {
+      // Non-blocking: tetap buka WhatsApp meski jaringan lambat atau gagal
+    }
+  }, []);
 
   const handleOpenStore = useCallback((store: UmkmItem) => {
     const totalCount = getUmkmTotalProductCount(store);
@@ -427,11 +466,22 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
               fashion, dan jasa lokal yang siap dipesan langsung melalui WhatsApp.
             </p>
           </div>
-          <div className="text-left md:text-right shrink-0">
-            <span className="block font-display text-2xl md:text-3xl font-extrabold text-white leading-none tabular-nums">
-              {items.length}
-            </span>
-            <span className="block text-xs text-teal-100 mt-1">Total Toko UMKM Tayang</span>
+          <div className="flex items-center gap-6 sm:gap-10 shrink-0 pt-1 md:pt-0">
+            <div className="text-left md:text-right">
+              <span className="block font-display text-3xl font-bold text-white leading-none tabular-nums">
+                {items.length.toLocaleString('id-ID')}
+              </span>
+              <span className="block text-xs text-teal-100/90 mt-1">Total Toko UMKM Tayang</span>
+            </div>
+
+            <div className="h-10 w-px bg-white/20 shrink-0" aria-hidden="true" />
+
+            <div className="text-left md:text-right">
+              <span className="block font-display text-3xl font-bold text-white leading-none tabular-nums">
+                {totalTransaksi.toLocaleString('id-ID')}
+              </span>
+              <span className="block text-xs text-teal-100/90 mt-1">Total Transaksi Pesanan</span>
+            </div>
           </div>
         </div>
 
@@ -1290,6 +1340,11 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                           href={waOrderUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() =>
+                            handleTrackWaOrder(
+                              allExactPrice && estimatedTotal > 0 ? estimatedTotal : 0
+                            )
+                          }
                           className="min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1fb657] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <MessageCircle className="w-4 h-4 shrink-0 fill-current" />
