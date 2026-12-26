@@ -1093,6 +1093,8 @@ export interface UmkmProdukItem {
   nama: string;
   harga: string;
   satuanHarga?: string;
+  bahanBaku?: string;
+  deskripsiProduk?: string;
   fotoUrl: string;
   jenisProduk?: string;
   statusHalal?: StatusHalalUmkm;

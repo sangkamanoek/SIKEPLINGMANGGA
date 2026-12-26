@@ -36,6 +36,7 @@ import {
   formatHargaProduk,
   formatOrderQtyLabel,
   getCombinedStoreProducts,
+  getProductDetailFieldMeta,
   getUmkmCoverPhoto,
   getUmkmDisplayPrice,
   getUmkmProducts,
@@ -91,6 +92,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const [lightboxImage, setLightboxImage] = useState<{ url: string; caption: string } | null>(null);
   const [slugNotFoundMsg, setSlugNotFoundMsg] = useState<string>('');
   const [copiedLinkToast, setCopiedLinkToast] = useState<string>('');
+  const [expandedDescKeys, setExpandedDescKeys] = useState<Record<string, boolean>>({});
   const handledSlugRef = useRef<string>('');
   const copiedTimerRef = useRef<number | null>(null);
 
@@ -99,6 +101,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     setActiveStore(store);
     setExtraProducts([]);
     setOrderQuantities(totalCount === 1 ? { 0: 1 } : {});
+    setExpandedDescKeys({});
     setDeliveryMethod('pickup');
     setRequestShareLoc(true);
     setBuyerNote('');
@@ -1063,6 +1066,57 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                                       Harga sesuai konfirmasi
                                     </p>
                                   )}
+
+                                  {(() => {
+                                    const bahanText = (prod.bahanBaku || '').trim();
+                                    const descText = (prod.deskripsiProduk || '').trim();
+                                    if (!bahanText && !descText) return null;
+                                    const detailMeta = getProductDetailFieldMeta(
+                                      prod.jenisProduk || activeStore.jenisProduk
+                                    );
+                                    const descKey = `${activeStore.id}_${prod.id || index}`;
+                                    const isExpanded = Boolean(expandedDescKeys[descKey]);
+                                    const isLongDesc =
+                                      descText.length > 75 || descText.includes('\n');
+
+                                    return (
+                                      <div className="pt-1 space-y-1">
+                                        {bahanText && (
+                                          <p className="text-xs text-slate-600 leading-snug break-words">
+                                            <span className="font-semibold text-slate-700">
+                                              {detailMeta.bahanDisplayPrefix}
+                                            </span>{' '}
+                                            {bahanText}
+                                          </p>
+                                        )}
+                                        {descText && (
+                                          <div className="space-y-0.5">
+                                            <p
+                                              className={`text-xs text-slate-500 leading-relaxed whitespace-pre-line break-words ${
+                                                isExpanded ? '' : 'line-clamp-2'
+                                              }`}
+                                            >
+                                              {descText}
+                                            </p>
+                                            {isLongDesc && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setExpandedDescKeys((prev) => ({
+                                                    ...prev,
+                                                    [descKey]: !prev[descKey],
+                                                  }))
+                                                }
+                                                className="text-[11px] font-semibold text-[#0F766E] hover:underline cursor-pointer"
+                                              >
+                                                {isExpanded ? 'Tutup' : 'Selengkapnya'}
+                                              </button>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               </div>
 

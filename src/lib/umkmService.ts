@@ -93,6 +93,64 @@ export function isKulinerCategory(jenis?: string): boolean {
   return normalized === 'kuliner / makanan & minuman' || normalized === 'kuliner';
 }
 
+export interface ProductDetailFieldMeta {
+  bahanLabel: string;
+  bahanPlaceholder: string;
+  bahanDisplayPrefix: 'Ketentuan:' | 'Bahan:';
+  deskripsiPlaceholder: string;
+}
+
+/**
+ * Label & placeholder dinamis untuk kolom Bahan Baku / Ketentuan dan Deskripsi Produk
+ * menyesuaikan kategori usaha UMKM.
+ */
+export function getProductDetailFieldMeta(jenis?: string): ProductDetailFieldMeta {
+  const normalized = normalizeJenisProdukLabel(jenis).toLowerCase();
+  if (normalized === 'kuliner / makanan & minuman' || normalized === 'kuliner') {
+    return {
+      bahanLabel: 'Bahan Baku / Komposisi (Opsional)',
+      bahanPlaceholder: 'Contoh: Ayam kampung, bumbu rempah alami, tanpa pengawet',
+      bahanDisplayPrefix: 'Bahan:',
+      deskripsiPlaceholder: 'Contoh: 1 porsi isi nasi, ayam bakar, sambal & lalapan',
+    };
+  }
+  if (normalized === 'ramuan tradisional') {
+    return {
+      bahanLabel: 'Bahan Baku / Komposisi (Opsional)',
+      bahanPlaceholder: 'Contoh: Jahe merah segar, kunyit, serai, madu hutan, gula aren asli',
+      bahanDisplayPrefix: 'Bahan:',
+      deskripsiPlaceholder: 'Contoh: Kemasan botol 250 ml, tahan 5 hari di kulkas',
+    };
+  }
+  if (
+    normalized === 'fashion / pakaian' ||
+    normalized === 'fashion' ||
+    normalized === 'kerajinan tangan' ||
+    normalized === 'kerajinan'
+  ) {
+    return {
+      bahanLabel: 'Bahan / Material (Opsional)',
+      bahanPlaceholder: 'Contoh: Katun combed 30s adem / Anyaman rotan asli',
+      bahanDisplayPrefix: 'Bahan:',
+      deskripsiPlaceholder: 'Contoh: Tersedia ukuran M, L, XL / ukuran 30x20 cm',
+    };
+  }
+  if (normalized === 'jasa') {
+    return {
+      bahanLabel: 'Termasuk / Ketentuan Layanan (Opsional)',
+      bahanPlaceholder: 'Contoh: Termasuk mobil + driver 12 jam dalam kota, belum BBM & parkir',
+      bahanDisplayPrefix: 'Ketentuan:',
+      deskripsiPlaceholder: 'Contoh: Unit Avanza/Xpander bersih & ber-AC, siap dalam/luar kota',
+    };
+  }
+  return {
+    bahanLabel: 'Bahan / Kemasan (Opsional)',
+    bahanPlaceholder: 'Contoh: Organik segar, kemasan 1 kg',
+    bahanDisplayPrefix: 'Bahan:',
+    deskripsiPlaceholder: 'Contoh: Kualitas premium, panen segar setiap pagi',
+  };
+}
+
 export function normalizeStatusHalal(raw: unknown): StatusHalalUmkm {
   const val = String(raw || '').trim().toLowerCase();
   if (val === 'halal') return 'halal';
@@ -313,6 +371,8 @@ function normalizeProdukList(raw: Record<string, any>): UmkmProdukItem[] {
         nama: String(p?.nama ?? p?.namaProduk ?? '').trim(),
         harga: p?.harga != null ? String(p.harga).trim() : '',
         satuanHarga: p?.satuanHarga != null ? String(p.satuanHarga).trim() : '',
+        bahanBaku: p?.bahanBaku != null ? String(p.bahanBaku).trim() : '',
+        deskripsiProduk: p?.deskripsiProduk != null ? String(p.deskripsiProduk).trim() : '',
         fotoUrl: p?.fotoUrl ? String(p.fotoUrl).trim() : '',
       }))
       .filter((p) => p.nama || p.fotoUrl);
@@ -470,6 +530,8 @@ export function getUmkmProducts(item: UmkmItem): UmkmProdukItem[] {
         nama: String(p?.nama || '').trim(),
         harga: String(p?.harga || '').trim(),
         satuanHarga: String(p?.satuanHarga || '').trim(),
+        bahanBaku: String(p?.bahanBaku || '').trim(),
+        deskripsiProduk: String(p?.deskripsiProduk || '').trim(),
         fotoUrl: String(p?.fotoUrl || '').trim(),
         jenisProduk: p?.jenisProduk ? String(p.jenisProduk).trim() : undefined,
         statusHalal: p?.statusHalal ? normalizeStatusHalal(p.statusHalal) : undefined,
@@ -482,6 +544,8 @@ export function getUmkmProducts(item: UmkmItem): UmkmProdukItem[] {
       nama: item.namaProduk || item.namaUmkm,
       harga: item.harga || '',
       satuanHarga: item.satuanHarga || '',
+      bahanBaku: '',
+      deskripsiProduk: '',
       fotoUrl: item.fotoUrl || item.fotoFlyerUrl || item.fotoToko || '',
     },
   ];
@@ -549,6 +613,8 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
       nama: String(p?.nama ?? '').trim(),
       harga: String(p?.harga ?? '').trim(),
       satuanHarga: String(p?.satuanHarga ?? '').trim(),
+      bahanBaku: String(p?.bahanBaku ?? '').trim().slice(0, 200),
+      deskripsiProduk: String(p?.deskripsiProduk ?? '').trim().slice(0, 250),
       fotoUrl: String(p?.fotoUrl ?? '').trim(),
     }))
     .filter((p) => p.nama || p.fotoUrl);
@@ -1278,6 +1344,8 @@ export async function fetchStoreExtraProducts(tokoId: string): Promise<UmkmProdu
           nama: String(raw.nama ?? '').trim(),
           harga: raw.harga != null ? String(raw.harga).trim() : '',
           satuanHarga: raw.satuanHarga != null ? String(raw.satuanHarga).trim() : '',
+          bahanBaku: raw.bahanBaku != null ? String(raw.bahanBaku).trim() : '',
+          deskripsiProduk: raw.deskripsiProduk != null ? String(raw.deskripsiProduk).trim() : '',
           fotoUrl: raw.fotoUrl ? String(raw.fotoUrl).trim() : '',
           jenisProduk: raw.jenisProduk ? String(raw.jenisProduk).trim() : '',
           statusHalal: normalizeStatusHalal(raw.statusHalal),
@@ -1321,6 +1389,8 @@ export function subscribeStoreExtraProducts(
               nama: String(raw.nama ?? '').trim(),
               harga: raw.harga != null ? String(raw.harga).trim() : '',
               satuanHarga: raw.satuanHarga != null ? String(raw.satuanHarga).trim() : '',
+              bahanBaku: raw.bahanBaku != null ? String(raw.bahanBaku).trim() : '',
+              deskripsiProduk: raw.deskripsiProduk != null ? String(raw.deskripsiProduk).trim() : '',
               fotoUrl: raw.fotoUrl ? String(raw.fotoUrl).trim() : '',
               jenisProduk: raw.jenisProduk ? String(raw.jenisProduk).trim() : '',
               statusHalal: normalizeStatusHalal(raw.statusHalal),
@@ -1425,6 +1495,8 @@ export async function mergePendingProductsToExistingStore(
         nama: String(prod.nama || pendingItem.namaUmkm).trim(),
         harga: String(prod.harga || '').trim(),
         satuanHarga: String(prod.satuanHarga || '').trim(),
+        bahanBaku: String(prod.bahanBaku || '').trim().slice(0, 200),
+        deskripsiProduk: String(prod.deskripsiProduk || '').trim().slice(0, 250),
         jenisProduk: normalizeJenisProdukLabel(prod.jenisProduk || pendingItem.jenisProduk),
         statusHalal: normalizeStatusHalal(prod.statusHalal ?? pendingItem.statusHalal),
         fotoUrl: String(prod.fotoUrl || '').trim(),
@@ -2016,6 +2088,8 @@ export async function saveOwnerStoreProducts(params: {
         nama: String(p.nama || '').trim(),
         harga: String(p.harga || '').trim(),
         satuanHarga: String(p.satuanHarga || '').trim(),
+        bahanBaku: String(p.bahanBaku || '').trim().slice(0, 200),
+        deskripsiProduk: String(p.deskripsiProduk || '').trim().slice(0, 250),
         fotoUrl: String(p.fotoUrl || '').trim(),
       }))
       .filter((p) => p.nama || p.fotoUrl);
@@ -2030,6 +2104,8 @@ export async function saveOwnerStoreProducts(params: {
             nama: String(p.nama || '').trim(),
             harga: String(p.harga || '').trim(),
             satuanHarga: String(p.satuanHarga || '').trim(),
+            bahanBaku: String(p.bahanBaku || '').trim().slice(0, 200),
+            deskripsiProduk: String(p.deskripsiProduk || '').trim().slice(0, 250),
             fotoUrl: String(p.fotoUrl || '').trim(),
             jenisProduk: normalizeJenisProdukLabel(params.store.jenisProduk),
             createdAt: nowIso,
@@ -2043,6 +2119,8 @@ export async function saveOwnerStoreProducts(params: {
             nama: String(p.nama || '').trim(),
             harga: String(p.harga || '').trim(),
             satuanHarga: String(p.satuanHarga || '').trim(),
+            bahanBaku: String(p.bahanBaku || '').trim().slice(0, 200),
+            deskripsiProduk: String(p.deskripsiProduk || '').trim().slice(0, 250),
             fotoUrl: String(p.fotoUrl || '').trim(),
           })
         );

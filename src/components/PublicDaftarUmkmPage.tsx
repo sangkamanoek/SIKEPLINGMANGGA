@@ -28,6 +28,7 @@ import {
   JENIS_PRODUK_OPTIONS,
   MAX_UMKM_PRODUCTS,
   compressUmkmPhotoFile,
+  getProductDetailFieldMeta,
   getSatuanHargaSuggestions,
   isKulinerCategory,
   normalizeJenisProdukLabel,
@@ -50,6 +51,8 @@ interface ProductDraft {
   nama: string;
   harga: string;
   satuanHarga: string;
+  bahanBaku: string;
+  deskripsiProduk: string;
   fotoUrl: string;
   fotoSizeKb: number;
   isCompressing: boolean;
@@ -61,6 +64,8 @@ function createEmptyProduct(): ProductDraft {
     nama: '',
     harga: '',
     satuanHarga: '',
+    bahanBaku: '',
+    deskripsiProduk: '',
     fotoUrl: '',
     fotoSizeKb: 0,
     isCompressing: false,
@@ -190,7 +195,7 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
 
   const handleProductFieldChange = (
     key: string,
-    field: 'nama' | 'harga' | 'satuanHarga',
+    field: 'nama' | 'harga' | 'satuanHarga' | 'bahanBaku' | 'deskripsiProduk',
     value: string
   ) => {
     setProdukDrafts((prev) =>
@@ -329,6 +334,8 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
       nama: toProperCase(p.nama),
       harga: p.harga.trim(),
       satuanHarga: p.satuanHarga.trim(),
+      bahanBaku: p.bahanBaku.trim(),
+      deskripsiProduk: p.deskripsiProduk.trim(),
       fotoUrl: p.fotoUrl,
     }));
 
@@ -1093,6 +1100,50 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                                 </button>
                               );
                             })}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {(() => {
+                      const detailMeta = getProductDetailFieldMeta(jenisProduk);
+                      return (
+                        <div className="space-y-3">
+                          <div className="space-y-1.5">
+                            <label className="block text-sm font-semibold text-slate-800">
+                              {detailMeta.bahanLabel}
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={200}
+                              value={prod.bahanBaku}
+                              onChange={(e) =>
+                                handleProductFieldChange(prod.key, 'bahanBaku', e.target.value)
+                              }
+                              placeholder={detailMeta.bahanPlaceholder}
+                              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-sm font-semibold text-slate-800">
+                              Deskripsi Produk{' '}
+                              <span className="font-normal text-slate-400">(Opsional)</span>
+                            </label>
+                            <textarea
+                              rows={2}
+                              maxLength={250}
+                              value={prod.deskripsiProduk}
+                              onChange={(e) =>
+                                handleProductFieldChange(
+                                  prod.key,
+                                  'deskripsiProduk',
+                                  e.target.value
+                                )
+                              }
+                              placeholder={detailMeta.deskripsiPlaceholder}
+                              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                            />
                           </div>
                         </div>
                       );

@@ -31,6 +31,7 @@ import {
   compressUmkmPhotoFile,
   findApprovedUmkmBySlug,
   formatHargaProduk,
+  getProductDetailFieldMeta,
   getSatuanHargaSuggestions,
   getUmkmProducts,
   getUmkmSlug,
@@ -79,6 +80,8 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
   const [prodNama, setProdNama] = useState('');
   const [prodHarga, setProdHarga] = useState('');
   const [prodSatuan, setProdSatuan] = useState('');
+  const [prodBahanBaku, setProdBahanBaku] = useState('');
+  const [prodDeskripsi, setProdDeskripsi] = useState('');
   const [prodFotoUrl, setProdFotoUrl] = useState('');
   const [prodFotoSizeKb, setProdFotoSizeKb] = useState(0);
   const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
@@ -142,6 +145,8 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
           nama: String(p?.nama || '').trim(),
           harga: String(p?.harga || '').trim(),
           satuanHarga: String(p?.satuanHarga || '').trim(),
+          bahanBaku: String(p?.bahanBaku || '').trim(),
+          deskripsiProduk: String(p?.deskripsiProduk || '').trim(),
           fotoUrl: String(p?.fotoUrl || '').trim(),
         }))
         .filter((p) => p.nama || p.fotoUrl);
@@ -165,6 +170,11 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
 
   const satuanSuggestions = useMemo(
     () => (store ? getSatuanHargaSuggestions(store.jenisProduk) : ['per pcs', 'per porsi', 'per hari']),
+    [store]
+  );
+
+  const detailMeta = useMemo(
+    () => getProductDetailFieldMeta(store?.jenisProduk),
     [store]
   );
 
@@ -206,6 +216,8 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
     setProdNama('');
     setProdHarga('');
     setProdSatuan('');
+    setProdBahanBaku('');
+    setProdDeskripsi('');
     setProdFotoUrl('');
     setProdFotoSizeKb(0);
     setFormError('');
@@ -217,6 +229,8 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
     setProdNama(entry.product.nama || '');
     setProdHarga(entry.product.harga || '');
     setProdSatuan(entry.product.satuanHarga || '');
+    setProdBahanBaku(entry.product.bahanBaku || '');
+    setProdDeskripsi(entry.product.deskripsiProduk || '');
     setProdFotoUrl(entry.product.fotoUrl || '');
     setProdFotoSizeKb(0);
     setFormError('');
@@ -262,6 +276,8 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
       nama: toProperCase(prodNama),
       harga: prodHarga.trim(),
       satuanHarga: prodSatuan.trim(),
+      bahanBaku: prodBahanBaku.trim(),
+      deskripsiProduk: prodDeskripsi.trim(),
       fotoUrl: prodFotoUrl,
     };
 
@@ -653,6 +669,19 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
                             ) : (
                               <p className="text-xs text-slate-500">Harga sesuai konfirmasi</p>
                             )}
+                            {entry.product.bahanBaku?.trim() && (
+                              <p className="text-xs text-slate-600 line-clamp-1">
+                                <span className="font-semibold text-slate-700">
+                                  {detailMeta.bahanDisplayPrefix}
+                                </span>{' '}
+                                {entry.product.bahanBaku.trim()}
+                              </p>
+                            )}
+                            {entry.product.deskripsiProduk?.trim() && (
+                              <p className="text-xs text-slate-500 line-clamp-2">
+                                {entry.product.deskripsiProduk.trim()}
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -772,6 +801,34 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
                   ))}
                 </div>
               )}
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  {detailMeta.bahanLabel}
+                </label>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={prodBahanBaku}
+                  onChange={(e) => setProdBahanBaku(e.target.value)}
+                  placeholder={detailMeta.bahanPlaceholder}
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Deskripsi Produk (Opsional)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={250}
+                  value={prodDeskripsi}
+                  onChange={(e) => setProdDeskripsi(e.target.value)}
+                  placeholder={detailMeta.deskripsiPlaceholder}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                />
+              </div>
 
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-700">
