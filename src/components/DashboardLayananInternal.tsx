@@ -13,7 +13,7 @@
  * 6. Tindak Lanjut Aduan Warga dengan Watermark Kamera Stempel Waktu Canvas
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FileText,
   AlertTriangle,
@@ -45,6 +45,8 @@ import {
   Building2,
   Send,
   Check,
+  ChevronDown,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -103,6 +105,18 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
   activeAccount,
 }) => {
   const [internalTab, setInternalTab] = useState<'surat' | 'aduan'>('surat');
+  const [isAksiOpen, setIsAksiOpen] = useState(false);
+  const aksiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (aksiMenuRef.current && !aksiMenuRef.current.contains(e.target as Node)) {
+        setIsAksiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   const isKepling = activeAccount.role === 'kepling';
   const isSuperAdmin = activeAccount.role === 'super_admin';
@@ -774,116 +788,253 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 font-sans">
-      {/* Header Banner */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 shadow-sm mb-5 sm:mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 mb-1.5">
-            Portal Tindak Lanjut Layanan &amp; Aduan Warga
-          </p>
-          <h1 className="text-xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            Dashboard Pelayanan Publik
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            {isKepling
-              ? `Akses Khusus Verifikasi Wilayah: ${activeAccount.lingkungan || 'Lingkungan Anda'}`
-              : 'Pusat Validasi, Penomoran Surat Resmi & Pengawasan Tindak Lanjut Aduan Seluruh Wilayah'}
-          </p>
-        </div>
-
-        {isSuperAdmin && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setEditingMasterSurat(null);
-                setIsFormSyaratOpen(true);
-              }}
-              className="w-full sm:w-auto min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Tambah Persyaratan Surat Lainnya</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsKelolaSyaratOpen(true)}
-              className="w-full sm:w-auto min-h-[42px] px-3.5 py-2 rounded-xl border border-emerald-300 hover:border-emerald-400 bg-emerald-50 text-xs font-bold text-emerald-800 flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-            >
-              <FilePlus2 className="w-4 h-4 text-emerald-600" />
-              <span>Kelola Daftar Persyaratan</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Bar Koneksi & Sinkronisasi Template Google Drive */}
-      <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3.5 mb-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-start sm:items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center shrink-0">
-            <UploadCloud className="w-5 h-5 text-blue-600" />
-          </div>
-          <div className="text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-extrabold text-slate-900 text-sm">
-                Template &amp; Arsip Google Drive
-              </span>
-              <span className="text-slate-400" aria-hidden="true">·</span>
-              <span
-                className={`font-semibold ${
-                  !needsGoogleAuth ? 'text-emerald-700' : 'text-amber-700'
-                }`}
-              >
-                {!needsGoogleAuth ? 'Auto-Simpan Aktif' : 'Belum Terhubung'}
-              </span>
-              <span className="text-slate-400" aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums text-slate-600">
-                {syncedTemplateCount}/{jenisSuratList.length} template tersinkron
-              </span>
-            </div>
-            <p className="text-slate-500 mt-0.5">
-              {!needsGoogleAuth
-                ? `Terhubung sebagai ${googleUser?.email || 'Akun Google'}. Hasil cetak otomatis mengikuti contoh template folder Drive & tersimpan sebagai PDF, Word (.docx), dan Google Docs.`
-                : 'Hubungkan akun Google untuk memindai file contoh surat di folder Drive dan menyimpan otomatis hasil cetak PDF & Word (.docx).'}
+      {/* Compact White Header Card — Clean Light Civic */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs mb-4">
+        {/* Row 1: Title + Compact Lingkungan/Status Filter */}
+        <div className="flex items-start sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight truncate">
+              Surat &amp; Pengaduan Warga
+            </h1>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
+              {isKepling
+                ? `Verifikasi Wilayah: ${activeAccount.lingkungan || 'Lingkungan Anda'}`
+                : 'Validasi permohonan surat resmi & pengawasan tindak lanjut aduan 24 Lingkungan'}
             </p>
           </div>
+
+          <div className="shrink-0">
+            {!isKepling ? (
+              <select
+                aria-label="Filter Lingkungan"
+                value={selectedLingkunganFilter}
+                onChange={(e) =>
+                  setSelectedLingkunganFilter(
+                    e.target.value === 'all' ? 'all' : Number(e.target.value)
+                  )
+                }
+                className="h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] cursor-pointer"
+              >
+                <option value="all">Semua Lingk.</option>
+                {Array.from({ length: 24 }, (_, i) => i + 1).map((num) => (
+                  <option key={num} value={num}>
+                    Lingk. {num}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700 whitespace-nowrap">
+                {activeAccount.lingkungan || 'Wilayah Anda'}
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsTemplateModalOpen(true)}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Layers className="w-4 h-4 text-[#293880] shrink-0" />
-            <span>Template Surat Drive</span>
-          </button>
+        {/* Row 2: Single-line Action Bar (Primary CTA + Aksi Dropdown) */}
+        <div className="flex items-center justify-between gap-2 mt-3">
+          <div className="flex items-center gap-2">
+            {isSuperAdmin ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMasterSurat(null);
+                  setIsFormSyaratOpen(true);
+                }}
+                className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Tambah Persyaratan</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsTemplateModalOpen(true)}
+                className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>Template Surat Drive</span>
+              </button>
+            )}
 
-          <a
-            href={SURAT_PRINT_DRIVE_FOLDER_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <FolderOpen className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>Buka Folder Drive</span>
-            <ExternalLink className="w-3 h-3 text-slate-400" />
-          </a>
+            {/* Secondary Dropdown: Aksi (holds Drive & Master Persyaratan actions) */}
+            <div ref={aksiMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsAksiOpen((prev) => !prev)}
+                aria-expanded={isAksiOpen}
+                aria-haspopup="menu"
+                className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>Aksi</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                    isAksiOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
 
-          {needsGoogleAuth ? (
-            <GoogleSignInButton
-              onClick={handleConnectGoogleDrive}
-              disabled={isConnectingGoogle}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={handleDisconnectGoogleDrive}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Putuskan Drive</span>
-            </button>
-          )}
+              {isAksiOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-64 bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 z-40 space-y-0.5 animate-fade-in"
+                >
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAksiOpen(false);
+                        setIsKelolaSyaratOpen(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <FilePlus2 className="w-4 h-4 text-[#059669] shrink-0" />
+                      <span>Kelola Daftar Persyaratan</span>
+                    </button>
+                  )}
+
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAksiOpen(false);
+                        setIsTemplateModalOpen(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Layers className="w-4 h-4 text-slate-500 shrink-0" />
+                        <span>Template Surat Drive</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500 tabular-nums">
+                        {syncedTemplateCount}/{jenisSuratList.length}
+                      </span>
+                    </button>
+                  )}
+
+                  <a
+                    href={SURAT_PRINT_DRIVE_FOLDER_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => setIsAksiOpen(false)}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700"
+                  >
+                    <FolderOpen className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span className="flex-1">Buka Folder Drive</span>
+                    <ExternalLink className="w-3 h-3 text-slate-400" />
+                  </a>
+
+                  {needsGoogleAuth ? (
+                    <button
+                      type="button"
+                      disabled={isConnectingGoogle}
+                      onClick={() => {
+                        setIsAksiOpen(false);
+                        handleConnectGoogleDrive();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-emerald-50 text-left flex items-center gap-2 text-xs font-semibold text-[#059669] cursor-pointer disabled:opacity-50"
+                    >
+                      <UploadCloud className="w-4 h-4 shrink-0" />
+                      <span>{isConnectingGoogle ? 'Menghubungkan...' : 'Hubungkan Google Drive'}</span>
+                    </button>
+                  ) : (
+                    <div className="pt-1 mt-1 border-t border-slate-100">
+                      <div className="px-2.5 py-1 text-[10px] text-slate-500 truncate">
+                        Drive: {googleUser?.email || 'Terhubung'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAksiOpen(false);
+                          handleDisconnectGoogleDrive();
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-50 text-left flex items-center gap-2 text-xs font-semibold text-rose-600 cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>Putuskan Google Drive</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Subtle Drive status pill on desktop */}
+          <span
+            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
+              !needsGoogleAuth
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+            }`}
+          >
+            <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {!needsGoogleAuth
+                ? `Drive Aktif (${syncedTemplateCount}/${jenisSuratList.length})`
+                : 'Drive Belum Terhubung'}
+            </span>
+          </span>
         </div>
+      </div>
+
+      {/* 2x2 KPI Summary Cards Above the Fold */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <button
+          type="button"
+          onClick={() => setInternalTab('surat')}
+          className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs hover:border-emerald-300 text-left transition-colors cursor-pointer"
+        >
+          <span className="text-xs font-medium text-slate-500 block truncate">Permohonan Surat</span>
+          <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums mt-1">
+            {filteredPermohonan.length}
+          </p>
+          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold tabular-nums">
+            {filteredPermohonan.filter((p) => p.status === 'Disetujui & Diterbitkan').length} Terbit
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setInternalTab('surat')}
+          className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs hover:border-emerald-300 text-left transition-colors cursor-pointer"
+        >
+          <span className="text-xs font-medium text-slate-500 block truncate">Surat Diproses</span>
+          <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums mt-1">
+            {filteredPermohonan.filter((p) => p.status !== 'Disetujui & Diterbitkan' && p.status !== 'Ditolak').length}
+          </p>
+          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">
+            Perlu Tindak Lanjut
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setInternalTab('aduan')}
+          className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs hover:border-emerald-300 text-left transition-colors cursor-pointer"
+        >
+          <span className="text-xs font-medium text-slate-500 block truncate">Total Aduan Warga</span>
+          <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums mt-1">
+            {aduanStatusCounts.all}
+          </p>
+          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold tabular-nums">
+            {aduanStatusCounts.selesai} Selesai
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setInternalTab('aduan')}
+          className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs hover:border-emerald-300 text-left transition-colors cursor-pointer"
+        >
+          <span className="text-xs font-medium text-slate-500 block truncate">Aduan Aktif</span>
+          <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums mt-1">
+            {aduanStatusCounts.baru + aduanStatusCounts.diterima + aduanStatusCounts.diteruskan}
+          </p>
+          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold tabular-nums">
+            {aduanStatusCounts.baru} Baru
+          </span>
+        </button>
       </div>
 
       {/* Toast Status Upload Google Drive */}
@@ -954,35 +1105,39 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
       )}
 
       {/* Segmented Control & Global Search */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-5">
-        <div className="grid grid-cols-2 lg:inline-flex p-1 bg-slate-200/80 rounded-2xl shadow-inner w-full lg:w-auto gap-1 sm:gap-0">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+        <div className="grid grid-cols-2 lg:inline-flex p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs w-full lg:w-auto gap-1">
           <button
             type="button"
             onClick={() => setInternalTab('surat')}
-            className={`min-h-[44px] py-2 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${
+            className={`min-h-[40px] py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${
               internalTab === 'surat'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#059669] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <FileText className="w-4 h-4 text-amber-500 shrink-0" />
+            <FileText className={`w-4 h-4 shrink-0 ${internalTab === 'surat' ? 'text-white' : 'text-[#059669]'}`} />
             <span className="truncate">Permohonan Surat</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-amber-100 text-amber-800 font-mono tabular-nums shrink-0">
+            <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums shrink-0 ${
+              internalTab === 'surat' ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'
+            }`}>
               {filteredPermohonan.length}
             </span>
           </button>
           <button
             type="button"
             onClick={() => setInternalTab('aduan')}
-            className={`min-h-[44px] py-2 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${
+            className={`min-h-[40px] py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${
               internalTab === 'aduan'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#059669] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+            <AlertTriangle className={`w-4 h-4 shrink-0 ${internalTab === 'aduan' ? 'text-white' : 'text-rose-500'}`} />
             <span className="truncate">Aduan Warga</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-rose-100 text-rose-800 font-mono tabular-nums shrink-0">
+            <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums shrink-0 ${
+              internalTab === 'aduan' ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-700'
+            }`}>
               {filteredAduan.length}
             </span>
           </button>
@@ -995,45 +1150,22 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
             value={searchKeyword}
             onChange={(e) => setSearchKeyword(e.target.value)}
             placeholder="Cari Nama, NIK, No. Tiket..."
-            className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-300 text-base sm:text-xs bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+            className="w-full h-10 pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 text-sm sm:text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
           />
         </div>
       </div>
 
-      {/* Filter Bar (Lingkungan & Status untuk Surat & Aduan) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 mb-5 sm:mb-6 shadow-xs flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 text-xs">
+      {/* Filter Bar (Status untuk Surat & Aduan) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 mb-5 shadow-xs flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 text-xs">
         <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3">
-          {/* Lingkungan Selector (hanya jika Kasi / Super Admin) */}
-          {!isKepling && (
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-              <span className="text-slate-500 font-semibold">Lingkungan:</span>
-              <select
-                value={selectedLingkunganFilter}
-                onChange={(e) =>
-                  setSelectedLingkunganFilter(
-                    e.target.value === 'all' ? 'all' : Number(e.target.value)
-                  )
-                }
-                className="w-full sm:w-auto min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-800 text-sm sm:text-xs"
-              >
-                <option value="all">Semua Lingkungan (1–24)</option>
-                {Array.from({ length: 24 }, (_, i) => i + 1).map((num) => (
-                  <option key={num} value={num}>
-                    Lingkungan {num}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
           {/* Status Selector / Filter Tabs */}
           {internalTab === 'surat' ? (
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-              <span className="text-slate-500 font-semibold">Status:</span>
+              <span className="text-slate-500 font-semibold">Status Surat:</span>
               <select
                 value={selectedStatusSurat}
                 onChange={(e) => setSelectedStatusSurat(e.target.value)}
-                className="w-full sm:w-auto min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-800 text-sm sm:text-xs"
+                className="w-full sm:w-auto h-9 px-3 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-[#059669]/30"
               >
                 <option value="all">Semua Status</option>
                 <option value="Menunggu Validasi Kepling">Menunggu Validasi Kepling</option>
@@ -1065,7 +1197,7 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
                     }}
                     className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer inline-flex items-center gap-1.5 tabular-nums ${
                       active
-                        ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                        ? 'bg-[#059669] text-white border-[#059669] shadow-xs'
                         : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
                     }`}
                   >

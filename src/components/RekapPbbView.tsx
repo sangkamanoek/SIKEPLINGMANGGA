@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { printOfficialDocument } from '../utils/printHelper';
 import {
   FileSpreadsheet,
@@ -112,6 +112,18 @@ interface RekapPbbViewProps {
 export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onShowToast }) => {
   const isKepling = activeAccount?.role === 'kepling';
   const keplingLingkunganNum = isKepling ? (activeAccount.nomorLingkungan || 1) : undefined;
+  const [isAksiOpen, setIsAksiOpen] = useState(false);
+  const aksiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (aksiMenuRef.current && !aksiMenuRef.current.contains(e.target as Node)) {
+        setIsAksiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   // Check authorization for Edit & Add WP & Status change (Only Super Admin and Kasi Pemerintahan; Kepling is read-only)
   const canManageWp =
@@ -2026,169 +2038,209 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header Banner Section */}
-      <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 text-white p-6 sm:p-8 rounded-2xl shadow-xl border border-emerald-800/40 relative overflow-hidden">
-        <div className="absolute -right-10 -bottom-10 opacity-10 pointer-events-none">
-          <FileSpreadsheet className="w-64 h-64 text-emerald-300" />
-        </div>
-
-        <div className="relative z-10 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-800/80 border border-emerald-600/50 text-emerald-200 text-xs font-bold uppercase tracking-wider">
-                <Building2 className="w-3.5 h-3.5" />
-                {isKepling ? `PBB Lingkungan ${keplingLingkunganNum} \u2022 Kelurahan Mangga` : `Sektor Kasi Pemerintahan \u2022 Kelurahan Mangga`}
-              </div>
-              {activeAccount?.role === 'petugas_bapenda' ? (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-black">
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>🏛️ Pengawas Bapenda Kota Medan (Akses Lihat Saja / Read-Only)</span>
-                </div>
-              ) : isKepling ? (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-black">
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>👑 Kepala Lingkungan: {activeAccount?.nama} (Mode Lihat Data)</span>
-                </div>
-              ) : canManageWp ? (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Akses Pengelola PBB: {activeAccount?.nama || 'Superadmin & Kasi Pemerintahan'}</span>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 print:hidden">
-              {/* Hard Reset / Force Cloud Sync (Requested by User: Abaikan HP & Komputer) */}
-              <button
-                type="button"
-                onClick={() => handleManualSync(true)}
-                disabled={isSyncing}
-                title="PAKSA ambil data dari Cloud (Abaikan data lokal di perangkat ini)"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-black text-slate-200 text-[10px] font-black transition-all shadow-md cursor-pointer border border-slate-600"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                <span>Restore from Cloud</span>
-              </button>
-
-              {/* Year Dropdown Selector in Header */}
-              <div className="flex items-center gap-1.5 bg-emerald-950/80 border border-emerald-400/60 px-3 py-1.5 rounded-xl shadow-xs">
-                <Calendar className="w-4 h-4 text-amber-400" />
-                <label htmlFor="pbb-year-selector" className="text-xs font-black text-amber-300 whitespace-nowrap">
-                  Tahun Pajak:
-                </label>
-                <select
-                  id="pbb-year-selector"
-                  value={selectedYear}
-                  onChange={(e) => handleYearChange(parseInt(e.target.value, 10))}
-                  className="bg-emerald-900 hover:bg-emerald-800 text-amber-300 border border-emerald-500 text-xs font-black rounded-lg px-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer transition-colors shadow-2xs"
-                >
-                  {selectableYears.map((yr) => (
-                    <option key={yr} value={yr} className="bg-slate-900 text-white font-bold">
-                      {yr} {yr === currentWibYear ? '★ (Aktif WIB)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Tombol Salin Rekap PBB WA (24 Lingkungan) */}
-              {!isKepling && (
-                <button
-                  type="button"
-                  onClick={handleCopyPbbWa}
-                  title="Salin rekapitulasi capaian persentase PBB 24 Lingkungan ke format WhatsApp"
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-black transition-all shadow-md cursor-pointer ${
-                    copiedPbbWa
-                      ? 'bg-emerald-400 text-slate-950 scale-102 ring-2 ring-emerald-300'
-                      : 'bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white border border-emerald-400/60'
-                  }`}
-                >
-                  {copiedPbbWa ? <Check className="w-4 h-4 text-slate-950" /> : <Copy className="w-4 h-4 text-emerald-200" />}
-                  <span>{copiedPbbWa ? 'Tersalin!' : 'Salin Rekap PBB WA'}</span>
-                </button>
-              )}
-
-              {/* Tombol Sinkronkan Data Realtime */}
-              <button
-                type="button"
-                onClick={() => handleManualSync(false)}
-                disabled={isSyncing}
-                title="Sinkronisasi Data Real-time (Server Buffer & Cloud Firestore)"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-xs font-bold transition-all shadow-md cursor-pointer border border-emerald-300"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-amber-300' : 'text-white'}`} />
-                <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan Data'}</span>
-              </button>
-
-              {/* Tombol Kosongkan / Hapus Semua Data SPPT */}
-              {canManageWp && (
-                <button
-                  type="button"
-                  onClick={handleWipeAllPbb}
-                  disabled={isSyncing}
-                  title="Hapus seluruh data entri SPPT di Firestore dan Aplikasi untuk entri CSV manual baru"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-600 active:scale-95 text-white text-xs font-bold transition-all shadow-md cursor-pointer border border-red-400"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-red-200" />
-                  <span>Kosongkan Data SPPT</span>
-                </button>
-              )}
-
-              {isKepling && selectedLingkungan !== String(keplingLingkunganNum) && (
-                <button
-                  onClick={() => {
-                    setSelectedLingkungan(String(keplingLingkunganNum));
-                    setActiveTab('detail_sppt');
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black transition-all shadow-md cursor-pointer border border-amber-400"
-                >
-                  <span>👑 Ke Lingkungan Saya ({keplingLingkunganNum})</span>
-                </button>
-              )}
-
-              {canManageWp && (
-                <button
-                  onClick={handleOpenAddModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all shadow-md cursor-pointer border border-emerald-400/50"
-                >
-                  <UserPlus className="w-4 h-4 shrink-0" />
-                  <span>Tambah WP Baru</span>
-                </button>
-              )}
-
-              <button
-                onClick={handleExportWpExcel}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-md cursor-pointer border border-emerald-500"
-                title="Unduh Daftar WP Sesuai Filter ke File Excel / CSV (.csv)"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Ekspor Excel WP</span>
-              </button>
-
-              <button
-                onClick={() => printOfficialDocument('lembar-cetak-rekap-pbb', `Rekap_PBB_${selectedYear}_A4`)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-xs transition-colors cursor-pointer border border-white/20"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Cetak SPPT {selectedYear}</span>
-              </button>
-            </div>
+      {/* Compact White Header Card — Clean Light Civic */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
+        {/* Row 1: Title + Primary Year Filter */}
+        <div className="flex items-start sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight truncate">
+              {isKepling
+                ? `Realisasi PBB-P2 Lingk. ${keplingLingkunganNum}`
+                : 'Realisasi PBB-P2 24 Lingkungan'}
+            </h1>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
+              {isKepling
+                ? `Target ketetapan, realisasi pembayaran & SPPT Lingkungan ${keplingLingkunganNum} (${activeAccount?.nama})`
+                : `Monitoring target ketetapan & realisasi Pajak Bumi dan Bangunan Kelurahan Mangga`}
+            </p>
           </div>
 
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-white flex items-center gap-2.5 flex-wrap">
-            <span>
-              {isKepling
-                ? `Data Realisasi PBB-P2 Tahun ${selectedYear} - Lingkungan ${keplingLingkunganNum}`
-                : `Realisasi Pembayaran PBB-P2 24 Lingkungan - Tahun ${selectedYear}`}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-black tracking-normal">
-              TAHUN {selectedYear}
-            </span>
-          </h1>
-          <p className="text-slate-200 text-xs sm:text-sm max-w-3xl leading-relaxed">
-            {isKepling
-              ? `Monitoring target ketetapan, realisasi pembayaran, dan pendataan SPPT Wajib Pajak Lingkungan ${keplingLingkunganNum} Tahun Pajak ${selectedYear} oleh Kepala Lingkungan (${activeAccount?.nama}).`
-              : `Monitoring target ketetapan dan pencapaian realisasi penerimaan Pajak Bumi dan Bangunan (PBB-P2) Wajib Pajak Tahun Pajak ${selectedYear} di 24 Lingkungan Kelurahan Mangga.`}
-          </p>
+          {/* Compact Year Filter */}
+          <div className="shrink-0 print:hidden">
+            <select
+              id="pbb-year-selector"
+              aria-label="Pilih Tahun Pajak"
+              value={selectedYear}
+              onChange={(e) => handleYearChange(parseInt(e.target.value, 10))}
+              className="h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] cursor-pointer"
+            >
+              {selectableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr} {yr === currentWibYear ? '(Aktif)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Row 2: Single-line Action Bar (Primary CTA + Aksi Dropdown) */}
+        <div className="flex items-center gap-2 mt-3 print:hidden">
+          {canManageWp ? (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>Tambah WP Baru</span>
+            </button>
+          ) : isKepling && selectedLingkungan !== String(keplingLingkunganNum) ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLingkungan(String(keplingLingkunganNum));
+                setActiveTab('detail_sppt');
+              }}
+              className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <span>Ke Lingk. Saya ({keplingLingkunganNum})</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleExportWpExcel}
+              className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              title="Unduh Daftar WP Sesuai Filter ke File Excel / CSV (.csv)"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+              <span>Ekspor Excel WP</span>
+            </button>
+          )}
+
+          {/* Secondary Dropdown: Aksi */}
+          <div ref={aksiMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsAksiOpen((prev) => !prev)}
+              aria-expanded={isAksiOpen}
+              aria-haspopup="menu"
+              className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              {isSyncing ? (
+                <RefreshCw className="w-3.5 h-3.5 text-[#059669] animate-spin shrink-0" />
+              ) : (
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              )}
+              <span>{isSyncing ? 'Menyinkronkan...' : 'Aksi'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                  isAksiOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isAksiOpen && (
+              <div
+                role="menu"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-60 bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 z-40 space-y-0.5 animate-fade-in"
+              >
+                {!isKepling && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCopyPbbWa();
+                      setIsAksiOpen(false);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    {copiedPbbWa ? (
+                      <Check className="w-4 h-4 text-[#059669] shrink-0" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-[#059669] shrink-0" />
+                    )}
+                    <span>{copiedPbbWa ? 'Tersalin!' : 'Salin Rekap PBB WA'}</span>
+                  </button>
+                )}
+
+                {canManageWp && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAksiOpen(false);
+                      handleExportWpExcel();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-slate-500 shrink-0" />
+                    <span>Ekspor Excel WP</span>
+                  </button>
+                )}
+
+                {isKepling && selectedLingkungan !== String(keplingLingkunganNum) && canManageWp && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLingkungan(String(keplingLingkunganNum));
+                      setActiveTab('detail_sppt');
+                      setIsAksiOpen(false);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    <MapPin className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Ke Lingkungan Saya ({keplingLingkunganNum})</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    printOfficialDocument('lembar-cetak-rekap-pbb', `Rekap_PBB_${selectedYear}_A4`);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>Cetak SPPT {selectedYear}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    handleManualSync(false);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 text-[#059669] shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <span>Sinkronkan Data</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    handleManualSync(true);
+                  }}
+                  title="PAKSA ambil data dari Cloud (Abaikan data lokal di perangkat ini)"
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Restore from Cloud</span>
+                </button>
+
+                {canManageWp && (
+                  <div className="pt-1 mt-1 border-t border-slate-100">
+                    <button
+                      type="button"
+                      disabled={isSyncing}
+                      onClick={() => {
+                        setIsAksiOpen(false);
+                        handleWipeAllPbb();
+                      }}
+                      title="Hapus seluruh data entri SPPT di Firestore dan Aplikasi untuk entri CSV manual baru"
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-50 text-left flex items-center gap-2 text-xs font-semibold text-rose-600 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Kosongkan Data SPPT</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2353,67 +2405,67 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
         </div>
       )}
 
-      {/* Summary KPI Cards */}
-      <div className={`grid grid-cols-1 sm:grid-cols-2 ${isKepling ? 'lg:grid-cols-5' : 'lg:grid-cols-6'} gap-4`}>
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2 overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Ketetapan (Target)</span>
-            <div className="p-2 bg-slate-100 text-slate-700 rounded-xl">
-              <Coins className="w-4 h-4" />
+      {/* Summary KPI Cards — 2x2 Mobile Above-the-Fold */}
+      <div className={`grid grid-cols-2 ${isKepling ? 'lg:grid-cols-5' : 'lg:grid-cols-3 xl:grid-cols-6'} gap-3`}>
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs space-y-1.5 overflow-hidden">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-xs font-medium text-slate-500 truncate">Total Ketetapan</span>
+            <div className="w-7 h-7 bg-slate-100 text-slate-600 rounded-lg flex items-center justify-center shrink-0">
+              <Coins className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-xs sm:text-sm font-black text-slate-900 tracking-tight truncate" title={formatRupiah(kelurahanTotals.targetNominal)}>{formatRupiah(kelurahanTotals.targetNominal)}</div>
-          <div className="text-xs text-slate-500 font-medium">
-            {selectedLingkungan === 'all'
-              ? 'Akumulasi 24 Lingkungan Kelurahan'
-              : `Total Target Lingkungan ${selectedLingkungan}`}
+          <div className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums tracking-tight truncate mt-1" title={formatRupiah(kelurahanTotals.targetNominal)}>
+            {formatRupiah(kelurahanTotals.targetNominal)}
+          </div>
+          <div className="text-[11px] text-slate-500 truncate">
+            {selectedLingkungan === 'all' ? '24 Lingkungan' : `Target Lingk. ${selectedLingkungan}`}
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/50 to-white shadow-2xs space-y-2 overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Total Realisasi Terbayar</span>
-            <div className="p-2 bg-emerald-100 text-emerald-700 rounded-xl">
-              <TrendingUp className="w-4 h-4" />
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs space-y-1.5 overflow-hidden">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-xs font-medium text-slate-500 truncate">Realisasi Bayar</span>
+            <div className="w-7 h-7 bg-emerald-50 text-[#059669] rounded-lg flex items-center justify-center shrink-0">
+              <TrendingUp className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-xs sm:text-sm font-black text-emerald-900 tracking-tight truncate" title={formatRupiah(kelurahanTotals.realisasiNominal)}>{formatRupiah(kelurahanTotals.realisasiNominal)}</div>
-          <div className="flex items-center gap-1 text-xs font-bold text-emerald-700">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Capaian Nominal: {kelurahanTotals.persentaseRealisasi.toFixed(2)}%</span>
+          <div className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums tracking-tight truncate mt-1" title={formatRupiah(kelurahanTotals.realisasiNominal)}>
+            {formatRupiah(kelurahanTotals.realisasiNominal)}
           </div>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold tabular-nums">
+            <CheckCircle2 className="w-3 h-3 shrink-0" />
+            <span>{kelurahanTotals.persentaseRealisasi.toFixed(2)}%</span>
+          </span>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/40 to-white shadow-2xs space-y-2 overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-amber-800 uppercase tracking-wider">Sisa Tunggakan PBB</span>
-            <div className="p-2 bg-amber-100 text-amber-700 rounded-xl">
-              <XCircle className="w-4 h-4" />
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs space-y-1.5 overflow-hidden">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-xs font-medium text-slate-500 truncate">Sisa Tunggakan</span>
+            <div className="w-7 h-7 bg-amber-50 text-amber-700 rounded-lg flex items-center justify-center shrink-0">
+              <XCircle className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-xs sm:text-sm font-black text-amber-900 tracking-tight truncate" title={formatRupiah(kelurahanTotals.sisaNominal)}>{formatRupiah(kelurahanTotals.sisaNominal)}</div>
-          <div className="text-xs text-amber-700 font-medium">
-            Belum Terbayar: {(100 - kelurahanTotals.persentaseRealisasi).toFixed(2)}%
+          <div className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums tracking-tight truncate mt-1" title={formatRupiah(kelurahanTotals.sisaNominal)}>
+            {formatRupiah(kelurahanTotals.sisaNominal)}
           </div>
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold tabular-nums">
+            Sisa {(100 - kelurahanTotals.persentaseRealisasi).toFixed(2)}%
+          </span>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2 overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Status Wajib Pajak (WP)</span>
-            <div className="p-2 bg-teal-100 text-teal-700 rounded-xl">
-              <BarChart3 className="w-4 h-4" />
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs space-y-1.5 overflow-hidden">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-xs font-medium text-slate-500 truncate">WP Lunas</span>
+            <div className="w-7 h-7 bg-emerald-50 text-[#059669] rounded-lg flex items-center justify-center shrink-0">
+              <BarChart3 className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-sm sm:text-base md:text-lg font-black text-slate-900 tracking-tight break-words">
+          <div className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums tracking-tight truncate mt-1">
             {kelurahanTotals.wpLunas.toLocaleString('id-ID')}{' '}
-            <span className="text-xs text-slate-500 font-normal">/ {kelurahanTotals.totalWp.toLocaleString('id-ID')} WP</span>
+            <span className="text-[11px] text-slate-500 font-normal">/ {kelurahanTotals.totalWp.toLocaleString('id-ID')}</span>
           </div>
           <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-            <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${kelurahanTotals.persentaseWpLunas}%` }} />
-          </div>
-          <div className="flex justify-between text-[11px] font-semibold text-slate-600 pt-0.5">
-            <span>{kelurahanTotals.persentaseWpLunas.toFixed(1)}% Lunas</span>
-            <span>{kelurahanTotals.wpBelumLunas.toLocaleString('id-ID')} Belum</span>
+            <div className="bg-[#059669] h-full rounded-full" style={{ width: `${kelurahanTotals.persentaseWpLunas}%` }} />
           </div>
         </div>
 
@@ -2421,127 +2473,94 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
           type="button"
           onClick={() => setActiveTab('rekap_bermasalah')}
           title="Klik untuk membuka Diagram, Rekap & Daftar NOP Bermasalah"
-          className="bg-white p-5 rounded-2xl border border-rose-200 hover:border-rose-400 bg-gradient-to-br from-rose-50/50 to-white shadow-2xs hover:shadow-md space-y-2 overflow-hidden text-left transition-all cursor-pointer group"
+          className="bg-white p-3.5 rounded-xl border border-slate-200/80 hover:border-rose-300 shadow-xs space-y-1.5 overflow-hidden text-left transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-rose-800 uppercase tracking-wider">NOP Bermasalah</span>
-            <div className="p-2 bg-rose-100 group-hover:bg-rose-200 text-rose-700 rounded-xl transition-colors">
-              <AlertTriangle className="w-4 h-4" />
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-xs font-medium text-slate-500 truncate">NOP Bermasalah</span>
+            <div className="w-7 h-7 bg-rose-50 text-rose-700 rounded-lg flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-sm sm:text-base md:text-lg font-black text-rose-900 tracking-tight break-words">
-            {kelurahanTotals.totalBermasalah.toLocaleString('id-ID')} <span className="text-xs text-slate-500 font-normal">NOP</span>
+          <div className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums tracking-tight truncate mt-1">
+            {kelurahanTotals.totalBermasalah.toLocaleString('id-ID')} <span className="text-[11px] text-slate-500 font-normal">NOP</span>
           </div>
-          <div className="text-[10px] text-rose-700 font-bold leading-tight pt-1 flex items-center justify-between gap-1">
-            <span>Klik untuk Diagram &amp; Ekspor Excel</span>
+          <div className="text-[11px] text-rose-700 font-semibold flex items-center justify-between gap-1">
+            <span className="truncate">Lihat Detail</span>
             <ChevronRight className="w-3.5 h-3.5 text-rose-500 group-hover:translate-x-0.5 transition-transform shrink-0" />
           </div>
         </button>
 
         {/* Progres Bulanan PBB (Hanya untuk Super Admin / Kasi Pemerintahan, disembunyikan untuk Akun Kepling) */}
         {!isKepling && (
-          <div className="bg-white p-5 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/40 to-white shadow-2xs space-y-2 overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-indigo-800 uppercase tracking-wider">Progres Bulanan (PBB)</span>
-              <div className="p-2 bg-indigo-100 text-indigo-700 rounded-xl">
-                <Calendar className="w-4 h-4" />
+          <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs space-y-1.5 overflow-hidden">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-xs font-medium text-slate-500 truncate">Progres Bulan Ini</span>
+              <div className="w-7 h-7 bg-slate-100 text-slate-600 rounded-lg flex items-center justify-center shrink-0">
+                <Calendar className="w-3.5 h-3.5" />
               </div>
             </div>
-            <div className="text-sm sm:text-base md:text-lg font-black text-indigo-900 tracking-tight break-words">
+            <div className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums tracking-tight truncate mt-1" title={formatRupiah(monthlyProgress.nominalBulanIni)}>
               {formatRupiah(monthlyProgress.nominalBulanIni)}
             </div>
-            <div className="flex items-center gap-1 text-[11px] font-black text-emerald-600">
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              <span>+{monthlyProgress.persentaseKenaikan.toFixed(1)}% Dari Bulan Lalu</span>
-            </div>
-            <div className="text-[10px] text-slate-500 font-medium leading-tight pt-1">
-              Realisasi bulan ini tumbuh konsisten didukung sinkronisasi aktif kepling.
-            </div>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold tabular-nums">
+              <TrendingUp className="w-3 h-3 shrink-0" />
+              <span>+{monthlyProgress.persentaseKenaikan.toFixed(1)}%</span>
+            </span>
           </div>
         )}
       </div>
 
       {/* Dedikasi Perbandingan Wajib Pajak Panel */}
-      <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/60 pb-2.5">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
           <div>
-            <h4 className="text-xs sm:text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-              <Users className="w-4.5 h-4.5 text-emerald-600" />
-              <span>Perbandingan Target WP vs WP yang Sudah Membayar</span>
+            <h4 className="text-xs sm:text-sm font-bold text-[#0F172A] flex items-center gap-1.5">
+              <Users className="w-4 h-4 text-[#059669]" />
+              <span>Perbandingan Target WP vs WP Lunas</span>
             </h4>
-            <p className="text-[11px] text-slate-500 font-medium">
-              Analisis tingkat partisipasi & pelunasan Wajib Pajak (SPPT) aktif {selectedLingkungan === 'all' ? 'se-Kelurahan Mangga' : `di Lingkungan ${selectedLingkungan}`}
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Tingkat partisipasi &amp; pelunasan Wajib Pajak (SPPT) aktif {selectedLingkungan === 'all' ? 'se-Kelurahan Mangga' : `di Lingkungan ${selectedLingkungan}`}
             </p>
           </div>
-          <div className="flex items-center gap-2 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100/70 text-emerald-800 self-start sm:self-center">
-            <span>Rasio Pelunasan WP: {kelurahanTotals.persentaseWpLunas.toFixed(2)}%</span>
-          </div>
+          <span className="inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 self-start sm:self-center tabular-nums">
+            Rasio Pelunasan: {kelurahanTotals.persentaseWpLunas.toFixed(2)}%
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 gap-2.5">
           {/* Target Wajib Pajak Stat */}
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex items-center gap-3.5 shadow-2xs">
-            <div className="p-3 bg-slate-100 text-slate-600 rounded-lg">
-              <Target className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-wide">Total Target Wajib Pajak</p>
-              <p className="text-base sm:text-lg font-black text-slate-800 mt-0.5">{kelurahanTotals.totalWp.toLocaleString('id-ID')} <span className="text-xs text-slate-500 font-bold">SPPT (WP)</span></p>
-              <p className="text-[10px] text-slate-500 font-medium mt-0.5">Seluruh SPPT terdaftar tahun {selectedYear}</p>
-            </div>
+          <div className="bg-slate-50/70 p-3 rounded-xl border border-slate-200/70">
+            <p className="text-[11px] font-medium text-slate-500 truncate">Total SPPT</p>
+            <p className="text-base sm:text-lg font-bold text-[#0F172A] tabular-nums mt-0.5">{kelurahanTotals.totalWp.toLocaleString('id-ID')}</p>
+            <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5">Terdaftar {selectedYear}</p>
           </div>
 
           {/* WP Sudah Membayar Stat */}
-          <div className="bg-white p-3.5 rounded-xl border border-emerald-200/80 flex items-center gap-3.5 shadow-2xs">
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-emerald-600 uppercase tracking-wide">WP Sudah Membayar (Lunas)</p>
-              <p className="text-base sm:text-lg font-black text-slate-800 mt-0.5">{kelurahanTotals.wpLunas.toLocaleString('id-ID')} <span className="text-xs text-slate-500 font-bold">SPPT (WP)</span></p>
-              <p className="text-[10px] text-emerald-500 font-medium mt-0.5">Rasio pelunasan: <span className="font-bold text-emerald-600">{kelurahanTotals.persentaseWpLunas.toFixed(1)}%</span></p>
-            </div>
+          <div className="bg-emerald-50/50 p-3 rounded-xl border border-emerald-200/70">
+            <p className="text-[11px] font-medium text-emerald-700 truncate">Sudah Lunas</p>
+            <p className="text-base sm:text-lg font-bold text-emerald-800 tabular-nums mt-0.5">{kelurahanTotals.wpLunas.toLocaleString('id-ID')}</p>
+            <p className="text-[11px] text-emerald-700 font-semibold tabular-nums mt-0.5">{kelurahanTotals.persentaseWpLunas.toFixed(1)}%</p>
           </div>
 
           {/* Sisa WP Belum Membayar Stat */}
-          <div className="bg-white p-3.5 rounded-xl border border-amber-200/80 flex items-center gap-3.5 shadow-2xs">
-            <div className="p-3 bg-amber-50 text-amber-600 rounded-lg">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-amber-600 uppercase tracking-wide">Sisa WP Belum Membayar</p>
-              <p className="text-base sm:text-lg font-black text-slate-800 mt-0.5">{kelurahanTotals.wpBelumLunas.toLocaleString('id-ID')} <span className="text-xs text-slate-500 font-bold">SPPT (WP)</span></p>
-              <p className="text-[10px] text-amber-500 font-medium mt-0.5">Sisa wajib pajak bertunggak: <span className="font-bold text-amber-600">{(100 - kelurahanTotals.persentaseWpLunas).toFixed(1)}%</span></p>
-            </div>
+          <div className="bg-amber-50/50 p-3 rounded-xl border border-amber-200/70">
+            <p className="text-[11px] font-medium text-amber-700 truncate">Belum Lunas</p>
+            <p className="text-base sm:text-lg font-bold text-amber-800 tabular-nums mt-0.5">{kelurahanTotals.wpBelumLunas.toLocaleString('id-ID')}</p>
+            <p className="text-[11px] text-amber-700 font-semibold tabular-nums mt-0.5">{(100 - kelurahanTotals.persentaseWpLunas).toFixed(1)}%</p>
           </div>
         </div>
 
-        {/* Visual Progress Bar comparing Target WP vs Paid WP */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-2">
-          <div className="flex items-center justify-between text-xs font-black">
-            <span className="text-emerald-800 flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <span>Sudah Membayar ({kelurahanTotals.wpLunas.toLocaleString('id-ID')} WP)</span>
-            </span>
-            <span className="text-slate-500 flex items-center gap-1">
-              <span>Belum Membayar ({kelurahanTotals.wpBelumLunas.toLocaleString('id-ID')} WP)</span>
-              <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
-            </span>
+        {/* Clean Progress Bar */}
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span className="text-emerald-700 tabular-nums">Lunas: {kelurahanTotals.wpLunas.toLocaleString('id-ID')} WP</span>
+            <span className="text-slate-500 tabular-nums">Belum: {kelurahanTotals.wpBelumLunas.toLocaleString('id-ID')} WP</span>
           </div>
-          
-          <div className="w-full bg-slate-200 rounded-full h-4 overflow-hidden border border-slate-300 flex">
-            <div 
-              className="bg-gradient-to-r from-emerald-500 to-teal-500 h-full rounded-l-full flex items-center justify-center text-[9px] font-black text-white" 
+          <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+            <div
+              className="bg-[#059669] h-full rounded-full transition-all duration-300"
               style={{ width: `${kelurahanTotals.persentaseWpLunas}%` }}
-            >
-              {kelurahanTotals.persentaseWpLunas >= 15 ? `${kelurahanTotals.persentaseWpLunas.toFixed(1)}% Lunas` : ''}
-            </div>
-            <div 
-              className="bg-slate-300 h-full rounded-r-full flex items-center justify-center text-[9px] font-black text-slate-700" 
-              style={{ width: `${100 - kelurahanTotals.persentaseWpLunas}%` }}
-            >
-              {(100 - kelurahanTotals.persentaseWpLunas) >= 15 ? `${(100 - kelurahanTotals.persentaseWpLunas).toFixed(1)}% Belum` : ''}
-            </div>
+            />
           </div>
         </div>
       </div>

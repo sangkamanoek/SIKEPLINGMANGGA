@@ -9,7 +9,7 @@
  *   dengan lencana "Menunggu Verifikasi Lurah" dan tombol Setujui/Tolak disembunyikan.
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Store,
   Plus,
@@ -35,6 +35,7 @@ import {
   ShieldCheck,
   Link2,
   KeyRound,
+  ChevronDown,
 } from 'lucide-react';
 import { JenisProdukUmkm, UmkmItem, UserAccount } from '../types';
 import {
@@ -128,6 +129,18 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [busyPinId, setBusyPinId] = useState<string | null>(null);
   const [pinMap, setPinMap] = useState<Record<string, string>>({});
+  const [isAksiOpen, setIsAksiOpen] = useState(false);
+  const aksiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (aksiMenuRef.current && !aksiMenuRef.current.contains(event.target as Node)) {
+        setIsAksiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
   const [approvedBannerItem, setApprovedBannerItem] = useState<UmkmItem | null>(null);
   const [sertifikatPreviewModal, setSertifikatPreviewModal] = useState<{
     namaUmkm: string;
@@ -809,65 +822,185 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
 
   return (
     <div className="space-y-5 animate-in fade-in duration-300">
-      {/* Panel Header */}
-      <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <span className="p-2 rounded-xl bg-teal-50 text-[#0F766E]">
-              <Store className="w-5 h-5" />
-            </span>
-            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A]">
-              Kelola Portal UMKM Kelurahan Mangga
+      {/* Compact White Header Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
+        {/* Baris 1: Judul + Filter Lingkungan */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight truncate">
+              Kelola Portal UMKM
             </h2>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              {isLurah
+                ? 'Verifikasi pendaftaran warga, kelola etalase multi-produk, dan tayangkan langsung ke /umkm.'
+                : isKepling
+                ? 'Daftarkan UMKM baru warga dan pantau status verifikasi Lurah untuk UMKM yang Anda daftarkan.'
+                : 'Bantu input dan perbarui data UMKM warga. Persetujuan tayang dilakukan oleh akun Lurah.'}
+            </p>
           </div>
-          <p className="text-xs sm:text-sm text-[#64748B]">
-            {isLurah
-              ? 'Verifikasi pendaftaran warga, kelola etalase multi-produk, dan tayangkan langsung ke /umkm.'
-              : isKepling
-              ? 'Daftarkan UMKM baru warga dan pantau status verifikasi Lurah untuk UMKM yang Anda daftarkan.'
-              : 'Bantu input dan perbarui data UMKM warga. Persetujuan tayang dilakukan oleh akun Lurah.'}
-          </p>
+
+          {!isKepling && (
+            <select
+              value={filterLingkungan}
+              onChange={(e) => setFilterLingkungan(e.target.value)}
+              aria-label="Filter Lingkungan"
+              className="h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] shrink-0"
+            >
+              <option value="all">Semua Lingkungan</option>
+              {LINGKUNGAN_ROMAWI_LIST.map((lk) => (
+                <option key={lk} value={lk}>
+                  {lk}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={async () => {
-              const url = `${window.location.origin}/daftar-umkm`;
-              try {
-                await navigator.clipboard.writeText(url);
-                onShowToast(`Link pendaftaran disalin: ${url}`, 'success');
-              } catch {
-                onShowToast(`Link pendaftaran: ${url}`, 'info');
-              }
-            }}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Copy className="w-4 h-4 text-[#0F766E] shrink-0" />
-            <span>Salin Link Daftar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              window.history.pushState({}, '', '/daftar-umkm');
-              window.dispatchEvent(new PopStateEvent('popstate'));
-              window.scrollTo(0, 0);
-            }}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#0F766E] border border-teal-200 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <ExternalLink className="w-4 h-4 shrink-0" />
-            <span>Buka Form Daftar</span>
-          </button>
-
+        {/* Baris 2: Action Bar (Primary CTA + Aksi Dropdown) */}
+        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer whitespace-nowrap"
+            className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4 shrink-0" />
-            <span>Tambah UMKM Baru</span>
+            <span>Tambah UMKM</span>
           </button>
+
+          <div className="relative" ref={aksiMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsAksiOpen((prev) => !prev)}
+              className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>Aksi</span>
+              <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isAksiOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {isAksiOpen && (
+              <div className="absolute left-0 sm:right-0 sm:left-auto mt-1.5 w-52 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-30 animate-in fade-in zoom-in-95 duration-150">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setIsAksiOpen(false);
+                    const url = `${window.location.origin}/daftar-umkm`;
+                    try {
+                      await navigator.clipboard.writeText(url);
+                      onShowToast(`Link pendaftaran disalin: ${url}`, 'success');
+                    } catch {
+                      onShowToast(`Link pendaftaran: ${url}`, 'info');
+                    }
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+                  <span>Salin Link Daftar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    window.history.pushState({}, '', '/daftar-umkm');
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                    window.scrollTo(0, 0);
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+                  <span>Buka Form Daftar</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Strip 2x2 */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('pending')}
+          className={`bg-white rounded-xl border p-3.5 shadow-xs text-left transition-colors cursor-pointer ${
+            activeSubTab === 'pending'
+              ? 'border-amber-300 ring-1 ring-amber-200/70'
+              : 'border-slate-200/80 hover:border-slate-300'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-500 truncate">Menunggu Verifikasi</span>
+            <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+          </div>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold text-amber-600 tabular-nums">
+            {pendingItems.length}
+          </p>
+          <p className="text-[10px] text-slate-400 mt-0.5 truncate">Antrean pemeriksaan Lurah</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('approved')}
+          className={`bg-white rounded-xl border p-3.5 shadow-xs text-left transition-colors cursor-pointer ${
+            activeSubTab === 'approved'
+              ? 'border-[#059669]/50 ring-1 ring-[#059669]/20'
+              : 'border-slate-200/80 hover:border-slate-300'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-500 truncate">Sudah Tayang</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+          </div>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#059669] tabular-nums">
+            {approvedItems.length}
+          </p>
+          <p className="text-[10px] text-slate-400 mt-0.5 truncate">Aktif di portal /umkm</p>
+        </button>
+
+        {isLurah ? (
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('hidden')}
+            className={`bg-white rounded-xl border p-3.5 shadow-xs text-left transition-colors cursor-pointer ${
+              activeSubTab === 'hidden'
+                ? 'border-slate-400 ring-1 ring-slate-200'
+                : 'border-slate-200/80 hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-500 truncate">Disembunyikan</span>
+              <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            </div>
+            <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+              {hiddenItems.length}
+            </p>
+            <p className="text-[10px] text-slate-400 mt-0.5 truncate">Arsip / non-aktif sementara</p>
+          </button>
+        ) : (
+          <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-500 truncate">Total Produk</span>
+              <Store className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+            </div>
+            <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+              {[...pendingItems, ...approvedItems].reduce(
+                (acc, it) => acc + getUmkmTotalProductCount(it),
+                0
+              )}
+            </p>
+            <p className="text-[10px] text-slate-400 mt-0.5 truncate">Etalase terdaftar</p>
+          </div>
+        )}
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-500 truncate">Total UMKM</span>
+            <Store className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </div>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+            {pendingItems.length + approvedItems.length + (isLurah ? hiddenItems.length : 0)}
+          </p>
+          <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+            {isKepling ? 'Terdata oleh akun Anda' : 'Seluruh status UMKM'}
+          </p>
         </div>
       </div>
 
@@ -937,25 +1070,27 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       })()}
 
       {/* Filter Tabs + Pencarian */}
-      <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Interactive Segmented Filter Tabs */}
           <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
             <button
               type="button"
               onClick={() => setActiveSubTab('pending')}
-              className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 activeSubTab === 'pending'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-[#059669] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+              <Clock className={`w-3.5 h-3.5 shrink-0 ${activeSubTab === 'pending' ? 'text-white' : 'text-amber-600'}`} />
               <span>Menunggu Verifikasi</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${
-                  pendingItems.length > 0
-                    ? 'bg-amber-100 text-amber-900'
+                className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                  activeSubTab === 'pending'
+                    ? 'bg-white/20 text-white'
+                    : pendingItems.length > 0
+                    ? 'bg-amber-100 text-amber-800'
                     : 'bg-slate-200 text-slate-600'
                 }`}
               >
@@ -966,15 +1101,21 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
             <button
               type="button"
               onClick={() => setActiveSubTab('approved')}
-              className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 activeSubTab === 'approved'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-[#059669] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+              <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${activeSubTab === 'approved' ? 'text-white' : 'text-[#059669]'}`} />
               <span>Sudah Tayang</span>
-              <span className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums bg-slate-200/80 text-slate-700">
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                  activeSubTab === 'approved'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-200/80 text-slate-700'
+                }`}
+              >
                 {approvedItems.length}
               </span>
             </button>
@@ -983,56 +1124,45 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSubTab('hidden')}
-                className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   activeSubTab === 'hidden'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-[#059669] text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <EyeOff className="w-4 h-4 text-slate-500 shrink-0" />
+                <EyeOff className={`w-3.5 h-3.5 shrink-0 ${activeSubTab === 'hidden' ? 'text-white' : 'text-slate-500'}`} />
                 <span>Disembunyikan</span>
-                <span className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums bg-slate-200/80 text-slate-700">
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                    activeSubTab === 'hidden'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200/80 text-slate-700'
+                  }`}
+                >
                   {hiddenItems.length}
                 </span>
               </button>
             )}
           </div>
 
-          {/* Search & Lingkungan Filter */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full lg:w-auto">
-            <div className="relative flex-1 sm:w-64">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari toko atau produk..."
-                className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
-              />
-            </div>
-
-            {!isKepling && (
-              <select
-                value={filterLingkungan}
-                onChange={(e) => setFilterLingkungan(e.target.value)}
-                className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
-              >
-                <option value="all">Semua Lingkungan</option>
-                {LINGKUNGAN_ROMAWI_LIST.map((lk) => (
-                  <option key={lk} value={lk}>
-                    {lk}
-                  </option>
-                ))}
-              </select>
-            )}
+          {/* Search */}
+          <div className="relative w-full lg:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari toko atau produk..."
+              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+            />
           </div>
         </div>
       </div>
 
       {/* Daftar UMKM */}
       {isLoading ? (
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-12 text-center text-slate-500 text-xs sm:text-sm">
-          <Loader2 className="w-6 h-6 animate-spin text-[#0F766E] mx-auto mb-2" />
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center text-slate-500 text-xs sm:text-sm">
+          <Loader2 className="w-6 h-6 animate-spin text-[#059669] mx-auto mb-2" />
           Memuat data UMKM dari Firestore...
         </div>
       ) : displayedItems.length === 0 ? (

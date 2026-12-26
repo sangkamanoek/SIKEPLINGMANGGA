@@ -943,7 +943,7 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
   }, [isPkk, activeAccount, activeTab]);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans pb-[calc(env(safe-area-inset-bottom)+5rem)] md:pb-8 overflow-x-clip">
+    <div className="min-h-screen bg-[#F1F5F9] text-[#0F172A] flex flex-col font-sans pb-[calc(env(safe-area-inset-bottom)+6rem)] md:pb-8 overflow-x-clip">
       <StaffSidebar
         activeTab={activeTab}
         onNavigate={handleTabChange}

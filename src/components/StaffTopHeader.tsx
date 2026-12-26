@@ -99,7 +99,7 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
         <button
           type="button"
           onClick={onViewPortal}
-          className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#0F766E] border border-teal-200 font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
+          className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#059669] border border-emerald-200 font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
           title="Buka Portal Warga di tab baru"
         >
           <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -114,7 +114,7 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
             className="min-h-[42px] px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 flex items-center gap-2.5 transition-colors cursor-pointer shadow-xs"
             aria-label="Menu profil"
           >
-            <div className="w-8 h-8 rounded-lg bg-teal-100 text-[#0F766E] font-bold text-xs flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#059669] border border-emerald-200/70 font-bold text-xs flex items-center justify-center shrink-0">
               {(activeAccount.nama || 'A').charAt(0).toUpperCase()}
             </div>
             <div className="text-left hidden md:block max-w-[120px]">
@@ -141,9 +141,9 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
                   setProfileOpen(false);
                   onViewPortal();
                 }}
-                className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer sm:hidden"
+                className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-[#059669] flex items-center gap-2 cursor-pointer sm:hidden"
               >
-                <ExternalLink className="w-4 h-4 text-[#0F766E]" />
+                <ExternalLink className="w-4 h-4 text-[#059669]" />
                 <span>Lihat Portal Warga</span>
               </button>
 

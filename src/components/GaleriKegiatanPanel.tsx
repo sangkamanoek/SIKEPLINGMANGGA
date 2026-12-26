@@ -323,58 +323,24 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
 
   return (
     <div className="space-y-5 animate-in fade-in duration-300">
-      {/* Header Panel */}
-      <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <span className="p-2 rounded-xl bg-teal-50 text-[#0F766E]">
-              <Camera className="w-5 h-5" />
-            </span>
-            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A]">
-              Galeri Kegiatan Kelurahan Mangga
+      {/* Compact White Header Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
+        {/* Baris 1: Judul + Filter Kategori */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight truncate">
+              Galeri Kegiatan
             </h2>
-          </div>
-          <p className="text-xs sm:text-sm text-[#64748B]">
-            Unggah hingga {MAX_KEGIATAN_PHOTOS} foto dokumentasi resmi per kegiatan. 6 kegiatan terbaru otomatis tayang di halaman Beranda publik.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleOpenAdd}
-          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>Tambah Kegiatan</span>
-        </button>
-      </div>
-
-      {/* Filter & Pencarian */}
-      <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="text-xs sm:text-sm text-slate-600">
-          Total Dokumentasi:{' '}
-          <strong className="text-slate-900 tabular-nums">{items.length}</strong> kegiatan
-          {items.length > 0 && (
-            <span className="text-slate-400"> · 6 terbaru tayang di Beranda</span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-          <div className="relative flex-1 sm:w-60">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari judul kegiatan..."
-              className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
-            />
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Unggah hingga {MAX_KEGIATAN_PHOTOS} foto dokumentasi resmi per kegiatan. 6 kegiatan terbaru otomatis tayang di halaman Beranda publik.
+            </p>
           </div>
 
           <select
             value={filterKategori}
             onChange={(e) => setFilterKategori(e.target.value)}
-            className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+            aria-label="Filter Kategori Kegiatan"
+            className="h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] shrink-0"
           >
             <option value="all">Semua Kategori</option>
             {KATEGORI_KEGIATAN_OPTIONS.map((kat) => (
@@ -384,16 +350,74 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
             ))}
           </select>
         </div>
+
+        {/* Baris 2: Action Bar (Primary CTA + Pencarian Ringkas) */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Tambah Kegiatan</span>
+          </button>
+
+          <div className="relative flex-1 max-w-xs">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari judul kegiatan..."
+              className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Strip 2x2 */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
+          <p className="text-[11px] font-medium text-slate-500 truncate">Total Kegiatan</p>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+            {items.length}
+          </p>
+          <p className="text-[10px] text-slate-400 mt-0.5 truncate">Dokumentasi tersimpan</p>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
+          <p className="text-[11px] font-medium text-slate-500 truncate">Tayang di Beranda</p>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#059669] tabular-nums">
+            {Math.min(items.length, 6)}
+          </p>
+          <p className="text-[10px] text-slate-400 mt-0.5 truncate">Maks. 6 kegiatan terbaru</p>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
+          <p className="text-[11px] font-medium text-slate-500 truncate">Total Foto</p>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+            {items.reduce((sum, it) => sum + getKegiatanPhotos(it).length, 0)}
+          </p>
+          <p className="text-[10px] text-slate-400 mt-0.5 truncate">Seluruh lampiran foto</p>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
+          <p className="text-[11px] font-medium text-slate-500 truncate">Kategori Aktif</p>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+            {new Set(items.map((it) => it.kategori)).size}
+          </p>
+          <p className="text-[10px] text-slate-400 mt-0.5 truncate">Jenis kegiatan terpublikasi</p>
+        </div>
       </div>
 
       {/* Daftar Kegiatan */}
       {isLoading ? (
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-12 text-center text-slate-500 text-xs sm:text-sm">
-          <Loader2 className="w-6 h-6 animate-spin text-[#0F766E] mx-auto mb-2" />
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center text-slate-500 text-xs sm:text-sm">
+          <Loader2 className="w-6 h-6 animate-spin text-[#059669] mx-auto mb-2" />
           Memuat dokumentasi kegiatan dari Firestore...
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-12 text-center space-y-3">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center space-y-3">
           <Camera className="w-10 h-10 text-slate-300 mx-auto" />
           <h3 className="text-base font-bold text-slate-800">
             {items.length === 0
@@ -436,7 +460,7 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
                       </div>
                     )}
                     {isShownOnHome && (
-                      <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#0F766E] text-white text-[11px] font-bold shadow-xs">
+                      <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#059669] text-white text-[11px] font-bold shadow-xs">
                         Tayang di Beranda
                       </span>
                     )}

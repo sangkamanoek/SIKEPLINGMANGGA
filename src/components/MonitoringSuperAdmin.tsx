@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -11,6 +11,8 @@ import {
   TrendingUp,
   ExternalLink,
   ChevronRight,
+  ChevronDown,
+  SlidersHorizontal,
   PlusCircle,
   KeyRound,
   RefreshCw,
@@ -127,6 +129,18 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
   currentUser,
 }) => {
   const todayIso = getTodayLocalIso();
+  const [isAksiOpen, setIsAksiOpen] = useState(false);
+  const aksiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (aksiMenuRef.current && !aksiMenuRef.current.contains(e.target as Node)) {
+        setIsAksiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   // Tab mode for Monitoring Dashboard: Laporan Harian vs Realisasi PBB vs Akun
   const [activeMainTab, setActiveMainTab] = useState<'LAPORAN' | 'PBB_REALISASI' | 'ACCOUNTS'>('LAPORAN');
@@ -459,294 +473,283 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
 
   return (
     <div className="space-y-6">
-      {/* Super Admin Welcome Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 rounded-2xl p-5 sm:p-6 text-white shadow-xl border border-emerald-800/40 relative overflow-hidden">
-        <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center font-bold shadow-inner shrink-0">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black uppercase tracking-widest text-amber-300 bg-amber-950/80 px-2 py-0.5 rounded border border-amber-500/40">
-                  Panel Pengawasan Super Admin
-                </span>
-                <span className="text-xs text-emerald-200 font-medium">
-                  24 Lingkungan Aktif
-                </span>
-              </div>
-              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white mt-1">
-                Monitoring Laporan Harian 24 Kepala Lingkungan
-              </h2>
-              <p className="text-xs text-slate-300 font-normal mt-0.5 flex flex-wrap items-center gap-2">
-                <span>Kelurahan Mangga • Kecamatan Medan Tuntungan • Total Database: <strong>{reports.length} Laporan</strong></span>
-                <span className="text-[10px] text-emerald-300 font-bold bg-emerald-900/80 px-2 py-0.5 rounded-full border border-emerald-500/40 inline-flex items-center gap-1 shadow-sm">
-                  ⚡ Auto-Simpan HP Aktif (IndexedDB Fast Cache)
-                </span>
-              </p>
-            </div>
+      {/* Compact White Header Card — Clean Light Civic */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
+        {/* Row 1: Title + View Mode Filter */}
+        <div className="flex items-start sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight truncate">
+              Monitoring 24 Kepling
+            </h2>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
+              Kelurahan Mangga · Total Database: <strong className="text-slate-700">{reports.length} Laporan</strong>
+            </p>
           </div>
 
-          {/* Action Buttons Toolbar */}
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            {onOpenCapaianDashboard && (
-              <button
-                type="button"
-                onClick={onOpenCapaianDashboard}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors cursor-pointer shadow-md"
-                title="Buka Dashboard Capaian Kinerja 24 Kepling"
-              >
-                <Trophy className="w-4 h-4" />
-                <span>Dashboard Capaian</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleCopyRekapWA}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-colors cursor-pointer shadow-md ${
-                copiedWa
-                  ? 'bg-emerald-500 text-white'
-                  : 'bg-emerald-700/80 hover:bg-emerald-600 text-white border border-emerald-500/30'
-              }`}
-              title="Salin ringkasan rekapitulasi status pengiriman 24 Kepling ke clipboard (siap kirim WhatsApp)"
+          {/* Compact Primary Filter: View Mode */}
+          <div className="shrink-0">
+            <select
+              aria-label="Mode Pantauan"
+              value={viewMode}
+              onChange={(e) => {
+                const mode = e.target.value as 'DAILY' | 'LATEST_PER_KEPLING' | 'ALL';
+                setViewMode(mode);
+                if (mode === 'ALL') setSelectedDate('');
+              }}
+              className="h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] cursor-pointer"
             >
-              {copiedWa ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedWa ? 'Tersalin!' : 'Salin Rekap WA'}</span>
-            </button>
-
-            {onRefresh && (
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isRefreshing}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-100 border border-white/20 text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-                title="Muat ulang laporan terbaru dari server"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 text-emerald-300 ${isRefreshing ? 'animate-spin' : ''}`} />
-                <span>{isRefreshing ? 'Memperbarui...' : 'Segarkan'}</span>
-              </button>
-            )}
-
-            {sheetMeta?.spreadsheetUrl && (
-              <a
-                href={sheetMeta.spreadsheetUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-100 border border-emerald-400/40 text-xs font-bold transition-colors cursor-pointer shadow-xs"
-                title="Buka Google Sheets Database (Sheet: Laporan Harian & Username)"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-300" />
-                <span>Google Sheets</span>
-                <ExternalLink className="w-3 h-3 text-emerald-300" />
-              </a>
-            )}
-
-            {onOpenCredentialBook && (
-              <button
-                type="button"
-                onClick={onOpenCredentialBook}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 text-xs font-bold transition-colors cursor-pointer shadow-xs"
-              >
-                <KeyRound className="w-4 h-4 text-amber-300" />
-                <span>Buku Sandi</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsDeviceSyncModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-100 border border-indigo-400/40 text-xs font-bold transition-colors cursor-pointer shadow-xs"
-              title="Sinkronisasikan data HP/Laptop lokal Anda ke Firestore Cloud"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-indigo-300" />
-              <span>Sinkronisasi HP/Laptop</span>
-            </button>
-
-            {onResetReports && (
-              <button
-                type="button"
-                onClick={() => setIsResetModalOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 text-xs font-bold transition-colors cursor-pointer shadow-xs"
-                title="Reset seluruh riwayat data laporan harian"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-300" />
-                <span>Reset</span>
-              </button>
-            )}
+              <option value="DAILY">Pantauan Tanggal</option>
+              <option value="LATEST_PER_KEPLING">Status Terkini</option>
+              <option value="ALL">Semua Tanggal</option>
+            </select>
           </div>
         </div>
 
-        {/* View Mode & Date Selector Bar */}
-        <div className="mt-5 pt-4 border-t border-emerald-800/60 flex flex-wrap items-center justify-between gap-3 text-xs">
-          {/* View Modes */}
-          <div className="flex items-center gap-1.5 bg-black/30 p-1 rounded-xl border border-white/10">
+        {/* Row 2: Single-line Action Bar (Primary CTA + Aksi Dropdown) */}
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          <button
+            type="button"
+            onClick={handleCopyRekapWA}
+            className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            title="Salin ringkasan rekapitulasi status pengiriman 24 Kepling ke clipboard (siap kirim WhatsApp)"
+          >
+            {copiedWa ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+            <span>{copiedWa ? 'Tersalin!' : 'Salin Rekap WA'}</span>
+          </button>
+
+          {/* Secondary Dropdown: Aksi */}
+          <div ref={aksiMenuRef} className="relative">
             <button
               type="button"
-              onClick={() => setViewMode('DAILY')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                viewMode === 'DAILY'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-emerald-200 hover:text-white hover:bg-white/5'
-              }`}
+              onClick={() => setIsAksiOpen((prev) => !prev)}
+              aria-expanded={isAksiOpen}
+              aria-haspopup="menu"
+              className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
             >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Pantauan Tanggal</span>
+              {isRefreshing ? (
+                <RefreshCw className="w-3.5 h-3.5 text-[#059669] animate-spin shrink-0" />
+              ) : (
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              )}
+              <span>{isRefreshing ? 'Memperbarui...' : 'Aksi'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                  isAksiOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('LATEST_PER_KEPLING')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                viewMode === 'LATEST_PER_KEPLING'
-                  ? 'bg-amber-400 text-slate-950 shadow-sm'
-                  : 'text-amber-200 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Status Terkini 24 Lingkungan</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('ALL');
-                setSelectedDate('');
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                viewMode === 'ALL'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-emerald-200 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Semua Tanggal</span>
-            </button>
+
+            {isAksiOpen && (
+              <div
+                role="menu"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-60 bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 z-40 space-y-0.5 animate-fade-in"
+              >
+                {onOpenCapaianDashboard && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAksiOpen(false);
+                      onOpenCapaianDashboard();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    <Trophy className="w-4 h-4 text-[#059669] shrink-0" />
+                    <span>Dashboard Capaian</span>
+                  </button>
+                )}
+
+                {onRefresh && (
+                  <button
+                    type="button"
+                    disabled={isRefreshing}
+                    onClick={() => {
+                      setIsAksiOpen(false);
+                      onRefresh();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-4 h-4 text-[#059669] shrink-0 ${isRefreshing ? 'animate-spin' : ''}`} />
+                    <span>Segarkan Data</span>
+                  </button>
+                )}
+
+                {sheetMeta?.spreadsheetUrl && (
+                  <a
+                    href={sheetMeta.spreadsheetUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => setIsAksiOpen(false)}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="flex-1">Google Sheets</span>
+                    <ExternalLink className="w-3 h-3 text-slate-400" />
+                  </a>
+                )}
+
+                {onOpenCredentialBook && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAksiOpen(false);
+                      onOpenCredentialBook();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Buku Sandi</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    setIsDeviceSyncModalOpen(true);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  <Smartphone className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>Sinkronisasi HP/Laptop</span>
+                </button>
+
+                {onResetReports && (
+                  <div className="pt-1 mt-1 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAksiOpen(false);
+                        setIsResetModalOpen(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-50 text-left flex items-center gap-2 text-xs font-semibold text-rose-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Reset Laporan</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Date Picker & Quick Date Links (for DAILY mode) */}
+          {/* Compact Date Picker Inline when DAILY mode */}
           {viewMode === 'DAILY' && (
-            <div className="flex flex-wrap items-center gap-2 bg-white/10 backdrop-blur-xs px-3 py-1.5 rounded-xl border border-white/15">
-              <Calendar className="w-4 h-4 text-emerald-300 shrink-0" />
-              
-              {/* Dropdown of dates that actually have reports */}
+            <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
               {availableDates.length > 0 && (
                 <select
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
-                  className="bg-slate-900/90 text-white font-bold text-xs py-1 px-2 rounded-lg border border-emerald-500/40 focus:outline-none cursor-pointer"
+                  className="flex-1 sm:flex-none h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 cursor-pointer max-w-[210px] truncate"
                 >
                   <option value={todayIso}>
-                    Hari Ini: {formatTanggalIndonesia(new Date())} {hasReportsToday ? '(Ada Laporan)' : '(Belum Ada Lapor)'}
+                    Hari Ini: {formatTanggalIndonesia(new Date())} {hasReportsToday ? '(Ada)' : '(Belum)'}
                   </option>
                   {availableDates.map((d) => (
                     <option key={d.iso} value={d.iso}>
                       {d.label}
                     </option>
                   ))}
-                  <option value="">Semua Tanggal ({reports.length} Laporan)</option>
+                  <option value="">Semua Tanggal ({reports.length})</option>
                 </select>
               )}
 
-              {/* Native Date Input */}
               <input
                 id="input-monitor-date"
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+                className="h-9 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
                 title="Pilih tanggal manual"
               />
 
-              {/* Quick shortcut buttons */}
-              <div className="flex items-center gap-1 border-l border-white/20 pl-2">
+              <button
+                type="button"
+                onClick={() => setSelectedDate(todayIso)}
+                className={`h-9 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  selectedDate === todayIso
+                    ? 'bg-emerald-50 text-[#059669] border border-emerald-200'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                Hari Ini
+              </button>
+              {latestAvailableDate && (
                 <button
                   type="button"
-                  onClick={() => setSelectedDate(todayIso)}
-                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded transition-colors ${
-                    selectedDate === todayIso
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'bg-white/10 text-emerald-200 hover:bg-white/20'
+                  onClick={() => setSelectedDate(latestAvailableDate)}
+                  className={`h-9 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    selectedDate === latestAvailableDate
+                      ? 'bg-emerald-50 text-[#059669] border border-emerald-200'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                   }`}
-                  title="Lihat Laporan Hari Ini"
                 >
-                  Hari Ini
+                  Terbaru ({availableDates[0]?.count || 0})
                 </button>
-                {latestAvailableDate && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDate(latestAvailableDate)}
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded transition-colors ${
-                      selectedDate === latestAvailableDate
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-white/10 text-emerald-200 hover:bg-white/20'
-                    }`}
-                    title={`Lihat Tanggal Laporan Terbaru (${latestAvailableDate})`}
-                  >
-                    Terbaru ({availableDates[0]?.count || 0})
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           )}
         </div>
       </div>
 
-      {/* Main Monitoring Tab Switcher (Laporan Harian vs Realisasi PBB vs Akun) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 p-1.5 bg-slate-800 rounded-2xl border border-slate-700 shadow-2xs overflow-hidden max-w-full mb-3">
+      {/* Main Monitoring Tab Switcher (Clean Light Civic) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1.5 bg-white rounded-2xl border border-slate-200/80 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveMainTab('LAPORAN')}
-          className={`flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer snap-start shrink-0 ${
+          className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-all cursor-pointer ${
             activeMainTab === 'LAPORAN'
-              ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-              : 'text-slate-300 hover:text-white hover:bg-slate-700'
+              ? 'bg-[#059669] text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          <FileText className="w-4 h-4 text-emerald-600" />
-          <span>Status Laporan Harian (24 Kepling)</span>
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold hidden sm:inline-block">
-            {stats.submittedCount}/{stats.totalKepling} Lapor
+          <FileText className={`w-4 h-4 shrink-0 ${activeMainTab === 'LAPORAN' ? 'text-white' : 'text-[#059669]'}`} />
+          <span className="truncate">Laporan Harian</span>
+          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums ${
+            activeMainTab === 'LAPORAN'
+              ? 'bg-white/20 text-white'
+              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+          }`}>
+            {stats.submittedCount}/{stats.totalKepling}
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveMainTab('PBB_REALISASI')}
-          className={`flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer snap-start shrink-0 ${
+          className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-all cursor-pointer ${
             activeMainTab === 'PBB_REALISASI'
-              ? 'bg-amber-400 text-slate-950 shadow-sm border border-amber-300'
-              : 'text-slate-300 hover:text-white hover:bg-slate-700'
+              ? 'bg-[#059669] text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          <Coins className="w-4 h-4 text-amber-600" />
-          <span>Realisasi PBB-P2</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold hidden sm:inline-block ${
+          <Coins className={`w-4 h-4 shrink-0 ${activeMainTab === 'PBB_REALISASI' ? 'text-white' : 'text-amber-600'}`} />
+          <span className="truncate">Realisasi PBB-P2</span>
+          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums ${
             activeMainTab === 'PBB_REALISASI'
-              ? 'bg-white/40 text-slate-950'
-              : 'bg-amber-100 text-amber-800'
+              ? 'bg-white/20 text-white'
+              : 'bg-amber-50 text-amber-700 border border-amber-200'
           }`}>
-            {pbbOverview.persentaseRealisasiNominal.toFixed(1)}% Lunas
+            {pbbOverview.persentaseRealisasiNominal.toFixed(1)}%
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveMainTab('ACCOUNTS')}
-          className={`flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer snap-start shrink-0 ${
+          className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-all cursor-pointer ${
             activeMainTab === 'ACCOUNTS'
-              ? 'bg-indigo-600 text-white shadow-sm border border-indigo-500'
-              : 'text-slate-300 hover:text-white hover:bg-slate-700'
+              ? 'bg-[#059669] text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          <Users className="w-4 h-4 text-indigo-300" />
-          <span>Kelola Akun & Username</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold hidden sm:inline-block ${
+          <Users className={`w-4 h-4 shrink-0 ${activeMainTab === 'ACCOUNTS' ? 'text-white' : 'text-slate-500'}`} />
+          <span className="truncate">Kelola Akun</span>
+          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums ${
             activeMainTab === 'ACCOUNTS'
               ? 'bg-white/20 text-white'
-              : 'bg-indigo-100 text-indigo-800'
+              : 'bg-slate-100 text-slate-700'
           }`}>
-            {accountsList.length} Akun
+            {accountsList.length}
           </span>
         </button>
       </div>
@@ -831,90 +834,86 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
         </div>
       )}
 
-      {/* High-Level Overview Metric Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* High-Level Overview Metric Cards — 2x2 Mobile Above-the-Fold */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {/* Card 1: Progress Pelaporan */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Tingkat Kepatuhan</span>
-            <Users className="w-4 h-4 text-emerald-600" />
+        <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
+            <span className="truncate">Kepatuhan Lapor</span>
+            <Users className="w-4 h-4 text-[#059669] shrink-0" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums">
               {stats.submittedCount}
             </span>
-            <span className="text-xs font-bold text-slate-500">
-              / {stats.totalKepling} Lingkungan
+            <span className="text-xs font-medium text-slate-500 tabular-nums">
+              / {stats.totalKepling}
             </span>
-            <span className="ml-auto text-xs font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+            <span className="ml-auto text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full border border-emerald-200 tabular-nums">
               {stats.completionPct}%
             </span>
           </div>
-          {/* Progress bar */}
-          <div className="w-full bg-slate-100 h-2 rounded-full mt-3 overflow-hidden">
+          <div className="w-full bg-slate-100 h-2 rounded-full mt-2.5 overflow-hidden">
             <div
-              className="bg-emerald-600 h-full rounded-full transition-all duration-500"
+              className="bg-[#059669] h-full rounded-full transition-all duration-500"
               style={{ width: `${stats.completionPct}%` }}
             />
           </div>
-          <div className="mt-2 text-[11px] text-slate-500 flex justify-between font-medium">
-            <span>{stats.submittedCount} Sudah Lapor</span>
-            <span className="text-amber-600 font-bold">{stats.pendingCount} Belum Lapor</span>
+          <div className="mt-1.5 text-[11px] text-slate-500 flex justify-between font-medium">
+            <span>{stats.submittedCount} Lapor</span>
+            <span className="text-amber-700 font-semibold">{stats.pendingCount} Belum</span>
           </div>
         </div>
 
         {/* Card 2: Total Opsir PBB */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Total Opsir PBB</span>
-            <Building className="w-4 h-4 text-blue-600" />
+        <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
+            <span className="truncate">Opsir PBB</span>
+            <Building className="w-4 h-4 text-[#059669] shrink-0" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums">
               {stats.totalPbb}
             </span>
-            <span className="text-xs font-bold text-slate-500">Wajib Pajak (WP)</span>
+            <span className="text-xs font-medium text-slate-500">WP</span>
           </div>
-          <p className="mt-3 text-[11px] text-slate-500 font-medium">
-            Penyampaian SPPT & penagihan pajak PBB
+          <p className="mt-2 text-[11px] text-slate-500 truncate">
+            SPPT &amp; penagihan PBB
           </p>
         </div>
 
         {/* Card 3: Total Perlinsos & IKD */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Perlinsos & IKD</span>
-            <TrendingUp className="w-4 h-4 text-purple-600" />
+        <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
+            <span className="truncate">Perlinsos &amp; IKD</span>
+            <TrendingUp className="w-4 h-4 text-[#059669] shrink-0" />
           </div>
-          <div className="mt-2 flex items-center justify-between">
-            <div>
-              <div className="text-xs font-medium text-slate-500">Bansos/DTKS</div>
-              <div className="text-lg font-black text-purple-900">{stats.totalPerlinsos} KK</div>
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] text-slate-500">Bansos</div>
+              <div className="text-base sm:text-lg font-bold text-[#0F172A] tabular-nums">{stats.totalPerlinsos} KK</div>
             </div>
-            <div className="border-l border-slate-200 pl-3">
-              <div className="text-xs font-medium text-slate-500">Aktivasi IKD</div>
-              <div className="text-lg font-black text-blue-900">{stats.totalIkd} Jiwa</div>
+            <div className="border-l border-slate-200 pl-2.5 min-w-0">
+              <div className="text-[10px] text-slate-500">IKD</div>
+              <div className="text-base sm:text-lg font-bold text-[#0F172A] tabular-nums">{stats.totalIkd} Jiwa</div>
             </div>
           </div>
-          <p className="mt-2 text-[11px] text-slate-500 font-medium">
-            Perlindungan sosial & kependudukan digital
-          </p>
         </div>
 
         {/* Card 4: Total BPJS Ketenagakerjaan */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>BPJS Ketenagakerjaan</span>
-            <FileText className="w-4 h-4 text-emerald-600" />
+        <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
+            <span className="truncate">BPJS TK</span>
+            <FileText className="w-4 h-4 text-[#059669] shrink-0" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums">
               {stats.totalBpjs}
             </span>
-            <span className="text-xs font-bold text-slate-500">Pekerja Rentan (Jiwa)</span>
+            <span className="text-xs font-medium text-slate-500">Jiwa</span>
           </div>
-          <p className="mt-3 text-[11px] text-slate-500 font-medium">
-            Sosialisasi & pendataan perlindungan kerja
+          <p className="mt-2 text-[11px] text-slate-500 truncate">
+            Pekerja rentan terdata
           </p>
         </div>
       </div>
@@ -1340,115 +1339,99 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
 
       {activeMainTab === 'PBB_REALISASI' && (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
-          {/* Header & Global Stats */}
-          <div className="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 rounded-3xl p-6 text-white border border-emerald-800/60 shadow-xl space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shadow-md shrink-0">
-                  <Coins className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[10px] font-black uppercase tracking-wider">
-                      Database SPPT Resmi
-                    </span>
-                    <span className="text-xs text-emerald-300 font-bold">24 Lingkungan</span>
-                  </div>
-                  <h3 className="text-lg sm:text-xl font-black text-white mt-1">
-                    Monitoring Realisasi Penerimaan PBB-P2
+          {/* Header & Global Stats — Clean Light Civic */}
+          <div className="space-y-3">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="flex items-start sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight truncate">
+                    Realisasi Penerimaan PBB-P2
                   </h3>
+                  <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+                    Database SPPT Resmi · 24 Lingkungan Kelurahan Mangga
+                  </p>
                 </div>
+
+                <select
+                  aria-label="Pilih Tahun PBB"
+                  value={pbbYear}
+                  onChange={(e) => {
+                    const yr = parseInt(e.target.value, 10);
+                    setPbbYear(yr);
+                    try {
+                      localStorage.setItem('sikepling_pbb_selected_year', String(yr));
+                    } catch {}
+                  }}
+                  className="h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 cursor-pointer shrink-0"
+                >
+                  {selectableYears.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr} {yr === currentWibYear ? '(Aktif)' : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 bg-emerald-900/80 border border-emerald-500/50 px-3 py-1.5 rounded-xl shadow-xs">
-                  <Calendar className="w-4 h-4 text-amber-400" />
-                  <span className="text-xs font-bold text-amber-300">Tahun:</span>
-                  <select
-                    value={pbbYear}
-                    onChange={(e) => {
-                      const yr = parseInt(e.target.value, 10);
-                      setPbbYear(yr);
-                      try {
-                        localStorage.setItem('sikepling_pbb_selected_year', String(yr));
-                      } catch {}
-                    }}
-                    className="bg-emerald-950 text-amber-300 text-xs font-black rounded-lg px-2 py-1 border border-emerald-400/50 focus:outline-none cursor-pointer"
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                {onOpenPbb && (
+                  <button
+                    type="button"
+                    onClick={onOpenPbb}
+                    className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    {selectableYears.map((yr) => (
-                      <option key={yr} value={yr} className="bg-slate-900 text-white font-bold">
-                        {yr} {yr === currentWibYear ? '★ (Aktif WIB)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                    <span>Buka Rincian SPPT</span>
+                  </button>
+                )}
 
-                {/* Tombol Sinkronkan Data Realtime */}
+                <button
+                  type="button"
+                  onClick={handleCopyPbbWaSuperAdmin}
+                  title="Salin rekapitulasi capaian persentase PBB 24 Lingkungan ke format WhatsApp"
+                  className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  {copiedPbbWaSuperAdmin ? <Check className="w-3.5 h-3.5 text-[#059669]" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
+                  <span>{copiedPbbWaSuperAdmin ? 'Tersalin!' : 'Salin Rekap WA'}</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={handleManualSyncPbb}
                   disabled={isSyncingPbb}
                   title="Sinkronkan data PBB dari Server Buffer & Cloud Firestore"
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold border border-emerald-500/50 transition-all cursor-pointer shadow-xs"
+                  className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPbb ? 'animate-spin text-amber-300' : 'text-emerald-300'}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 text-[#059669] ${isSyncingPbb ? 'animate-spin' : ''}`} />
                   <span>{isSyncingPbb ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
                 </button>
-
-                {/* Tombol Salin Rekap PBB WA */}
-                <button
-                  type="button"
-                  onClick={handleCopyPbbWaSuperAdmin}
-                  title="Salin rekapitulasi capaian persentase PBB 24 Lingkungan ke format WhatsApp"
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black shadow-xs transition-all cursor-pointer ${
-                    copiedPbbWaSuperAdmin
-                      ? 'bg-emerald-400 text-slate-950 scale-102 ring-2 ring-emerald-300'
-                      : 'bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white border border-emerald-400/60'
-                  }`}
-                >
-                  {copiedPbbWaSuperAdmin ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5 text-emerald-200" />}
-                  <span>{copiedPbbWaSuperAdmin ? 'Tersalin!' : 'Salin Rekap PBB WA'}</span>
-                </button>
-
-                {onOpenPbb && (
-                  <button
-                    type="button"
-                    onClick={onOpenPbb}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-98 text-slate-950 text-xs font-black transition-all cursor-pointer shadow-md"
-                  >
-                    <FileSpreadsheet className="w-4 h-4" />
-                    <span>Buka Rincian SPPT & Rekap</span>
-                  </button>
-                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
-                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">Target Ketetapan</span>
-                <span className="text-sm sm:text-base font-black text-white block mt-1 tracking-tight truncate whitespace-nowrap">{formatRupiah(pbbOverview.totalTargetNominal)}</span>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                <span className="text-xs font-medium text-slate-500 block truncate">Target Ketetapan</span>
+                <span className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums block mt-1 truncate">{formatRupiah(pbbOverview.totalTargetNominal)}</span>
               </div>
-              <div className="bg-emerald-900/50 backdrop-blur-md p-4 rounded-2xl border border-emerald-500/40">
-                <span className="text-[11px] font-bold text-emerald-200 uppercase tracking-wider block">Realisasi (Lunas)</span>
-                <span className="text-sm sm:text-base font-black text-amber-300 block mt-1 tracking-tight truncate whitespace-nowrap">{formatRupiah(pbbOverview.totalRealisasiNominal)}</span>
-                <div className="flex items-center justify-between text-[11px] text-emerald-200 mt-1">
-                  <span>Capaian:</span>
-                  <span className="font-bold text-white">{pbbOverview.persentaseRealisasiNominal.toFixed(2)}%</span>
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                <span className="text-xs font-medium text-slate-500 block truncate">Realisasi (Lunas)</span>
+                <span className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums block mt-1 truncate">{formatRupiah(pbbOverview.totalRealisasiNominal)}</span>
+                <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold tabular-nums">
+                  {pbbOverview.persentaseRealisasiNominal.toFixed(2)}%
+                </span>
+              </div>
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                <span className="text-xs font-medium text-slate-500 block truncate">Sisa Belum Bayar</span>
+                <span className="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums block mt-1 truncate">{formatRupiah(pbbOverview.totalSisaNominal)}</span>
+              </div>
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                <span className="text-xs font-medium text-slate-500 block truncate">Kepatuhan WP</span>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span className="text-base sm:text-lg font-bold text-[#0F172A] tabular-nums">{pbbOverview.totalWpLunas}</span>
+                  <span className="text-xs text-slate-500 tabular-nums">/ {pbbOverview.totalWp} WP</span>
                 </div>
-              </div>
-              <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
-                <span className="text-[11px] font-bold text-rose-300 uppercase tracking-wider block">Sisa Belum Bayar</span>
-                <span className="text-sm sm:text-base font-black text-rose-200 block mt-1 tracking-tight truncate whitespace-nowrap">{formatRupiah(pbbOverview.totalSisaNominal)}</span>
-              </div>
-              <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
-                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">Kepatuhan Wajib Pajak</span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-xl font-black text-white">{pbbOverview.totalWpLunas}</span>
-                  <span className="text-xs text-slate-300">/ {pbbOverview.totalWp} WP</span>
-                </div>
-                <div className="mt-2 w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div className="mt-2 w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                   <div
-                    className="bg-amber-400 h-full"
+                    className="bg-[#059669] h-full rounded-full"
                     style={{ width: `${Math.min(pbbOverview.persentaseWpLunas, 100)}%` }}
                   />
                 </div>
@@ -1557,68 +1540,51 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
 
       {activeMainTab === 'ACCOUNTS' && (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
-          {/* Header Banner */}
-          <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-violet-950 rounded-2xl p-5 sm:p-6 text-white border border-indigo-800/50 shadow-xl relative overflow-hidden">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex items-start gap-3.5 flex-1 min-w-0">
-                <div className="w-12 h-12 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 flex items-center justify-center font-bold shadow-inner shrink-0">
-                  <ShieldCheck className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest bg-indigo-500 text-slate-950 px-2 py-0.5 rounded shadow-xs">
-                      Manajemen Akun Pengguna
-                    </span>
-                    <span className="text-[10px] font-bold bg-white/10 text-indigo-200 px-2 py-0.5 rounded border border-white/15">
-                      Kelola Hak Akses & Kredensial
-                    </span>
-                  </div>
-                  <h3 className="text-lg sm:text-xl font-bold tracking-tight text-white mt-1">
-                    Kelola Akun Login & Kredensial Username
-                  </h3>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    Tambah akun kustom baru, kelola password, atau nonaktifkan akses bagi Kepala Lingkungan dan Kasi Kelurahan Mangga.
-                  </p>
-                </div>
-              </div>
-            </div>
+          {/* Header Card — Clean Light Civic */}
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+            <h3 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight">
+              Kelola Akun Login &amp; Kredensial
+            </h3>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Tambah akun kustom baru, kelola password, atau nonaktifkan akses bagi Kepala Lingkungan dan Kasi Kelurahan Mangga.
+            </p>
           </div>
 
           {/* Sub-Tab Switcher inside ACCOUNTS */}
-          <div className="flex items-center gap-2 p-1.5 bg-slate-800/60 rounded-2xl border border-slate-700/60">
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 p-1.5 bg-white rounded-2xl border border-slate-200/80 shadow-xs">
             <button
               type="button"
               onClick={() => setAccountSubTab('KASI')}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-semibold text-xs sm:text-sm transition-all cursor-pointer ${
                 accountSubTab === 'KASI'
-                  ? 'bg-indigo-600 text-white shadow-sm border border-indigo-500'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-700'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              <Building className="w-4 h-4" />
-              <span>Struktur Kepala Seksi & Bidang Tugas</span>
+              <Building className="w-4 h-4 shrink-0" />
+              <span className="truncate">Struktur Kasi</span>
               <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                accountSubTab === 'KASI' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-900'
+                accountSubTab === 'KASI' ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'
               }`}>
-                3 Seksi
+                3
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => setAccountSubTab('ALL')}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-semibold text-xs sm:text-sm transition-all cursor-pointer ${
                 accountSubTab === 'ALL'
-                  ? 'bg-indigo-600 text-white shadow-sm border border-indigo-500'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-700'
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              <Users className="w-4 h-4" />
-              <span>Daftar Akun Kepling & Kustom</span>
+              <Users className="w-4 h-4 shrink-0" />
+              <span className="truncate">Daftar Akun</span>
               <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                accountSubTab === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-700 text-slate-300'
+                accountSubTab === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
               }`}>
-                {accountsList.length} Akun
+                {accountsList.length}
               </span>
             </button>
           </div>

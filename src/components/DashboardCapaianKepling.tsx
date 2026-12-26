@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { printOfficialDocument } from '../utils/printHelper';
 import {
   Award,
@@ -14,6 +14,7 @@ import {
   CreditCard,
   Printer,
   ChevronRight,
+  ChevronDown,
   Sparkles,
   BarChart3,
   CheckCircle2,
@@ -434,6 +435,18 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
   kunjunganList = [],
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('THIS_MONTH');
+  const [isAksiOpen, setIsAksiOpen] = useState(false);
+  const aksiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (aksiMenuRef.current && !aksiMenuRef.current.contains(e.target as Node)) {
+        setIsAksiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedKeplingCard, setSelectedKeplingCard] = useState<string | null>(null);
   const [leaderboardSort, setLeaderboardSort] = useState<LeaderboardSortCriterion>('KOMPOSIT');
@@ -1673,152 +1686,216 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
 
   return (
     <div id="lembar-cetak-rekap-capaian" className="space-y-6">
-      {/* Top Title & Header Card - Deep Emerald Executive Theme */}
-      <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-900 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 shadow-xl border border-emerald-700/60 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-white/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 text-[10px] sm:text-xs font-extrabold uppercase tracking-wider shadow-inner max-w-full">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span className="truncate">SI-MANGGA (Sistem Informasi & Administrasi Kelurahan Mangga)</span>
-            </div>
-            <h2 className="text-xl sm:text-3xl font-black tracking-tight text-white drop-shadow-xs">
-              {mode === 'kepling' ? (
-                <span>Capaian Kinerja {activeAccount.lingkungan}</span>
-              ) : (
-                <span>Rekapitulasi Capaian 24 Kepala Lingkungan</span>
-              )}
-            </h2>
-            <p className="text-xs sm:text-sm text-emerald-100/90 max-w-2xl leading-relaxed font-medium">
+      {/* Compact White Header Card — Clean Light Civic */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
+        {/* Row 1: Title + Primary Sub-Period Filter */}
+        <div className="flex items-start sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight truncate">
               {mode === 'kepling'
-                ? `Pantau akumulasi pencapaian 9 kriteria kinerja terpadu Anda (PBB, Perlinsos, IKD, BPJS TK, Kunjungan, Posko/Poskamling, Apel Pagi, Agenda Rapat, dan Konsistensi Laporan Harian) sebagai wujud pelayanan prima warga.`
-                : `Monitoring evaluasi pencapaian 9 kriteria kinerja terpadu seluruh 24 Lingkungan di Kelurahan Mangga Kecamatan Medan Tuntungan.`}
+                ? `Capaian Kinerja ${activeAccount.lingkungan}`
+                : 'Capaian Kinerja 24 Kepling'}
+            </h2>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
+              {mode === 'kepling'
+                ? 'Akumulasi pencapaian 9 kriteria kinerja terpadu lingkungan Anda.'
+                : 'Monitoring evaluasi 9 kriteria kinerja terpadu seluruh 24 Lingkungan Kelurahan Mangga.'}
             </p>
           </div>
 
-          {/* Period Filter Buttons - Perminggu, Perbulan, Pertahun, Hari Ini */}
-          <div className="flex flex-col gap-2 bg-emerald-950/90 p-2 sm:p-2.5 rounded-2xl border border-emerald-600/60 w-full md:w-auto shrink-0 print:hidden shadow-lg max-w-full overflow-hidden">
-            {/* Primary Category Selector */}
-            <div className="grid grid-cols-2 sm:flex items-center gap-1 bg-emerald-900/90 p-1 rounded-xl border border-emerald-700/70 w-full">
+          <div className="shrink-0 print:hidden">
+            <select
+              aria-label="Pilih Periode Capaian"
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              className="h-9 max-w-[170px] sm:max-w-[230px] px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] cursor-pointer truncate"
+            >
+              <optgroup label="Peringkat Per Minggu">
+                <option value="THIS_WEEK">Minggu Ini (Berjalan)</option>
+                <option value="LAST_WEEK">Minggu Lalu</option>
+                <option value="7_DAYS">7 Hari Terakhir</option>
+                <option value="WEEK_1">Minggu I (Tgl 1 - 7)</option>
+                <option value="WEEK_2">Minggu II (Tgl 8 - 14)</option>
+                <option value="WEEK_3">Minggu III (Tgl 15 - 21)</option>
+                <option value="WEEK_4">Minggu IV (Tgl 22 - Akhir)</option>
+              </optgroup>
+              <optgroup label="Peringkat Per Bulan">
+                <option value="THIS_MONTH">
+                  Bulan Ini ({INDONESIAN_MONTH_NAMES[now.getMonth()]} {now.getFullYear()})
+                </option>
+                {Array.from({ length: now.getMonth() }, (_, i) => {
+                  const mIdx = now.getMonth() - 1 - i;
+                  const mNum = String(mIdx + 1).padStart(2, '0');
+                  const mName = INDONESIAN_MONTH_NAMES[mIdx];
+                  const val = `MONTH_${now.getFullYear()}-${mNum}`;
+                  return (
+                    <option key={val} value={val}>
+                      Bulan {mName} {now.getFullYear()}
+                    </option>
+                  );
+                })}
+              </optgroup>
+              <optgroup label="Peringkat Per Tahun">
+                <option value="THIS_YEAR">Tahun {now.getFullYear()} (Tahunan)</option>
+                <option value={`YEAR_${now.getFullYear() - 1}`}>Tahun {now.getFullYear() - 1}</option>
+                <option value="ALL">Kumulatif (Semua Waktu)</option>
+              </optgroup>
+              <optgroup label="Harian">
+                <option value="TODAY">Hari Ini</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        {/* Row 2: Single-line Action Bar + Period Quick Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-3 print:hidden">
+          <div className="flex items-center gap-2">
+            {mode === 'super_admin' ? (
               <button
                 type="button"
-                onClick={() => setPeriod('THIS_WEEK')}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  period === 'THIS_WEEK' || period === 'LAST_WEEK' || period === '7_DAYS' || period.startsWith('WEEK_')
-                    ? 'bg-amber-400 text-slate-950 shadow-md'
-                    : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
-                }`}
+                onClick={() => {
+                  setEditingKepling(null);
+                  setIsModalEditOpen(true);
+                }}
+                className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                title="Atur Target PERLINSOS dan Edit Capaian 24 Kepling"
               >
-                <Calendar className="w-3.5 h-3.5 shrink-0" />
-                <span>Per Minggu</span>
+                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                <span>Atur Target</span>
               </button>
-
+            ) : onNavigateToForm ? (
               <button
                 type="button"
-                onClick={() => setPeriod('THIS_MONTH')}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  period === 'THIS_MONTH' || period.startsWith('MONTH_')
-                    ? 'bg-amber-400 text-slate-950 shadow-md'
-                    : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
-                }`}
+                onClick={onNavigateToForm}
+                className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
-                <CalendarCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Per Bulan</span>
+                <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                <span>Input Laporan</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => setPeriod('THIS_YEAR')}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  period === 'THIS_YEAR' || period.startsWith('YEAR_') || period === 'ALL'
-                    ? 'bg-amber-400 text-slate-950 shadow-md'
-                    : 'text-emerald-100 hover:text-white hover:bg-white/10 font-bold'
-                }`}
-              >
-                <Trophy className="w-3.5 h-3.5 shrink-0" />
-                <span>Per Tahun</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPeriod('TODAY')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
-                  period === 'TODAY'
-                    ? 'bg-white text-emerald-950 shadow-md'
-                    : 'text-emerald-200 hover:text-white hover:bg-white/10 font-bold'
-                }`}
-              >
-                <Sun className="w-3.5 h-3.5 shrink-0" />
-                <span>Hari Ini</span>
-              </button>
-            </div>
-
-            {/* Secondary Sub-Period Dropdown & Quick Selection */}
-            <div className="flex items-center gap-2 w-full min-w-0">
-              <select
-                value={period}
-                onChange={(e) => setPeriod(e.target.value)}
-                className="flex-1 min-w-0 w-0 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-900 text-white border border-emerald-500/80 focus:outline-amber-400 cursor-pointer shadow-inner truncate"
-              >
-                <optgroup label="📅 Peringkat Per Minggu">
-                  <option value="THIS_WEEK">🌟 Minggu Ini (Berjalan)</option>
-                  <option value="LAST_WEEK">⏳ Minggu Lalu</option>
-                  <option value="7_DAYS">⏱️ 7 Hari Terakhir</option>
-                  <option value="WEEK_1">🔹 Minggu I (Tgl 1 - 7)</option>
-                  <option value="WEEK_2">🔹 Minggu II (Tgl 8 - 14)</option>
-                  <option value="WEEK_3">🔹 Minggu III (Tgl 15 - 21)</option>
-                  <option value="WEEK_4">🔹 Minggu IV (Tgl 22 - Akhir Bulan)</option>
-                </optgroup>
-                <optgroup label="🗓️ Peringkat Per Bulan">
-                  <option value="THIS_MONTH">
-                    🌟 Bulan Ini ({INDONESIAN_MONTH_NAMES[now.getMonth()]} {now.getFullYear()})
-                  </option>
-                  {Array.from({ length: now.getMonth() }, (_, i) => {
-                    const mIdx = now.getMonth() - 1 - i;
-                    const mNum = String(mIdx + 1).padStart(2, '0');
-                    const mName = INDONESIAN_MONTH_NAMES[mIdx];
-                    const val = `MONTH_${now.getFullYear()}-${mNum}`;
-                    return (
-                      <option key={val} value={val}>
-                        📅 Bulan {mName} {now.getFullYear()}
-                      </option>
-                    );
-                  })}
-                </optgroup>
-                <optgroup label="🏆 Peringkat Per Tahun">
-                  <option value="THIS_YEAR">🌟 Tahun {now.getFullYear()} (Akumulasi Tahunan)</option>
-                  <option value={`YEAR_${now.getFullYear() - 1}`}>📜 Tahun {now.getFullYear() - 1}</option>
-                  <option value="ALL">🏆 Kumulatif (Sepanjang Waktu)</option>
-                </optgroup>
-                <optgroup label="⚡ Harian">
-                  <option value="TODAY">⚡ Hari Ini</option>
-                </optgroup>
-              </select>
-
-              {mode === 'super_admin' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingKepling(null);
-                    setIsModalEditOpen(true);
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-amber-950 font-black text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer shrink-0 border border-amber-200"
-                  title="Atur Target PERLINSOS dan Edit Capaian 24 Kepling"
-                >
-                  <Sliders className="w-3.5 h-3.5 text-amber-950" />
-                  <span>Target</span>
-                </button>
-              )}
-
+            ) : (
               <button
                 type="button"
                 onClick={handlePrint}
-                className="p-1.5 text-emerald-200 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer hidden sm:block shrink-0"
-                title="Cetak Rekapitulasi Capaian"
+                className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <span>Cetak Rekap</span>
               </button>
+            )}
+
+            {/* Secondary Dropdown: Aksi */}
+            <div ref={aksiMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsAksiOpen((prev) => !prev)}
+                aria-expanded={isAksiOpen}
+                aria-haspopup="menu"
+                className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <span>Aksi</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                    isAksiOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {isAksiOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-52 bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 z-40 space-y-0.5 animate-fade-in"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAksiOpen(false);
+                      handlePrint();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4 text-slate-500 shrink-0" />
+                    <span>Cetak Rekapitulasi</span>
+                  </button>
+                  {onOpenAbsensiKepling && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAksiOpen(false);
+                        onOpenAbsensiKepling();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <UserCheck className="w-4 h-4 text-[#059669] shrink-0" />
+                      <span>Buka Absensi Apel</span>
+                    </button>
+                  )}
+                  {onOpenRekapPbb && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAksiOpen(false);
+                        onOpenRekapPbb();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <Coins className="w-4 h-4 text-[#059669] shrink-0" />
+                      <span>Buka Rekap PBB</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
+          </div>
+
+          {/* Compact Light Segmented Period Buttons */}
+          <div className="grid grid-cols-4 sm:inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setPeriod('THIS_WEEK')}
+              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                period === 'THIS_WEEK' || period === 'LAST_WEEK' || period === '7_DAYS' || period.startsWith('WEEK_')
+                  ? 'bg-white text-[#059669] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Minggu</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPeriod('THIS_MONTH')}
+              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                period === 'THIS_MONTH' || period.startsWith('MONTH_')
+                  ? 'bg-white text-[#059669] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Bulan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPeriod('THIS_YEAR')}
+              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                period === 'THIS_YEAR' || period.startsWith('YEAR_') || period === 'ALL'
+                  ? 'bg-white text-[#059669] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Tahun</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPeriod('TODAY')}
+              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                period === 'TODAY'
+                  ? 'bg-white text-[#059669] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Hari Ini</span>
+            </button>
           </div>
         </div>
       </div>
@@ -3065,39 +3142,39 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
       {mode === 'super_admin' && (
         <div className="space-y-6">
           {/* Kelurahan Aggregation Metric Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {/* Konsistensi Laporan Harian (15%) */}
-            <div className="bg-white rounded-2xl p-4 sm:p-5 border-2 border-teal-200 shadow-xs">
+            <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 shadow-xs">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-[11px] font-black text-teal-900 uppercase block">
-                  Konsistensi Laporan (15%)
+                <span className="text-xs font-medium text-slate-500 truncate">
+                  Konsistensi (15%)
                 </span>
-                <span className="text-[10px] bg-teal-100 text-teal-900 font-black px-1.5 py-0.5 rounded">
-                  Target {kelurahanTotals.konsistensiTargetHari} Hari
+                <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold px-1.5 py-0.5 rounded-full shrink-0 tabular-nums">
+                  {kelurahanTotals.konsistensiTargetHari} Hr
                 </span>
               </div>
-              <div className="text-2xl sm:text-3xl font-black text-teal-950 mt-1">
+              <div className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums mt-1">
                 {kelurahanTotals.avgKonsistensiRate}%
-                <span className="text-xs font-semibold text-slate-500 ml-1">
-                  ({kelurahanTotals.totalReports} Lap)
+                <span className="text-xs font-medium text-slate-500 ml-1">
+                  ({kelurahanTotals.totalReports})
                 </span>
               </div>
-              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
+              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mt-2">
                 <div
-                  className="bg-teal-600 h-full rounded-full transition-all duration-500"
+                  className="bg-[#059669] h-full rounded-full transition-all duration-500"
                   style={{ width: `${Math.min(100, kelurahanTotals.avgKonsistensiRate)}%` }}
                 />
               </div>
-              <p className="text-[10px] text-emerald-700 font-semibold mt-1 truncate">
-                {kelurahanTotals.activeKeplingCount}/24 Kepling aktif melapor
+              <p className="text-[11px] text-slate-500 mt-1.5 truncate">
+                {kelurahanTotals.activeKeplingCount}/24 Kepling aktif
               </p>
             </div>
 
             {/* Apel Pagi Kepling (10%) */}
             <div
               onClick={() => onOpenAbsensiKepling?.()}
-              className={`bg-white rounded-2xl p-4 sm:p-5 border-2 border-emerald-200 shadow-xs transition-all ${
-                onOpenAbsensiKepling ? 'cursor-pointer hover:border-emerald-400 hover:shadow-md group' : ''
+              className={`bg-white rounded-xl p-3.5 border border-slate-200/80 shadow-xs transition-all ${
+                onOpenAbsensiKepling ? 'cursor-pointer hover:border-emerald-300 group' : ''
               }`}
               title={
                 onOpenAbsensiKepling
@@ -3106,26 +3183,26 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
               }
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-[11px] font-black text-emerald-900 uppercase block group-hover:text-emerald-700 transition-colors">
+                <span className="text-xs font-medium text-slate-500 truncate group-hover:text-[#059669] transition-colors">
                   Apel Pagi (10%) {onOpenAbsensiKepling ? '↗' : ''}
                 </span>
-                <span className="text-[10px] bg-emerald-100 text-emerald-900 font-black px-1.5 py-0.5 rounded">
-                  {kelurahanTotals.totalApelHari} Hari Apel
+                <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold px-1.5 py-0.5 rounded-full shrink-0 tabular-nums">
+                  {kelurahanTotals.totalApelHari} Hr
                 </span>
               </div>
-              <div className="text-2xl sm:text-3xl font-black text-emerald-950 mt-1">
+              <div className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums mt-1">
                 {kelurahanTotals.totalApelHari > 0 ? `${kelurahanTotals.avgApelRate}%` : '—'}
               </div>
-              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
+              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mt-2">
                 <div
-                  className="bg-emerald-600 h-full rounded-full transition-all duration-500"
+                  className="bg-[#059669] h-full rounded-full transition-all duration-500"
                   style={{ width: `${Math.min(100, kelurahanTotals.avgApelRate)}%` }}
                 />
               </div>
-              <p className="text-[10px] text-slate-500 mt-1 truncate">
+              <p className="text-[11px] text-slate-500 mt-1.5 truncate">
                 {kelurahanTotals.totalApelHari > 0
-                  ? `${kelurahanTotals.totalApelHadir} Hadir · ${kelurahanTotals.totalApelTerlambat} Telat · ${kelurahanTotals.totalApelAlpa} Alpa`
-                  : 'Belum ada absensi apel pagi'}
+                  ? `${kelurahanTotals.totalApelHadir} Hadir · ${kelurahanTotals.totalApelTerlambat} Telat`
+                  : 'Belum ada absensi apel'}
               </p>
             </div>
 

@@ -177,7 +177,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <aside
       aria-label="Menu Navigasi Cepat Ponsel"
-      className="md:hidden print:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] px-2 pt-1.5 pb-safe"
+      className="md:hidden print:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] px-2 pt-1.5 pb-safe"
     >
       <nav className="flex items-center justify-around max-w-lg mx-auto">
         {/* Tab 1: Beranda / Hub */}
@@ -187,7 +187,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           onClick={() => onSelectTab('hub')}
           className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
             activeTab === 'hub'
-              ? 'text-emerald-700 font-extrabold'
+              ? 'text-[#059669] font-bold'
               : 'text-slate-500 hover:text-slate-800'
           }`}
         >
@@ -208,7 +208,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('dashboard_kasi')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'dashboard_kasi' ? 'text-teal-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'dashboard_kasi' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <Award className={`w-5 h-5 ${activeTab === 'dashboard_kasi' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
@@ -221,10 +221,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 id="btn-mobile-nav-pbb-center"
                 type="button"
                 onClick={() => onSelectTab('rekap_pbb')}
-                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 cursor-pointer border-2 border-white relative ${
+                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white relative ${
                   activeTab === 'rekap_pbb'
-                    ? 'bg-gradient-to-tr from-emerald-800 to-teal-700 text-white ring-2 ring-emerald-500 ring-offset-2'
-                    : 'bg-gradient-to-tr from-teal-700 to-emerald-600 text-white hover:brightness-105'
+                    ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
+                    : 'bg-[#059669] hover:bg-[#047857] text-white'
                 }`}
                 title="Realisasi PBB-P2 2026"
               >
@@ -234,14 +234,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               </button>
             </div>
 
-
-
             <button
               id="btn-mobile-nav-apel-pem"
               type="button"
               onClick={() => onSelectTab('absensi_kepling')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'absensi_kepling' ? 'text-teal-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'absensi_kepling' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <UserCheck className={`w-5 h-5 ${activeTab === 'absensi_kepling' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
@@ -253,7 +251,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('riwayat')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'riwayat' ? 'text-teal-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'riwayat' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <div className="relative">
@@ -273,7 +271,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('dashboard_kasi')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'dashboard_kasi' ? 'text-blue-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'dashboard_kasi' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <Award className={`w-5 h-5 ${activeTab === 'dashboard_kasi' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
@@ -286,10 +284,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 id="btn-mobile-nav-infra-center"
                 type="button"
                 onClick={() => onSelectTab('realisasi_pembangunan')}
-                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 cursor-pointer border-2 border-white relative ${
+                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white relative ${
                   activeTab === 'realisasi_pembangunan'
-                    ? 'bg-gradient-to-tr from-blue-900 to-indigo-700 text-white ring-2 ring-blue-500 ring-offset-2'
-                    : 'bg-gradient-to-tr from-blue-700 to-indigo-600 text-white hover:brightness-105'
+                    ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
+                    : 'bg-[#059669] hover:bg-[#047857] text-white'
                 }`}
                 title="Realisasi Pembangunan Fisik & Sarpras"
               >
@@ -304,7 +302,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('kunjungan')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'kunjungan' ? 'text-emerald-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'kunjungan' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <div className="relative">
@@ -319,7 +317,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('riwayat')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'riwayat' ? 'text-blue-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'riwayat' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <div className="relative">
@@ -339,7 +337,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('dashboard_kasi')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'dashboard_kasi' ? 'text-amber-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'dashboard_kasi' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <Award className={`w-5 h-5 ${activeTab === 'dashboard_kasi' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
@@ -352,10 +350,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 id="btn-mobile-nav-posko-center"
                 type="button"
                 onClick={() => onSelectTab('jadwal_posko')}
-                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 cursor-pointer border-2 border-white ${
+                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white ${
                   activeTab === 'jadwal_posko'
-                    ? 'bg-gradient-to-tr from-amber-700 to-orange-600 text-white ring-2 ring-amber-500 ring-offset-2'
-                    : 'bg-gradient-to-tr from-amber-600 to-orange-500 text-white hover:brightness-105'
+                    ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
+                    : 'bg-[#059669] hover:bg-[#047857] text-white'
                 }`}
                 title="Jadwal Posko Trantibum, Banjir & Kebersihan"
               >
@@ -369,7 +367,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('riwayat')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'riwayat' ? 'text-amber-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'riwayat' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <div className="relative">
@@ -389,7 +387,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('monitoring')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'monitoring' ? 'text-amber-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'monitoring' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <div className="relative">
@@ -404,10 +402,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 id="btn-mobile-nav-absensi-center"
                 type="button"
                 onClick={() => onSelectTab('absensi_kepling')}
-                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 cursor-pointer border-2 border-white ${
+                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white ${
                   activeTab === 'absensi_kepling'
-                    ? 'bg-gradient-to-tr from-teal-800 to-emerald-700 text-white ring-2 ring-teal-500 ring-offset-2'
-                    : 'bg-gradient-to-tr from-teal-700 to-emerald-600 text-white hover:brightness-105'
+                    ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
+                    : 'bg-[#059669] hover:bg-[#047857] text-white'
                 }`}
                 title="Absensi Kepala Lingkungan (PDF)"
               >
@@ -421,7 +419,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('rekap_pbb')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'rekap_pbb' ? 'text-emerald-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'rekap_pbb' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <Landmark className={`w-5 h-5 ${activeTab === 'rekap_pbb' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
@@ -433,7 +431,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               onClick={() => onSelectTab('capaian_admin')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'capaian_admin' ? 'text-amber-700 font-extrabold' : 'text-slate-500 hover:text-slate-800'
+                activeTab === 'capaian_admin' ? 'text-[#059669] font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <Trophy className={`w-5 h-5 ${activeTab === 'capaian_admin' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
@@ -452,7 +450,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 onClick={() => onSelectTab('kunjungan')}
                 className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
                   activeTab === 'kunjungan'
-                    ? 'text-emerald-700 font-extrabold'
+                    ? 'text-[#059669] font-bold'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -471,7 +469,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 onClick={() => onSelectTab('monitoring')}
                 className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
                   activeTab === 'monitoring'
-                    ? 'text-amber-700 font-extrabold'
+                    ? 'text-[#059669] font-bold'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -489,10 +487,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 id="btn-mobile-nav-lapor-center"
                 type="button"
                 onClick={() => onSelectTab('form')}
-                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 cursor-pointer border-2 border-white ${
+                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white ${
                   activeTab === 'form'
-                    ? 'bg-gradient-to-tr from-emerald-700 to-teal-600 text-white ring-2 ring-emerald-500 ring-offset-2'
-                    : 'bg-gradient-to-tr from-amber-500 to-emerald-600 text-white hover:brightness-105'
+                    ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
+                    : 'bg-[#059669] hover:bg-[#047857] text-white'
                 }`}
                 title="Formulir Laporan Harian Kepling"
               >
@@ -507,7 +505,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               onClick={() => onSelectTab('rekap_pbb')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
                 activeTab === 'rekap_pbb'
-                  ? 'text-emerald-700 font-extrabold'
+                  ? 'text-[#059669] font-bold'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
@@ -525,7 +523,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 onClick={() => onSelectTab('capaian')}
                 className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
                   activeTab === 'capaian'
-                    ? 'text-emerald-700 font-extrabold'
+                    ? 'text-[#059669] font-bold'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -541,7 +539,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 onClick={() => onSelectTab('capaian_admin')}
                 className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
                   activeTab === 'capaian_admin'
-                    ? 'text-amber-700 font-extrabold'
+                    ? 'text-[#059669] font-bold'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >

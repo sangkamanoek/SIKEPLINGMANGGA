@@ -196,7 +196,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
           isCollapsed ? 'justify-center px-0' : ''
         } ${
           isActive
-            ? 'bg-teal-50/90 text-teal-800 font-semibold'
+            ? 'bg-emerald-50 text-[#059669] font-semibold'
             : 'text-slate-600 font-medium hover:text-slate-900 hover:bg-slate-50/90'
         }`}
         title={isCollapsed ? label : undefined}
@@ -204,12 +204,12 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
         {isActive && (
           <span
             aria-hidden="true"
-            className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-[#0F766E]"
+            className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-[#059669]"
           />
         )}
         <Icon
           className={`w-4 h-4 shrink-0 transition-colors ${
-            isActive ? 'text-[#0F766E]' : 'text-slate-400 group-hover:text-slate-700'
+            isActive ? 'text-[#059669]' : 'text-slate-400 group-hover:text-slate-700'
           }`}
         />
         {!isCollapsed && <span className="truncate flex-1 text-left leading-snug">{label}</span>}
@@ -266,7 +266,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
       <div className="min-h-14 px-3.5 pt-[calc(env(safe-area-inset-top)+1rem)] pb-3 md:pt-0 md:pb-0 md:h-14 flex items-center justify-between gap-2 border-b border-slate-200/80 shrink-0">
         {!collapsedMode ? (
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200/80 p-1 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 p-1 flex items-center justify-center shrink-0">
               <BrandLogo size="xs" />
             </div>
             <div className="min-w-0">
@@ -279,7 +279,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
             </div>
           </div>
         ) : (
-          <div className="mx-auto w-8 h-8 rounded-xl bg-teal-50 border border-teal-200/80 p-1 flex items-center justify-center">
+          <div className="mx-auto w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 p-1 flex items-center justify-center">
             <BrandLogo size="xs" />
           </div>
         )}

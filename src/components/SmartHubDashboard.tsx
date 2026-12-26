@@ -1261,56 +1261,53 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto px-1 animate-fade-in">
-      {/* Top Executive Banner */}
+      {/* Compact White Header Card — Clean Light Civic */}
       {isAdmin ? (
-        <div className="rounded-2xl py-4 px-5 sm:px-6 bg-gradient-to-r from-slate-900 via-teal-950 to-teal-900 text-white border border-teal-900/60 shadow-sm relative">
-          {/* Subtle decorative highlight clipped inside its own layer so dropdown never clips */}
-          <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none">
-            <div className="absolute -right-10 -top-12 w-56 h-56 bg-teal-400/10 rounded-full blur-2xl" />
-          </div>
-
-          <div className="relative z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-base sm:text-lg font-bold tracking-tight text-white leading-snug">
-                  Selamat Datang, <span className="text-teal-300">{activeAccount.nama}</span>
-                </h2>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-200 whitespace-nowrap">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-                  </span>
-                  <span>Firestore Realtime Aktif</span>
-                </span>
-              </div>
-              <p className="text-xs text-slate-300/90 font-medium truncate">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
+          {/* Row 1: Title + Subtitle */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight leading-snug truncate">
+                Selamat Datang, <span className="text-[#059669]">{activeAccount.nama}</span>
+              </h2>
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
                 SI-MANGGA · {activeAccount.jabatan} · Kelurahan Mangga, Medan Tuntungan
               </p>
             </div>
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700 whitespace-nowrap shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#059669]" />
+              <span>Realtime Aktif</span>
+            </span>
+          </div>
 
-            {/* Consolidated Glass Dropdown: Utilitas & Sistem */}
-            <div ref={utilityMenuRef} className="relative shrink-0 self-start sm:self-center">
+          {/* Row 2: Single-line Action Bar */}
+          <div className="flex items-center gap-2 mt-3">
+            <button
+              type="button"
+              onClick={handleSyncFirestore}
+              disabled={isSyncingFirestore}
+              className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncingFirestore ? 'animate-spin' : ''}`} />
+              <span>{isSyncingFirestore ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}</span>
+            </button>
+
+            <div ref={utilityMenuRef} className="relative">
               <button
                 type="button"
                 onClick={() => setIsUtilityMenuOpen((prev) => !prev)}
                 aria-expanded={isUtilityMenuOpen}
                 aria-haspopup="menu"
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white text-xs font-semibold transition-all cursor-pointer whitespace-nowrap"
+                className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
-                {isSyncingFirestore || isPullingCloud ? (
-                  <RefreshCw className="w-3.5 h-3.5 text-teal-200 animate-spin shrink-0" />
+                {isPullingCloud ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-[#059669] animate-spin shrink-0" />
                 ) : (
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-200 shrink-0" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                 )}
-                <span>
-                  {isSyncingFirestore
-                    ? 'Menyinkronkan...'
-                    : isPullingCloud
-                    ? 'Menarik Data...'
-                    : 'Utilitas & Sistem'}
-                </span>
+                <span>{isPullingCloud ? 'Menarik...' : 'Aksi'}</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-teal-200 transition-transform duration-200 ${
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
                     isUtilityMenuOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -1319,48 +1316,29 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               {isUtilityMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl bg-white text-slate-800 shadow-xl border border-slate-200/90 p-2 z-50 space-y-1 animate-fade-in"
+                  className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 sm:w-80 rounded-xl bg-white text-slate-800 shadow-lg border border-slate-200 p-1.5 z-40 space-y-1 animate-fade-in"
                 >
-                  <div className="px-2.5 pt-1 pb-1.5 border-b border-slate-100">
+                  <div className="px-2.5 pt-1 pb-1 border-b border-slate-100">
                     <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                      Sinkronisasi &amp; Cloud
+                      Sinkronisasi &amp; Sistem
                     </p>
                   </div>
 
-                  {/* 1. Sinkronkan Data */}
-                  <button
-                    type="button"
-                    disabled={isSyncingFirestore}
-                    onClick={() => {
-                      setIsUtilityMenuOpen(false);
-                      handleSyncFirestore();
-                    }}
-                    className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingFirestore ? 'animate-spin' : ''}`} />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-800">Sinkronkan Data ke Cloud</p>
-                      <p className="text-[11px] text-slate-500 truncate">Unggah &amp; segarkan laporan Firestore</p>
-                    </div>
-                  </button>
-
-                  {/* 2. Tarik Data dari Cloud */}
+                  {/* 1. Tarik Data dari Cloud */}
                   {confirmPullCloud ? (
-                    <div className="px-2.5 py-2 rounded-xl bg-indigo-50/80 border border-indigo-200 space-y-2">
-                      <p className="text-[11px] font-semibold text-indigo-950">
+                    <div className="px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 space-y-2">
+                      <p className="text-[11px] font-semibold text-emerald-950">
                         Tarik seluruh data terbaru dari server Cloud?
                       </p>
                       {pullProgressMsg && (
-                        <p className="text-[10.5px] text-indigo-700 truncate">{pullProgressMsg}</p>
+                        <p className="text-[10.5px] text-emerald-700 truncate">{pullProgressMsg}</p>
                       )}
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={handlePullCloudFromMenu}
                           disabled={isPullingCloud}
-                          className="flex-1 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          className="flex-1 h-7 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                         >
                           {isPullingCloud ? 'Menarik...' : 'Ya, Tarik Data'}
                         </button>
@@ -1378,9 +1356,9 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                       type="button"
                       disabled={isPullingCloud}
                       onClick={() => setConfirmPullCloud(true)}
-                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      <span className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                      <span className="w-7 h-7 rounded-lg bg-emerald-50 text-[#059669] flex items-center justify-center shrink-0">
                         <DownloadCloud className="w-3.5 h-3.5" />
                       </span>
                       <div className="min-w-0">
@@ -1390,16 +1368,16 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                     </button>
                   )}
 
-                  {/* 3. Siapkan Indeks Firestore */}
+                  {/* 2. Siapkan Indeks Firestore */}
                   <button
                     type="button"
                     onClick={() => {
                       setIsUtilityMenuOpen(false);
                       setIsIndexModalOpen(true);
                     }}
-                    className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
                   >
-                    <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                    <span className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
                       <Database className="w-3.5 h-3.5" />
                     </span>
                     <div className="min-w-0">
@@ -1408,54 +1386,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                     </div>
                   </button>
 
-                  <div className="px-2.5 pt-2 pb-1 border-t border-slate-100">
-                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                      Pemeliharaan &amp; Bantuan
-                    </p>
-                  </div>
-
-                  {/* 4. Bersihkan Memori */}
-                  {confirmCleanMemory ? (
-                    <div className="px-2.5 py-2 rounded-xl bg-rose-50/90 border border-rose-200 space-y-2">
-                      <p className="text-[11px] font-semibold text-rose-900">
-                        Bersihkan cache sementara browser sekarang?
-                      </p>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={handleCleanBrowserMemory}
-                          disabled={isCleaningMemory}
-                          className="flex-1 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
-                        >
-                          Ya, Bersihkan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmCleanMemory(false)}
-                          className="px-2.5 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-semibold cursor-pointer"
-                        >
-                          Batal
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={isCleaningMemory}
-                      onClick={() => setConfirmCleanMemory(true)}
-                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-800">Bersihkan Memori</p>
-                        <p className="text-[11px] text-slate-500 truncate">Ringankan cache sementara perangkat</p>
-                      </div>
-                    </button>
-                  )}
-
-                  {/* 5. Info Update */}
+                  {/* 3. Info Update */}
                   {onOpenUpdateModal && (
                     <button
                       type="button"
@@ -1463,9 +1394,9 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                         setIsUtilityMenuOpen(false);
                         onOpenUpdateModal();
                       }}
-                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
                     >
-                      <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                      <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
                         <Sparkles className="w-3.5 h-3.5" />
                       </span>
                       <div className="min-w-0">
@@ -1475,36 +1406,36 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                     </button>
                   )}
 
-                  {/* 6. Panduan */}
+                  {/* 4. Panduan */}
                   <button
                     type="button"
                     onClick={() => {
                       setIsUtilityMenuOpen(false);
                       onOpenPPTModal();
                     }}
-                    className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
                   >
-                    <span className="w-7 h-7 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                    <span className="w-7 h-7 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
                       <HelpCircle className="w-3.5 h-3.5" />
                     </span>
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-slate-800">Panduan</p>
-                      <p className="text-[11px] text-slate-500 truncate">Materi &amp; petunjuk penggunaan SI-MANGGA</p>
+                      <p className="text-[11px] text-slate-500 truncate">Materi &amp; petunjuk SI-MANGGA</p>
                     </div>
                   </button>
 
-                  {/* 7. Layout Mode Switcher */}
-                  <div className="px-2.5 pt-2 pb-1 border-t border-slate-100 space-y-1.5">
+                  {/* 5. Layout Mode Switcher */}
+                  <div className="px-2.5 pt-2 pb-1.5 border-t border-slate-100 space-y-1.5">
                     <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
                       Mode Tata Letak Ringkasan
                     </p>
-                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100">
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100">
                       <button
                         type="button"
                         onClick={() => handleStyleChange('consolidated')}
-                        className={`py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                           dashboardStyle === 'consolidated'
-                            ? 'bg-white text-teal-800 shadow-2xs'
+                            ? 'bg-white text-[#059669] shadow-xs'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
@@ -1513,15 +1444,58 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                       <button
                         type="button"
                         onClick={() => handleStyleChange('classic')}
-                        className={`py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                           dashboardStyle === 'classic'
-                            ? 'bg-white text-teal-800 shadow-2xs'
+                            ? 'bg-white text-[#059669] shadow-xs'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         Klasik
                       </button>
                     </div>
+                  </div>
+
+                  {/* 6. Destructive Action: Bersihkan Memori */}
+                  <div className="pt-1 border-t border-slate-100">
+                    {confirmCleanMemory ? (
+                      <div className="px-2.5 py-2 rounded-lg bg-rose-50 border border-rose-200 space-y-2">
+                        <p className="text-[11px] font-semibold text-rose-900">
+                          Bersihkan cache sementara browser sekarang?
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleCleanBrowserMemory}
+                            disabled={isCleaningMemory}
+                            className="flex-1 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Ya, Bersihkan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCleanMemory(false)}
+                            className="px-2.5 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isCleaningMemory}
+                        onClick={() => setConfirmCleanMemory(true)}
+                        className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50 text-rose-600"
+                      >
+                        <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-rose-600">Bersihkan Memori</p>
+                          <p className="text-[11px] text-rose-500/80 truncate">Ringankan cache sementara perangkat</p>
+                        </div>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1534,116 +1508,153 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           />
         </div>
       ) : (
-        <div className="bg-slate-900 text-white rounded-xl p-5 sm:p-6 border border-slate-800 shadow-xs relative overflow-hidden">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-950/70 border border-emerald-800/80 px-2 py-0.5 rounded">
-                  Pusat Kendali Eksekutif
-                </span>
-                <span className="text-slate-400 text-xs">·</span>
-                <span className="text-slate-300 text-xs font-semibold">
-                  {activeAccount.jabatan}
-                </span>
-
-                {/* Layout Mode Toggler */}
-                <div className="inline-flex bg-slate-950 p-0.5 rounded border border-slate-800 text-[10px] font-bold sm:ml-2">
-                  <button
-                    type="button"
-                    onClick={() => handleStyleChange('consolidated')}
-                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                      dashboardStyle === 'consolidated'
-                        ? 'bg-emerald-600 text-white font-bold'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                    title="Gaya dashboard bento modern terstruktur"
-                  >
-                    Terkonsolidasi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleStyleChange('classic')}
-                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                      dashboardStyle === 'classic'
-                        ? 'bg-slate-800 text-slate-200'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                    title="Gaya dashboard menu klasik"
-                  >
-                    Klasik
-                  </button>
-                </div>
-              </div>
-
-              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-                Selamat Datang, <span className="text-emerald-400 font-extrabold">{activeAccount.nama}</span>
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
+          {/* Row 1: Title + Role Badge */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight leading-snug truncate">
+                Halo, <span className="text-[#059669]">{activeAccount.nama}</span>
               </h2>
-              <p className="text-xs sm:text-sm text-slate-300 font-medium max-w-2xl">
-                SI-MANGGA • Sistem Informasi &amp; Administrasi Kelurahan Mangga.
-                {isKepling && ` Melayani warga di ${activeAccount.lingkungan ? (activeAccount.lingkungan.startsWith('Lingkungan') ? activeAccount.lingkungan : `Lingkungan ${activeAccount.lingkungan}`) : 'wilayah tugas'}, Kec. Medan Tuntungan.`}
-                {isKasi && ' Dashboard Kasi Sektoral. Evaluasi, verifikasi, dan pantau capaian kinerja bidang Anda.'}
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
+                SI-MANGGA · {activeAccount.jabatan}
+                {isKepling && ` · ${activeAccount.lingkungan ? (activeAccount.lingkungan.startsWith('Lingkungan') ? activeAccount.lingkungan : `Lingkungan ${activeAccount.lingkungan}`) : 'Wilayah Tugas'}`}
+                {isKasi && ' · Dashboard Kasi Sektoral'}
               </p>
             </div>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700 whitespace-nowrap shrink-0">
+              {activeAccount.jabatan}
+            </span>
+          </div>
 
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 w-full md:w-auto shrink-0">
-              {onOpenUpdateModal && (
-                <button
-                  type="button"
-                  onClick={onOpenUpdateModal}
-                  className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-900/90 hover:bg-slate-800 border border-emerald-500/50 text-amber-300 text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer group whitespace-nowrap"
-                  title="Lihat informasi pembaruan versi & fitur terkini aplikasi"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-300 group-hover:rotate-12 transition-transform shrink-0" />
-                  <span>Info Update</span>
-                </button>
-              )}
+          {/* Row 2: Single-line Action Bar */}
+          <div className="flex items-center gap-2 mt-3">
+            <button
+              type="button"
+              onClick={handleSyncFirestore}
+              disabled={isSyncingFirestore}
+              className="bg-[#059669] hover:bg-[#047857] text-white h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
+              title="Sinkronkan seluruh data laporan harian ke Cloud Firestore"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncingFirestore ? 'animate-spin' : ''}`} />
+              <span>{isSyncingFirestore ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
+            </button>
+
+            <div ref={utilityMenuRef} className="relative">
               <button
                 type="button"
-                onClick={handleSyncFirestore}
-                disabled={isSyncingFirestore}
-                className="flex items-center justify-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                title="Sinkronkan seluruh data laporan harian ke Cloud Firestore"
+                onClick={() => setIsUtilityMenuOpen((prev) => !prev)}
+                aria-expanded={isUtilityMenuOpen}
+                aria-haspopup="menu"
+                className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
-                <RefreshCw className={`w-4 h-4 text-indigo-200 shrink-0 ${isSyncingFirestore ? 'animate-spin' : ''}`} />
-                <span>{isSyncingFirestore ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>Aksi</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                    isUtilityMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
-              {confirmCleanMemory ? (
-                <div className="flex items-center gap-1.5 bg-slate-800 border border-rose-500/60 rounded-xl px-2.5 py-1.5 col-span-2 sm:col-span-1">
-                  <span className="text-[11px] font-bold text-rose-200 whitespace-nowrap">Bersihkan cache?</span>
-                  <button
-                    type="button"
-                    onClick={handleCleanBrowserMemory}
-                    className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
-                  >
-                    Ya
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmCleanMemory(false)}
-                    className="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmCleanMemory(true)}
-                  disabled={isCleaningMemory}
-                  className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-rose-300 border border-slate-700 hover:border-rose-500/50 text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  title="Bersihkan memori & cache sementara browser HP/komputer yang memperlambat sistem"
+
+              {isUtilityMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-64 sm:w-72 rounded-xl bg-white text-slate-800 shadow-lg border border-slate-200 p-1.5 z-40 space-y-1 animate-fade-in"
                 >
-                  <Trash2 className="w-4 h-4 text-rose-400 shrink-0" />
-                  <span>{isCleaningMemory ? 'Membersihkan...' : 'Bersihkan Memori'}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUtilityMenuOpen(false);
+                      onOpenPPTModal();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <HelpCircle className="w-4 h-4 text-[#059669] shrink-0" />
+                    <span className="text-xs font-semibold text-slate-700">Panduan Aplikasi</span>
+                  </button>
+
+                  {onOpenUpdateModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUtilityMenuOpen(false);
+                        onOpenUpdateModal();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-700">Info Update</span>
+                    </button>
+                  )}
+
+                  <div className="px-2 py-2 border-t border-slate-100 space-y-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Mode Tata Letak
+                    </p>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => handleStyleChange('consolidated')}
+                        className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                          dashboardStyle === 'consolidated'
+                            ? 'bg-white text-[#059669] shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Terkonsolidasi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStyleChange('classic')}
+                        className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                          dashboardStyle === 'classic'
+                            ? 'bg-white text-[#059669] shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Klasik
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pt-1 border-t border-slate-100">
+                    {confirmCleanMemory ? (
+                      <div className="px-2.5 py-2 rounded-lg bg-rose-50 border border-rose-200 space-y-2">
+                        <p className="text-[11px] font-semibold text-rose-900">Bersihkan cache sementara?</p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleCleanBrowserMemory}
+                            className="flex-1 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Ya, Bersihkan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCleanMemory(false)}
+                            className="px-2.5 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCleanMemory(true)}
+                        disabled={isCleaningMemory}
+                        className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-50 text-left flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50 text-rose-600"
+                        title="Bersihkan memori & cache sementara browser HP/komputer yang memperlambat sistem"
+                      >
+                        <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span className="text-xs font-semibold text-rose-600">
+                          {isCleaningMemory ? 'Membersihkan...' : 'Bersihkan Memori'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               )}
-              <button
-                onClick={onOpenPPTModal}
-                className="flex items-center justify-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold rounded-xl transition-all shadow-md cursor-pointer whitespace-nowrap"
-              >
-                <HelpCircle className="w-4 h-4 shrink-0" />
-                <span>Panduan</span>
-              </button>
             </div>
           </div>
         </div>
@@ -1653,8 +1664,8 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         <div
           className={`rounded-xl px-4 py-3 text-xs font-bold flex items-center justify-between gap-2 border ${
             hubNotice.type === 'success'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-rose-50 border-rose-300 text-rose-900'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
           }`}
         >
           <span>{hubNotice.msg}</span>
@@ -1668,7 +1679,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         </div>
       )}
 
-      {/* Panel Ringkasan Status Sinkronisasi Real-Time (Hanya untuk non-Super Admin; Super Admin sudah terintegrasi di dropdown Utilitas & Sistem) */}
+      {/* Panel Ringkasan Status Sinkronisasi Real-Time (Hanya untuk non-Super Admin; Super Admin sudah terintegrasi di dropdown Aksi) */}
       {!isAdmin && (
         <RealtimeSyncStatusPanel
           isGoogleConnected={isGoogleConnected}
@@ -1687,27 +1698,27 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
         />
       )}
 
-      {/* 4 KARTU KPI RINGKASAN EKSEKUTIF LURAH (SUPER ADMIN) */}
+      {/* 4 KARTU KPI RINGKASAN EKSEKUTIF LURAH (SUPER ADMIN) — 2x2 ABOVE THE FOLD */}
       {isAdmin && (
-        <section aria-label="Ringkasan KPI Harian Lurah" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <section aria-label="Ringkasan KPI Harian Lurah" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <button
             type="button"
             onClick={() => onNavigate('layanan_warga')}
-            className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-300 hover:shadow-sm transition-all text-left cursor-pointer group flex flex-col justify-between gap-3"
+            className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs hover:border-emerald-300 transition-all text-left cursor-pointer group flex flex-col justify-between gap-2"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500">Antrean Surat Keterangan</span>
-              <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 border border-sky-100 flex items-center justify-center shrink-0">
+              <span className="text-xs font-medium text-slate-500 truncate">Antrean Surat</span>
+              <span className="w-8 h-8 rounded-lg bg-sky-50 text-sky-700 border border-sky-100 flex items-center justify-center shrink-0">
                 <ClipboardList className="w-4 h-4" />
               </span>
             </div>
             <div>
-              <p className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight leading-none">
+              <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums tracking-tight leading-none mt-1">
                 {pendingSuratCount}
               </p>
-              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-slate-500">
-                <span className="truncate">Menunggu verifikasi &amp; terbit</span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+              <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <span className="truncate">Menunggu verifikasi</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#059669] group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
             </div>
           </button>
@@ -1715,21 +1726,21 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           <button
             type="button"
             onClick={() => onNavigate('layanan_warga')}
-            className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-300 hover:shadow-sm transition-all text-left cursor-pointer group flex flex-col justify-between gap-3"
+            className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs hover:border-emerald-300 transition-all text-left cursor-pointer group flex flex-col justify-between gap-2"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500">Pengaduan Warga Aktif</span>
-              <span className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-100 flex items-center justify-center shrink-0">
+              <span className="text-xs font-medium text-slate-500 truncate">Aduan Aktif</span>
+              <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 flex items-center justify-center shrink-0">
                 <MessageSquareWarning className="w-4 h-4" />
               </span>
             </div>
             <div>
-              <p className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight leading-none">
+              <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums tracking-tight leading-none mt-1">
                 {activeAduanCount}
               </p>
-              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-slate-500">
-                <span className="truncate">Aduan diterima / diproses</span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+              <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <span className="truncate">Diterima / diproses</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#059669] group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
             </div>
           </button>
@@ -1737,21 +1748,21 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           <button
             type="button"
             onClick={() => onNavigate('umkm_admin')}
-            className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-300 hover:shadow-sm transition-all text-left cursor-pointer group flex flex-col justify-between gap-3"
+            className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs hover:border-emerald-300 transition-all text-left cursor-pointer group flex flex-col justify-between gap-2"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500">Verifikasi UMKM Menunggu</span>
-              <span className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 border border-teal-100 flex items-center justify-center shrink-0">
+              <span className="text-xs font-medium text-slate-500 truncate">UMKM Menunggu</span>
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 text-[#059669] border border-emerald-100 flex items-center justify-center shrink-0">
                 <Store className="w-4 h-4" />
               </span>
             </div>
             <div>
-              <p className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight leading-none">
+              <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums tracking-tight leading-none mt-1">
                 {pendingUmkmCount}
               </p>
-              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-slate-500">
-                <span className="truncate tabular-nums">{approvedUmkmCount} toko UMKM tayang</span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+              <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <span className="truncate tabular-nums">{approvedUmkmCount} toko tayang</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#059669] group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
             </div>
           </button>
@@ -1759,23 +1770,23 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           <button
             type="button"
             onClick={() => onNavigate('monitoring')}
-            className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-teal-300 hover:shadow-sm transition-all text-left cursor-pointer group flex flex-col justify-between gap-3"
+            className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs hover:border-emerald-300 transition-all text-left cursor-pointer group flex flex-col justify-between gap-2"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500">Laporan Kepling Hari Ini</span>
-              <span className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
+              <span className="text-xs font-medium text-slate-500 truncate">Laporan Hari Ini</span>
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 text-[#059669] border border-emerald-100 flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-4 h-4" />
               </span>
             </div>
             <div>
-              <p className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight leading-none">
+              <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums tracking-tight leading-none mt-1">
                 {todayReportsCount}
               </p>
-              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-slate-500">
+              <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
                 <span className="truncate tabular-nums">
-                  {uniqueKeplingsWithReportsToday}/24 Kepling · {todayApelCount} hadir apel
+                  {uniqueKeplingsWithReportsToday}/24 Kepling · {todayApelCount} apel
                 </span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#059669] group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
             </div>
           </button>
