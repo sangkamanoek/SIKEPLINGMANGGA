@@ -43,6 +43,7 @@ import {
   subscribeKegiatanKelurahan,
 } from '../lib/galeriKegiatanService';
 import { StoreLinkIcon } from './StoreLinkIcon';
+import { formatJudulKegiatan } from './GaleriKegiatanSection';
 
 interface GaleriKegiatanPanelProps {
   currentUser: UserAccount;
@@ -232,7 +233,9 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
       setErrorMsg('Minimal 1 foto kegiatan wajib diunggah.');
       return;
     }
-    if (!judul.trim()) {
+    const formattedJudul = formatJudulKegiatan(judul);
+    setJudul(formattedJudul);
+    if (!formattedJudul) {
       setErrorMsg('Judul kegiatan wajib diisi.');
       return;
     }
@@ -257,7 +260,7 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
       id: editingItem
         ? editingItem.id
         : `keg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      judul: judul.trim(),
+      judul: formattedJudul,
       tanggal: tanggal.trim(),
       kategori,
       keterangan: desc,
@@ -565,6 +568,7 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
                   type="text"
                   value={judul}
                   onChange={(e) => setJudul(e.target.value)}
+                  onBlur={() => setJudul((prev) => formatJudulKegiatan(prev))}
                   placeholder="Contoh: Gotong Royong Pembersihan Drainase Lingkungan VI"
                   required
                   maxLength={250}

@@ -1,11 +1,15 @@
 /**
  * GaleriKegiatanSection.tsx
  * Seksi "Galeri Kegiatan Kelurahan Mangga" pada halaman Beranda publik (`/`).
- * Menampilkan maksimal 6 kegiatan terbaru langsung dari Firestore koleksi `kegiatan_kelurahan`
- * dengan dukungan 1–6 foto per kegiatan, badge jumlah foto, serta modal galeri/lightbox interaktif.
+ * Menggabungkan secara otomatis seluruh dokumentasi berfoto dari 4 sumber koleksi Firestore:
+ *  - `kegiatan_kelurahan`   -> Kelurahan (badge Emerald)
+ *  - `realisasi_pembangunan` -> Pembangunan (badge Biru)
+ *  - `pkk_kegiatan`         -> TP PKK (badge Rose/Pink lembut)
+ *  - `pkk_posyandu_reports` (+ `pkk_posyandu` bila berfoto) -> Posyandu (badge Teal/Cyan lembut)
+ * Hanya menampilkan informasi publik umum tanpa data pribadi warga/balita/ibu hamil maupun data keuangan internal.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   Calendar,
@@ -16,67 +20,690 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  MapPin,
 } from 'lucide-react';
+import { collection, getDocs } from 'firebase/firestore';
+import {
+  db,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExhaustedError,
+  markFirestoreQuotaExhausted,
+} from '../lib/firebase';
 import { KegiatanKelurahanItem } from '../types';
 import {
   INSTAGRAM_KELURAHAN_URL,
-  formatTanggalKegiatan,
   getKegiatanDescription,
   getKegiatanInstagramUrl,
   getKegiatanPhotos,
   subscribeKegiatanKelurahan,
 } from '../lib/galeriKegiatanService';
+import { ROMAN_NUMERALS } from '../data/keplingList';
 import { StoreLinkIcon } from './StoreLinkIcon';
 
-function getShortCategoryLabel(kategori: string): string {
-  switch (kategori) {
-    case 'Pelayanan Publik':
-      return 'Pelayanan';
-    case 'Posyandu & Kesehatan':
-      return 'Posyandu';
-    case 'Keamanan / Trantibum':
-      return 'Trantibum';
+type GaleriSource = 'Kelurahan' | 'Pembangunan' | 'TP PKK' | 'Posyandu';
+type GaleriFilter = 'Semua' | GaleriSource;
+
+interface GaleriItemNormalized {
+  id: string;
+  sumber: GaleriSource;
+  badgeLabel: string;
+  judul: string;
+  tanggal: string;
+  timestampMs: number;
+  createdAtMs: number;
+  keterangan: string;
+  lokasi: string;
+  photos: string[];
+  linkInstagram: string;
+}
+
+const FILTER_OPTIONS: GaleriFilter[] = [
+  'Semua',
+  'Kelurahan',
+  'Pembangunan',
+  'TP PKK',
+  'Posyandu',
+];
+
+const CONJUNCTION_LOWERCASE_SET = new Set([
+  'di', 'ke', 'dari', 'dan', 'atau', 'yang', 'untuk', 'pada',
+  'dalam', 'dengan', 'serta', 'oleh', 'bagi', 'se',
+]);
+
+const UPPERCASE_ABBR_SET = new Set([
+  'PKK', 'TP', 'LPM', 'PBB', 'PBB-P2', 'SPPT', 'UMKM', 'KTP', 'KK', 'NIK',
+  'SKTM', 'IKD', 'RT', 'RW', 'ASN', 'PNS', 'TNI', 'POLRI', 'APBD', 'RKPD',
+  'OPD', 'SOP', 'PAUD', 'SD', 'SMP', 'SMA', 'SMK', 'RSUD', 'BPJS', 'PKH',
+  'BLT', 'DBD', 'CCTV', 'GPS', 'WIB', 'HUT', 'RI', 'NKRI', 'DPRD', 'WA',
+  'IG', 'PDF', 'BBM', 'MTQ', 'STQ', 'PHBI', 'K3', 'P3K', 'KUA', 'BUMN',
+  'BUMD', 'SI-MANGGA', 'PPKM', 'BKM', 'UP2K', 'BKB', 'BKR', 'BKL', 'PIK-R',
+  // Angka Romawi Lingkungan I s.d. XXIV
+  'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
+  'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX',
+  'XXI', 'XXII', 'XXIII', 'XXIV',
+]);
+
+/**
+ * Format judul kegiatan ke Proper Case dengan singkatan resmi & angka Romawi I–XXIV kapital
+ * serta kata hubung huruf kecil (kecuali kata pertama).
+ */
+export function formatJudulKegiatan(raw: string): string {
+  const normalized = String(raw || '').trim().toLowerCase();
+  if (!normalized) return '';
+
+  const tokens = normalized.split(/\s+/);
+  return tokens
+    .map((token, idx) => {
+      const m = /^([("'[{]+)?(.*?)([)"'\]}.,:;!?]+)?$/.exec(token);
+      const lead = m?.[1] || '';
+      const core = m?.[2] || '';
+      const trail = m?.[3] || '';
+      if (!core) return token;
+
+      const upperCore = core.toUpperCase();
+      if (UPPERCASE_ABBR_SET.has(upperCore)) {
+        return `${lead}${upperCore}${trail}`;
+      }
+
+      if (idx > 0 && CONJUNCTION_LOWERCASE_SET.has(core)) {
+        return `${lead}${core}${trail}`;
+      }
+
+      // Tangani kata berstrip (mis. gotong-royong / non-singkatan)
+      if (core.includes('-')) {
+        const parts = core.split('-').map((part) => {
+          const upperPart = part.toUpperCase();
+          if (UPPERCASE_ABBR_SET.has(upperPart)) return upperPart;
+          if (!part) return part;
+          return part.charAt(0).toUpperCase() + part.slice(1);
+        });
+        return `${lead}${parts.join('-')}${trail}`;
+      }
+
+      const proper = core.charAt(0).toUpperCase() + core.slice(1);
+      return `${lead}${proper}${trail}`;
+    })
+    .join(' ');
+}
+
+const BULAN_SHORT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+];
+
+const BULAN_NAME_MAP: Record<string, number> = {
+  jan: 0, januari: 0, january: 0,
+  feb: 1, februari: 1, february: 1,
+  mar: 2, maret: 2, march: 2,
+  apr: 3, april: 3,
+  mei: 4, may: 4,
+  jun: 5, juni: 5, june: 5,
+  jul: 6, juli: 6, july: 6,
+  agu: 7, agt: 7, agustus: 7, aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  okt: 9, oktober: 9, oct: 9, october: 9,
+  nov: 10, november: 10,
+  des: 11, desember: 11, dec: 11, december: 11,
+};
+
+function getSourceBadgeClass(sumber: GaleriSource): string {
+  switch (sumber) {
+    case 'Kelurahan':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
+    case 'Pembangunan':
+      return 'bg-blue-50 text-blue-700 border-blue-200/80';
     case 'TP PKK':
-      return 'PKK';
-    default:
-      return kategori || 'Umum';
+      return 'bg-rose-50 text-rose-700 border-rose-200/80';
+    case 'Posyandu':
+      return 'bg-cyan-50 text-cyan-800 border-cyan-200/80';
   }
 }
 
+function getFilterActiveClass(filter: GaleriFilter): string {
+  switch (filter) {
+    case 'Kelurahan':
+      return 'bg-emerald-600 text-white border-emerald-600 shadow-xs';
+    case 'Pembangunan':
+      return 'bg-blue-600 text-white border-blue-600 shadow-xs';
+    case 'TP PKK':
+      return 'bg-rose-600 text-white border-rose-600 shadow-xs';
+    case 'Posyandu':
+      return 'bg-cyan-700 text-white border-cyan-700 shadow-xs';
+    default:
+      return 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs';
+  }
+}
+
+function isValidPhotoUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const t = url.trim();
+  return (
+    t.length > 10 &&
+    (t.startsWith('data:image/') ||
+      t.startsWith('http://') ||
+      t.startsWith('https://') ||
+      t.startsWith('/'))
+  );
+}
+
+function collectUniquePhotos(candidates: unknown[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of candidates) {
+    if (!isValidPhotoUrl(raw)) continue;
+    const clean = raw.trim();
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function extractPhotoObjUrl(f: any): string {
+  if (typeof f === 'string') return f.trim();
+  if (!f || typeof f !== 'object') return '';
+  return String(f.url || f.src || f.dataUrl || f.base64 || '').trim();
+}
+
+/**
+ * Parser tanggal toleran untuk YYYY-MM-DD, DD/MM/YYYY, ISO string, nama bulan Indonesia,
+ * Date instance, angka epoch, maupun Firestore Timestamp.
+ */
+function parseDateMs(val: unknown): number {
+  if (val === null || val === undefined || val === '') return 0;
+
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    return val < 1e11 ? val * 1000 : val;
+  }
+
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  if (typeof val === 'object') {
+    const obj = val as Record<string, any>;
+    if (typeof obj.toMillis === 'function') {
+      const ms = Number(obj.toMillis());
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    if (typeof obj.toDate === 'function') {
+      const d = obj.toDate();
+      if (d instanceof Date && Number.isFinite(d.getTime())) return d.getTime();
+    }
+    if (typeof obj.seconds === 'number' && Number.isFinite(obj.seconds)) {
+      return obj.seconds * 1000 + Math.floor((Number(obj.nanoseconds) || 0) / 1e6);
+    }
+    return 0;
+  }
+
+  const str = String(val).trim();
+  if (!str) return 0;
+
+  // Format YYYY-MM-DD atau YYYY/MM/DD (aman dari pergeseran timezone)
+  const ymdOnly = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(str);
+  if (ymdOnly) {
+    const y = Number(ymdOnly[1]);
+    const m = Number(ymdOnly[2]) - 1;
+    const d = Number(ymdOnly[3]);
+    const dt = new Date(y, m, d, 0, 0, 0);
+    return Number.isFinite(dt.getTime()) ? dt.getTime() : 0;
+  }
+
+  // Format DD/MM/YYYY atau DD-MM-YYYY
+  const dmyMatch = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(str);
+  if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const m = Number(dmyMatch[2]) - 1;
+    const y = Number(dmyMatch[3]);
+    const dt = new Date(y, m, d, 0, 0, 0);
+    return Number.isFinite(dt.getTime()) ? dt.getTime() : 0;
+  }
+
+  // Format nama bulan Indonesia/Inggris (mendukung awalan hari, mis. "Sabtu, 26 Desember 2026")
+  const withoutWeekday = str.replace(/^[A-Za-zÀ-ÿ]+,\s+/, '').trim();
+  const textMatch = /^(\d{1,2})\s+([A-Za-z]+)\.?\s+(\d{4})$/.exec(withoutWeekday);
+  if (textMatch) {
+    const d = Number(textMatch[1]);
+    const mIdx = BULAN_NAME_MAP[textMatch[2].toLowerCase()];
+    const y = Number(textMatch[3]);
+    if (mIdx !== undefined) {
+      const dt = new Date(y, mIdx, d, 0, 0, 0);
+      return Number.isFinite(dt.getTime()) ? dt.getTime() : 0;
+    }
+  }
+
+  // String ISO / timestamp standar
+  const isoDateOnly = /^(\d{4})-(\d{2})-(\d{2})T/.exec(str);
+  const parsed = Date.parse(str);
+  if (Number.isFinite(parsed)) return parsed;
+
+  if (isoDateOnly) {
+    const dt = new Date(Number(isoDateOnly[1]), Number(isoDateOnly[2]) - 1, Number(isoDateOnly[3]));
+    return Number.isFinite(dt.getTime()) ? dt.getTime() : 0;
+  }
+
+  return 0;
+}
+
+function formatTanggalRapi(rawDate: string, timestampMs: number): string {
+  if (timestampMs > 0) {
+    const dt = new Date(timestampMs);
+    if (Number.isFinite(dt.getTime())) {
+      return `${dt.getDate()} ${BULAN_SHORT[dt.getMonth()]} ${dt.getFullYear()}`;
+    }
+  }
+  return rawDate || '-';
+}
+
+function formatLingkunganRoman(nomor?: unknown, nama?: unknown): string {
+  const cleanNama = typeof nama === 'string' ? nama.trim() : '';
+  if (cleanNama) return cleanNama;
+  const num = Number(nomor);
+  if (Number.isFinite(num) && num >= 1 && num <= 24) {
+    const roman = ROMAN_NUMERALS[num - 1] || String(num);
+    return `Lingkungan ${roman}`;
+  }
+  return '';
+}
+
+function formatJenisPembangunanLabel(jenis?: string): string {
+  switch (jenis) {
+    case 'PERBAIKAN_JALAN':
+      return 'Perbaikan Jalan';
+    case 'PERBAIKAN_DRAINASE':
+      return 'Perbaikan Drainase';
+    case 'PERBAIKAN_LAMPU_LPJU':
+      return 'Perbaikan Lampu LPJU';
+    case 'PENAMBAHAN_TIANG_LPJU':
+      return 'Penambahan Tiang LPJU';
+    case 'PEMASANGAN_PAVING_BLOK':
+      return 'Pemasangan Paving Blok';
+    default:
+      return 'Pembangunan Infrastruktur';
+  }
+}
+
+function formatStatusPembangunanLabel(status?: string): string {
+  switch (status) {
+    case 'SELESAI_100%':
+      return 'Selesai 100%';
+    case 'PROSES_PENGERJAAN':
+      return 'Dalam Pengerjaan';
+    case 'PEMELIHARAAN':
+      return 'Pemeliharaan';
+    case 'USULAN':
+      return 'Usulan';
+    default:
+      return '';
+  }
+}
+
+function getShortKelurahanBadge(kategori?: string): string {
+  switch (kategori) {
+    case 'Pelayanan Publik':
+      return 'Kelurahan · Pelayanan';
+    case 'Gotong Royong':
+      return 'Kelurahan · Gotong Royong';
+    case 'Musrenbang':
+      return 'Kelurahan · Musrenbang';
+    case 'Posyandu & Kesehatan':
+      return 'Kelurahan · Kesehatan';
+    case 'Keamanan / Trantibum':
+      return 'Kelurahan · Trantibum';
+    case 'TP PKK':
+      return 'Kelurahan · TP PKK';
+    default:
+      return 'Kelurahan';
+  }
+}
+
+function resolveBestDate(candidates: unknown[]): { raw: string; timestampMs: number } {
+  for (const val of candidates) {
+    const ms = parseDateMs(val);
+    if (ms > 0) {
+      return {
+        raw: typeof val === 'string' ? val.trim() : '',
+        timestampMs: ms,
+      };
+    }
+  }
+  return { raw: '', timestampMs: 0 };
+}
+
+function normalizeKelurahanDoc(item: KegiatanKelurahanItem): GaleriItemNormalized | null {
+  const photos = collectUniquePhotos(getKegiatanPhotos(item));
+  const { raw, timestampMs } = resolveBestDate([item.tanggal, item.createdAt, item.updatedAt]);
+  return {
+    id: `kelurahan_${item.id}`,
+    sumber: 'Kelurahan',
+    badgeLabel: getShortKelurahanBadge(item.kategori),
+    judul: formatJudulKegiatan(String(item.judul || 'Kegiatan Kelurahan Mangga')),
+    tanggal: formatTanggalRapi(raw, timestampMs),
+    timestampMs,
+    createdAtMs: parseDateMs(item.createdAt || item.updatedAt),
+    keterangan: getKegiatanDescription(item),
+    lokasi: 'Kelurahan Mangga',
+    photos,
+    linkInstagram: getKegiatanInstagramUrl(item),
+  };
+}
+
+function normalizePembangunanDoc(docId: string, raw: Record<string, any>): GaleriItemNormalized | null {
+  const candidates: unknown[] = [];
+  if (Array.isArray(raw.fotoSesudahList)) candidates.push(...raw.fotoSesudahList);
+  candidates.push(raw.fotoSesudahUrl);
+  if (Array.isArray(raw.fotoProsesList)) candidates.push(...raw.fotoProsesList);
+  candidates.push(raw.fotoProsesUrl);
+  if (Array.isArray(raw.fotoSebelumList)) candidates.push(...raw.fotoSebelumList);
+  candidates.push(raw.fotoSebelumUrl);
+
+  const photos = collectUniquePhotos(candidates);
+  if (photos.length === 0) return null;
+
+  const { raw: rawDate, timestampMs } = resolveBestDate([
+    raw.tanggalSelesai,
+    raw.tanggalMulai,
+    raw.createdAt,
+    raw.updatedAt,
+  ]);
+
+  const jenisLabel = formatJenisPembangunanLabel(raw.jenisPembangunan);
+  const statusLabel = formatStatusPembangunanLabel(raw.statusRealisasi);
+  const lingLabel = formatLingkunganRoman(raw.lingkunganNomor, '');
+  const lokasiDetail = String(raw.lokasiDetail || '').trim();
+  const lokasiParts: string[] = [];
+  if (lokasiDetail) lokasiParts.push(lokasiDetail);
+  if (lingLabel && !lokasiDetail.toLowerCase().includes('lingkungan')) {
+    lokasiParts.push(lingLabel);
+  }
+
+  // Privasi publik: hanya info fisik umum (tanpa estimasi/realisasi biaya maupun nama petugas pribadi)
+  const metaParts: string[] = [jenisLabel];
+  if (statusLabel) metaParts.push(statusLabel);
+  const vol = String(raw.volumeRealisasi || '').trim();
+  if (vol && vol !== '-') metaParts.push(`Vol: ${vol}`);
+  const publicNote = String(raw.keterangan || '').trim();
+  const keterangan = publicNote
+    ? `${metaParts.join(' · ')}\n${publicNote}`
+    : metaParts.join(' · ');
+
+  return {
+    id: `pembangunan_${docId}`,
+    sumber: 'Pembangunan',
+    badgeLabel: 'Pembangunan',
+    judul: formatJudulKegiatan(String(raw.namaProyek || jenisLabel)),
+    tanggal: formatTanggalRapi(rawDate, timestampMs),
+    timestampMs,
+    createdAtMs: parseDateMs(raw.createdAt || raw.updatedAt),
+    keterangan,
+    lokasi: lokasiParts.join(' · ') || 'Kelurahan Mangga',
+    photos,
+    linkInstagram: '',
+  };
+}
+
+function normalizePkkKegiatanDoc(docId: string, raw: Record<string, any>): GaleriItemNormalized | null {
+  const rawFotos = Array.isArray(raw.fotoDokumentasi) ? raw.fotoDokumentasi : [];
+  const photos = collectUniquePhotos(rawFotos.map(extractPhotoObjUrl));
+  if (photos.length === 0) return null;
+
+  const { raw: rawDate, timestampMs } = resolveBestDate([
+    raw.tanggal,
+    raw.createdAt,
+    raw.updatedAt,
+  ]);
+
+  const lokasiRaw = String(raw.lokasi || '').trim();
+  const lingLabel = formatLingkunganRoman(raw.lingkunganNomor, raw.lingkunganNama);
+  const lokasiParts: string[] = [];
+  if (lokasiRaw) lokasiParts.push(lokasiRaw);
+  if (lingLabel && !lokasiRaw.toLowerCase().includes(lingLabel.toLowerCase())) {
+    lokasiParts.push(lingLabel);
+  }
+
+  // Privasi publik: tampilkan uraian kegiatan umum saja tanpa nama pelapor/data internal
+  const kategori = String(raw.kategoriProgram || '').trim();
+  const uraian = String(raw.uraianHasil || '').trim();
+  const keterangan = uraian || kategori || 'Dokumentasi kegiatan TP PKK Kelurahan Mangga.';
+
+  return {
+    id: `pkk_${docId}`,
+    sumber: 'TP PKK',
+    badgeLabel: 'TP PKK',
+    judul: formatJudulKegiatan(String(raw.namaKegiatan || kategori || 'Kegiatan TP PKK')),
+    tanggal: formatTanggalRapi(rawDate, timestampMs),
+    timestampMs,
+    createdAtMs: parseDateMs(raw.createdAt || raw.updatedAt),
+    keterangan,
+    lokasi: lokasiParts.join(' · ') || 'Kelurahan Mangga',
+    photos,
+    linkInstagram: '',
+  };
+}
+
+function normalizePosyanduDoc(
+  docId: string,
+  raw: Record<string, any>,
+  prefix: string
+): GaleriItemNormalized | null {
+  const rawFotos = Array.isArray(raw.dokumentasiFoto)
+    ? raw.dokumentasiFoto
+    : Array.isArray(raw.fotoDokumentasi)
+    ? raw.fotoDokumentasi
+    : [];
+  const candidates: unknown[] = rawFotos.map(extractPhotoObjUrl);
+  if (raw.fotoUrl) candidates.push(raw.fotoUrl);
+  if (raw.foto) candidates.push(raw.foto);
+  const photos = collectUniquePhotos(candidates);
+  if (photos.length === 0) return null;
+
+  const { raw: rawDate, timestampMs } = resolveBestDate([
+    raw.tanggal,
+    raw.createdAt,
+    raw.updatedAt,
+  ]);
+
+  const namaPosyandu = String(raw.posyanduNama || raw.namaPosyandu || raw.nama || 'Posyandu Kelurahan Mangga').trim();
+  const lokasiRaw = String(raw.posyanduLokasi || raw.lokasi || '').trim();
+  const lingLabel = formatLingkunganRoman(raw.nomorLingkungan || raw.lingkunganNomor, raw.lingkungan);
+  const lokasiParts: string[] = [];
+  if (lokasiRaw) lokasiParts.push(lokasiRaw);
+  if (lingLabel && !lokasiRaw.toLowerCase().includes(lingLabel.toLowerCase())) {
+    lokasiParts.push(lingLabel);
+  }
+
+  // Privasi publik KETAT: DILARANG menampilkan nama petugas, jumlah bayi/balita/ibu hamil/lansia,
+  // rujukan kesehatan, sumber pendanaan, atau catatan internal permasalahan.
+  const layananList = Array.isArray(raw.posyanduJenisLayanan)
+    ? raw.posyanduJenisLayanan.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+    : [];
+  const publicDesc = String(raw.posyanduKeterangan || raw.keterangan || '').trim();
+  const layananText = layananList.length > 0 ? `Layanan: ${layananList.join(', ')}` : '';
+  const keterangan = publicDesc
+    ? layananText
+      ? `${publicDesc}\n${layananText}`
+      : publicDesc
+    : layananText || 'Pelaksanaan layanan kesehatan masyarakat di Posyandu Kelurahan Mangga.';
+
+  return {
+    id: `${prefix}_${docId}`,
+    sumber: 'Posyandu',
+    badgeLabel: 'Posyandu',
+    judul: formatJudulKegiatan(namaPosyandu),
+    tanggal: formatTanggalRapi(rawDate, timestampMs),
+    timestampMs,
+    createdAtMs: parseDateMs(raw.createdAt || raw.updatedAt),
+    keterangan,
+    lokasi: lokasiParts.join(' · ') || 'Kelurahan Mangga',
+    photos,
+    linkInstagram: '',
+  };
+}
+
+function sortGalleryNewestFirst(items: GaleriItemNormalized[]): GaleriItemNormalized[] {
+  return [...items].sort((a, b) => {
+    if (b.timestampMs !== a.timestampMs) return b.timestampMs - a.timestampMs;
+    if (b.createdAtMs !== a.createdAtMs) return b.createdAtMs - a.createdAtMs;
+    return a.id.localeCompare(b.id);
+  });
+}
+
 export const GaleriKegiatanSection: React.FC = () => {
-  const [items, setItems] = useState<KegiatanKelurahanItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [kelurahanItems, setKelurahanItems] = useState<GaleriItemNormalized[]>([]);
+  const [pembangunanItems, setPembangunanItems] = useState<GaleriItemNormalized[]>([]);
+  const [pkkItems, setPkkItems] = useState<GaleriItemNormalized[]>([]);
+  const [posyanduItems, setPosyanduItems] = useState<GaleriItemNormalized[]>([]);
+
+  const [kelurahanLoaded, setKelurahanLoaded] = useState(false);
+  const [otherSourcesLoaded, setOtherSourcesLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [lightboxItem, setLightboxItem] = useState<KegiatanKelurahanItem | null>(null);
+
+  const [activeFilter, setActiveFilter] = useState<GaleriFilter>('Semua');
+  const [lightboxItem, setLightboxItem] = useState<GaleriItemNormalized | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
+  // 1. Langganan real-time koleksi utama `kegiatan_kelurahan`
   useEffect(() => {
     const unsub = subscribeKegiatanKelurahan(
       (fetched) => {
-        setItems(fetched.slice(0, 6));
+        const normalized = fetched
+          .map(normalizeKelurahanDoc)
+          .filter((x): x is GaleriItemNormalized => Boolean(x));
+        setKelurahanItems(normalized);
         setLoadError('');
-        setIsLoading(false);
+        setKelurahanLoaded(true);
       },
       (err) => {
         const code = err?.code || 'firestore-error';
         const msg = err?.message || 'Gagal memuat galeri kegiatan.';
         setLoadError(`[${code}] ${msg}`);
-        setIsLoading(false);
+        setKelurahanLoaded(true);
       },
-      24
+      200
     );
     return () => unsub();
   }, []);
 
-  const openLightbox = (item: KegiatanKelurahanItem) => {
+  // 2. Pengambilan satu kali (hemat kuota) dari `realisasi_pembangunan`, `pkk_kegiatan`, `pkk_posyandu_reports`, dan `pkk_posyandu`
+  useEffect(() => {
+    let active = true;
+    const loadOtherSources = async () => {
+      if (!db || isFirestoreQuotaCooldownActive()) {
+        if (active) setOtherSourcesLoaded(true);
+        return;
+      }
+
+      const [pbRes, pkkRes, posRes, posMasterRes] = await Promise.allSettled([
+        getDocs(collection(db, 'realisasi_pembangunan')),
+        getDocs(collection(db, 'pkk_kegiatan')),
+        getDocs(collection(db, 'pkk_posyandu_reports')),
+        getDocs(collection(db, 'pkk_posyandu')),
+      ]);
+
+      if (!active) return;
+
+      const handleErr = (reason: unknown, label: string) => {
+        if (isQuotaExhaustedError(reason)) {
+          markFirestoreQuotaExhausted(reason);
+        } else {
+          console.warn(`[GaleriKegiatanSection] Gagal memuat ${label}:`, reason);
+        }
+      };
+
+      if (pbRes.status === 'fulfilled') {
+        const list: GaleriItemNormalized[] = [];
+        pbRes.value.forEach((docSnap) => {
+          const item = normalizePembangunanDoc(docSnap.id, docSnap.data() || {});
+          if (item) list.push(item);
+        });
+        setPembangunanItems(list);
+      } else {
+        handleErr(pbRes.reason, 'realisasi_pembangunan');
+      }
+
+      if (pkkRes.status === 'fulfilled') {
+        const list: GaleriItemNormalized[] = [];
+        pkkRes.value.forEach((docSnap) => {
+          const item = normalizePkkKegiatanDoc(docSnap.id, docSnap.data() || {});
+          if (item) list.push(item);
+        });
+        setPkkItems(list);
+      } else {
+        handleErr(pkkRes.reason, 'pkk_kegiatan');
+      }
+
+      const combinedPosyandu: GaleriItemNormalized[] = [];
+      if (posRes.status === 'fulfilled') {
+        posRes.value.forEach((docSnap) => {
+          const item = normalizePosyanduDoc(docSnap.id, docSnap.data() || {}, 'posyandu');
+          if (item) combinedPosyandu.push(item);
+        });
+      } else {
+        handleErr(posRes.reason, 'pkk_posyandu_reports');
+      }
+
+      if (posMasterRes.status === 'fulfilled') {
+        posMasterRes.value.forEach((docSnap) => {
+          const item = normalizePosyanduDoc(docSnap.id, docSnap.data() || {}, 'posyandu_master');
+          if (item) combinedPosyandu.push(item);
+        });
+      } else {
+        handleErr(posMasterRes.reason, 'pkk_posyandu');
+      }
+      setPosyanduItems(combinedPosyandu);
+      setOtherSourcesLoaded(true);
+    };
+
+    loadOtherSources();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allItems = useMemo(
+    () =>
+      sortGalleryNewestFirst([
+        ...kelurahanItems,
+        ...pembangunanItems,
+        ...pkkItems,
+        ...posyanduItems,
+      ]),
+    [kelurahanItems, pembangunanItems, pkkItems, posyanduItems]
+  );
+
+  const filterCounts = useMemo<Record<GaleriFilter, number>>(
+    () => ({
+      Semua: allItems.length,
+      Kelurahan: kelurahanItems.length,
+      Pembangunan: pembangunanItems.length,
+      'TP PKK': pkkItems.length,
+      Posyandu: posyanduItems.length,
+    }),
+    [
+      allItems.length,
+      kelurahanItems.length,
+      pembangunanItems.length,
+      pkkItems.length,
+      posyanduItems.length,
+    ]
+  );
+
+  const visibleItems = useMemo(() => {
+    if (activeFilter === 'Semua') return allItems;
+    return allItems.filter((item) => item.sumber === activeFilter);
+  }, [allItems, activeFilter]);
+
+  const isLoading = !kelurahanLoaded && !otherSourcesLoaded;
+
+  const openLightbox = (item: GaleriItemNormalized) => {
     setLightboxItem(item);
     setActivePhotoIndex(0);
   };
 
-  const lightboxPhotos = lightboxItem ? getKegiatanPhotos(lightboxItem) : [];
-  const lightboxDesc = lightboxItem ? getKegiatanDescription(lightboxItem) : '';
-  const lightboxIgUrl = lightboxItem ? getKegiatanInstagramUrl(lightboxItem) : '';
+  const lightboxPhotos = lightboxItem ? lightboxItem.photos : [];
 
   const goPrevPhoto = () => {
     if (lightboxPhotos.length <= 1) return;
@@ -90,7 +717,7 @@ export const GaleriKegiatanSection: React.FC = () => {
 
   useEffect(() => {
     if (!lightboxItem) return;
-    const total = getKegiatanPhotos(lightboxItem).length;
+    const total = lightboxItem.photos.length;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setLightboxItem(null);
@@ -105,7 +732,7 @@ export const GaleriKegiatanSection: React.FC = () => {
   }, [lightboxItem]);
 
   return (
-    <section aria-labelledby="kegiatan-kelurahan-heading" className="space-y-5">
+    <section aria-labelledby="kegiatan-kelurahan-heading" className="space-y-4">
       {/* Header Seksi */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="space-y-1">
@@ -132,6 +759,43 @@ export const GaleriKegiatanSection: React.FC = () => {
         </a>
       </div>
 
+      {/* 5 Tombol Filter Sumber Ringkas 1 Baris */}
+      {!isLoading && allItems.length > 0 && (
+        <div
+          role="tablist"
+          aria-label="Filter sumber galeri kegiatan"
+          className="flex gap-2 overflow-x-auto pb-1"
+        >
+          {FILTER_OPTIONS.map((filter) => {
+            const isActive = activeFilter === filter;
+            const count = filterCounts[filter];
+            return (
+              <button
+                key={filter}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveFilter(filter)}
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  isActive
+                    ? getFilterActiveClass(filter)
+                    : 'bg-white text-slate-700 border-slate-200/90 hover:bg-slate-50 hover:border-slate-300'
+                }`}
+              >
+                <span>{filter}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
+                    isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Konten Galeri */}
       {isLoading ? (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center space-y-2">
@@ -140,7 +804,7 @@ export const GaleriKegiatanSection: React.FC = () => {
             Memuat dokumentasi kegiatan dari Firestore...
           </p>
         </div>
-      ) : loadError ? (
+      ) : loadError && allItems.length === 0 ? (
         <div className="bg-rose-50 rounded-2xl border border-rose-200 p-6 flex items-start gap-3 text-rose-800">
           <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="space-y-0.5 text-xs sm:text-sm">
@@ -148,7 +812,7 @@ export const GaleriKegiatanSection: React.FC = () => {
             <p className="break-words text-rose-700">{loadError}</p>
           </div>
         </div>
-      ) : items.length === 0 ? (
+      ) : allItems.length === 0 ? (
         /* Kartu Ajakan Ringkas Bila Belum Ada Kegiatan */
         <div className="bg-white rounded-2xl border border-slate-200/80 p-7 sm:p-9 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 shadow-xs">
           <div className="flex items-start gap-4 max-w-xl">
@@ -160,7 +824,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                 Ikuti Dokumentasi Kegiatan Kelurahan Mangga
               </h3>
               <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
-                Dokumentasi kegiatan pelayanan, gotong royong, dan agenda warga Kelurahan Mangga
+                Dokumentasi kegiatan pelayanan, pembangunan, TP PKK, dan Posyandu Kelurahan Mangga
                 akan ditampilkan di sini. Kunjungi Instagram resmi kami untuk pembaruan harian.
               </p>
             </div>
@@ -177,13 +841,25 @@ export const GaleriKegiatanSection: React.FC = () => {
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
           </a>
         </div>
+      ) : visibleItems.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center space-y-3">
+          <Camera className="w-7 h-7 text-slate-400 mx-auto" />
+          <p className="text-sm font-semibold text-slate-700">
+            Belum ada dokumentasi berfoto pada kategori {activeFilter}.
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveFilter('Semua')}
+            className="inline-flex items-center px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+          >
+            Tampilkan Semua ({allItems.length})
+          </button>
+        </div>
       ) : (
-        /* Grid Responsif (1 kolom HP, 2 tablet, 3 desktop) */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {items.map((item) => {
-            const photos = getKegiatanPhotos(item);
-            const coverPhoto = photos[0] || '';
-            const desc = getKegiatanDescription(item);
+        /* Grid Responsif 4 Kolom Sejajar Layanan Utama Warga — Semua Item Urut Terbaru -> Terlama */
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {visibleItems.map((item) => {
+            const coverPhoto = item.photos[0] || '';
             const imgFailed = Boolean(brokenImages[item.id]);
 
             return (
@@ -198,10 +874,10 @@ export const GaleriKegiatanSection: React.FC = () => {
                     openLightbox(item);
                   }
                 }}
-                className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col group cursor-pointer transition-all duration-200 hover:border-teal-300/80 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                className="flex flex-col h-full rounded-2xl border border-slate-200/80 bg-white shadow-xs overflow-hidden group cursor-pointer transition-all duration-200 hover:border-teal-300/80 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
               >
-                {/* Foto Utama 4:3 (Utuh Tanpa Terpotong) */}
-                <div className="relative aspect-[4/3] bg-slate-100 flex items-center justify-center overflow-hidden rounded-t-xl">
+                {/* Frame Foto Kompak (Utuh Tanpa Terpotong) */}
+                <div className="relative h-40 sm:h-44 w-full bg-slate-100 flex items-center justify-center overflow-hidden">
                   {coverPhoto && !imgFailed ? (
                     <img
                       src={coverPhoto}
@@ -212,51 +888,57 @@ export const GaleriKegiatanSection: React.FC = () => {
                       onError={() =>
                         setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
                       }
-                      className="object-contain w-full h-full"
+                      className="w-full h-full object-contain"
                     />
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-teal-50 to-slate-100 flex flex-col items-center justify-center p-4 text-center text-[#0F766E]">
-                      <Camera className="w-8 h-8 opacity-60 mb-1.5" />
+                      <Camera className="w-7 h-7 opacity-60 mb-1.5" />
                       <span className="text-xs font-semibold text-slate-700 line-clamp-2">
                         {item.judul}
                       </span>
                     </div>
                   )}
 
-                  {photos.length > 1 && (
-                    <span className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[11px] font-semibold shadow-sm tabular-nums">
-                      📷 {photos.length} Foto
+                  {item.photos.length > 1 && (
+                    <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-semibold shadow-sm tabular-nums">
+                      📷 {item.photos.length} Foto
                     </span>
                   )}
                 </div>
 
-                {/* Konten Kartu */}
-                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1 text-slate-500 tabular-nums">
-                        <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span>{formatTanggalKegiatan(item.tanggal)}</span>
+                {/* Konten Kartu Kompak */}
+                <div className="p-3.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 tabular-nums">
+                        <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>{item.tanggal}</span>
                       </span>
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200/70 text-[11px] font-semibold">
-                        {getShortCategoryLabel(item.kategori)}
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold ${getSourceBadgeClass(
+                          item.sumber
+                        )}`}
+                      >
+                        {item.badgeLabel}
                       </span>
                     </div>
 
-                    <h3 className="font-display text-base font-bold text-[#0F172A] leading-snug line-clamp-2 group-hover:text-[#0F766E] transition-colors">
+                    <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug group-hover:text-[#0F766E] transition-colors">
                       {item.judul}
                     </h3>
 
-                    {desc && (
-                      <p className="text-xs text-[#64748B] leading-relaxed line-clamp-2">
-                        {desc}
+                    {item.keterangan && (
+                      <p className="text-xs text-slate-500 line-clamp-2">
+                        {item.keterangan}
                       </p>
                     )}
                   </div>
 
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#0F766E] group-hover:underline">
-                      {photos.length > 1 ? `Lihat ${photos.length} Foto & Detail` : 'Lihat Detail Kegiatan'}
+                  <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#0F766E] group-hover:underline">
+                      {item.photos.length > 1
+                        ? `Lihat ${item.photos.length} Foto & Detail`
+                        : 'Lihat Detail'}
                     </span>
                     <ArrowUpRight className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
                   </div>
@@ -285,11 +967,15 @@ export const GaleriKegiatanSection: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 min-w-0">
                 <span className="inline-flex items-center gap-1 tabular-nums">
                   <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span>{formatTanggalKegiatan(lightboxItem.tanggal)}</span>
+                  <span>{lightboxItem.tanggal}</span>
                 </span>
                 <span aria-hidden="true" className="text-slate-300">·</span>
-                <span className="font-semibold text-[#0F766E] truncate">
-                  {lightboxItem.kategori}
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-semibold ${getSourceBadgeClass(
+                    lightboxItem.sumber
+                  )}`}
+                >
+                  {lightboxItem.badgeLabel}
                 </span>
                 {lightboxPhotos.length > 1 && (
                   <>
@@ -346,9 +1032,9 @@ export const GaleriKegiatanSection: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Barisan Thumbnail Kecil (1–6) */}
+                  {/* Barisan Thumbnail Kecil */}
                   {lightboxPhotos.length > 1 && (
-                    <div className="px-3 py-2.5 bg-slate-900 border-t border-white/10 flex items-center justify-center gap-2 overflow-x-auto">
+                    <div className="px-3 py-2.5 bg-slate-900 border-t border-white/10 flex items-center justify-start sm:justify-center gap-2 overflow-x-auto">
                       {lightboxPhotos.map((thumb, idx) => {
                         const isActive = idx === activePhotoIndex;
                         return (
@@ -366,6 +1052,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                             <img
                               src={thumb}
                               alt={`Thumbnail ${idx + 1}`}
+                              loading="lazy"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
@@ -377,28 +1064,36 @@ export const GaleriKegiatanSection: React.FC = () => {
                 </div>
               )}
 
-              {/* Detail Judul, Tanggal, Keterangan Utuh & Tautan Instagram */}
+              {/* Detail Judul, Tanggal, Lokasi, Keterangan Utuh & Tautan Instagram */}
               <div className="p-4 sm:p-6 space-y-3 bg-white">
-                <div className="space-y-1">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 tabular-nums">
-                    <Calendar className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
-                    <span>{formatTanggalKegiatan(lightboxItem.tanggal)}</span>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-slate-500">
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Calendar className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                      <span>{lightboxItem.tanggal}</span>
+                    </span>
+                    {lightboxItem.lokasi && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                        <span>{lightboxItem.lokasi}</span>
+                      </span>
+                    )}
                   </div>
                   <h3 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] leading-snug">
                     {lightboxItem.judul}
                   </h3>
                 </div>
 
-                {lightboxDesc && (
+                {lightboxItem.keterangan && (
                   <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                    {lightboxDesc}
+                    {lightboxItem.keterangan}
                   </p>
                 )}
 
-                {lightboxIgUrl && (
+                {lightboxItem.linkInstagram && (
                   <div className="pt-2">
                     <a
-                      href={lightboxIgUrl}
+                      href={lightboxItem.linkInstagram}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-full bg-gradient-to-r from-[#E1306C] to-[#C13584] hover:opacity-95 text-white text-xs sm:text-sm font-semibold shadow-sm transition-opacity"

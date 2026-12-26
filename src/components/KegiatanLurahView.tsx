@@ -24,11 +24,116 @@ import {
   saveKegiatanLurahItem,
   deleteKegiatanLurahItem,
 } from '../lib/kegiatanLurahService';
-import { fileToCompressedBase64 } from '../utils/imageCompressor';
+import {
+  compressKegiatanPhotoFile,
+  getDataUrlSizeKb,
+} from '../lib/galeriKegiatanService';
+import { formatJudulKegiatan } from './GaleriKegiatanSection';
+
+const MAX_LURAH_PHOTOS = 3;
 
 interface KegiatanLurahViewProps {
   currentUser: UserAccount;
   onShowToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+type KegiatanLurahExtended = KegiatanLurahItem & {
+  tanggalIso?: string;
+  fotoList?: string[];
+  foto?: string;
+  fotoKehadiran?: string;
+};
+
+const INDO_MONTH_MAP: Record<string, number> = {
+  januari: 1, jan: 1,
+  februari: 2, feb: 2,
+  maret: 3, mar: 3,
+  april: 4, apr: 4,
+  mei: 5,
+  juni: 6, jun: 6,
+  juli: 7, jul: 7,
+  agustus: 8, agu: 8, agt: 8,
+  september: 9, sep: 9, sept: 9,
+  oktober: 10, okt: 10,
+  november: 11, nov: 11,
+  desember: 12, des: 12,
+};
+
+function getTodayWibYmd(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+}
+
+function formatHariTanggalWib(ymd: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+  if (!match) return '';
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0));
+  if (!Number.isFinite(dt.getTime())) return '';
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  }).format(dt);
+}
+
+function parseHariTanggalToIso(item: KegiatanLurahExtended): string {
+  const existingIso = String(item.tanggalIso || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(existingIso)) return existingIso;
+
+  const raw = String(item.hariTanggal || '').trim();
+  const ymdDirect = /(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  if (ymdDirect) return `${ymdDirect[1]}-${ymdDirect[2]}-${ymdDirect[3]}`;
+
+  const indoMatch = /(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/.exec(raw);
+  if (indoMatch) {
+    const day = Number(indoMatch[1]);
+    const month = INDO_MONTH_MAP[indoMatch[2].toLowerCase()];
+    const year = Number(indoMatch[3]);
+    if (month && day >= 1 && day <= 31 && year >= 2000) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  return getTodayWibYmd();
+}
+
+function formatWaktuDisplay(jamMulai: string, sampaiSelesai: boolean, jamSelesai: string): string {
+  const start = String(jamMulai || '09:00').trim() || '09:00';
+  if (sampaiSelesai) {
+    return `${start} - selesai WIB`;
+  }
+  const end = String(jamSelesai || '12:00').trim() || '12:00';
+  return `${start} - ${end} WIB`;
+}
+
+function parseWaktuToState(rawWaktu?: string): {
+  jamMulai: string;
+  sampaiSelesai: boolean;
+  jamSelesai: string;
+} {
+  const raw = String(rawWaktu || '').trim();
+  const matches = Array.from(raw.matchAll(/(\d{1,2})[:.](\d{2})/g)).map(
+    (m) => `${String(Number(m[1])).padStart(2, '0')}:${m[2]}`
+  );
+  const jamMulai = matches[0] || '09:00';
+  if (/selesai/i.test(raw) || matches.length < 2) {
+    return { jamMulai, sampaiSelesai: true, jamSelesai: '12:00' };
+  }
+  return { jamMulai, sampaiSelesai: false, jamSelesai: matches[1] };
 }
 
 export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
@@ -46,13 +151,26 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
 
   // Form State
   const [formNama, setFormNama] = useState('');
-  const [formHariTanggal, setFormHariTanggal] = useState('');
-  const [formWaktu, setFormWaktu] = useState('');
+  const [formTanggalIso, setFormTanggalIso] = useState(() => getTodayWibYmd());
+  const [formJamMulai, setFormJamMulai] = useState('09:00');
+  const [formSampaiSelesai, setFormSampaiSelesai] = useState(true);
+  const [formJamSelesai, setFormJamSelesai] = useState('12:00');
   const [formLokasi, setFormLokasi] = useState('');
   const [formCatatan, setFormCatatan] = useState('');
-  const [formFotoUrl, setFormFotoUrl] = useState<string | undefined>(undefined);
+  const [formFotoList, setFormFotoList] = useState<string[]>([]);
+  const [formFotoSizesKb, setFormFotoSizesKb] = useState<number[]>([]);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [compressProgress, setCompressProgress] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  const formattedHariTanggal = useMemo(
+    () => formatHariTanggalWib(formTanggalIso),
+    [formTanggalIso]
+  );
+  const formattedWaktu = useMemo(
+    () => formatWaktuDisplay(formJamMulai, formSampaiSelesai, formJamSelesai),
+    [formJamMulai, formSampaiSelesai, formJamSelesai]
+  );
 
   useEffect(() => {
     fetchKegiatanLurahFromFirestore().then((items) => setKegiatanList(items)).catch(() => {});
@@ -91,11 +209,15 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
     }
     setEditingItem(null);
     setFormNama('');
-    setFormHariTanggal('Senin, ' + new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }));
-    setFormWaktu('09:00 - selesai WIB');
+    setFormTanggalIso(getTodayWibYmd());
+    setFormJamMulai('09:00');
+    setFormSampaiSelesai(true);
+    setFormJamSelesai('12:00');
     setFormLokasi('Kantor Kelurahan Mangga / Wilayah Kelurahan');
     setFormCatatan('');
-    setFormFotoUrl(undefined);
+    setFormFotoList([]);
+    setFormFotoSizesKb([]);
+    setCompressProgress('');
     setIsModalOpen(true);
   };
 
@@ -104,30 +226,84 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
       if (onShowToast) onShowToast('Akses Dibatasi: Fitur ubah Kegiatan Lurah hanya khusus untuk Super Admin.', 'error');
       return;
     }
+    const ext = item as KegiatanLurahExtended;
+    const parsedTime = parseWaktuToState(item.waktu);
+    const existingPhotos = Array.isArray(ext.fotoList) && ext.fotoList.length > 0
+      ? ext.fotoList.map((u) => String(u || '').trim()).filter(Boolean).slice(0, MAX_LURAH_PHOTOS)
+      : (() => {
+          const single = String(ext.fotoKehadiranUrl || ext.fotoKehadiran || ext.foto || '').trim();
+          return single ? [single] : [];
+        })();
     setEditingItem(item);
     setFormNama(item.namaKegiatan);
-    setFormHariTanggal(item.hariTanggal);
-    setFormWaktu(item.waktu);
+    setFormTanggalIso(parseHariTanggalToIso(ext));
+    setFormJamMulai(parsedTime.jamMulai);
+    setFormSampaiSelesai(parsedTime.sampaiSelesai);
+    setFormJamSelesai(parsedTime.jamSelesai);
     setFormLokasi(item.lokasi);
     setFormCatatan(item.catatan || '');
-    setFormFotoUrl(item.fotoKehadiranUrl);
+    setFormFotoList(existingPhotos);
+    setFormFotoSizesKb(existingPhotos.map((u) => getDataUrlSizeKb(u)));
+    setCompressProgress('');
     setIsModalOpen(true);
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remaining = MAX_LURAH_PHOTOS - formFotoList.length;
+    if (remaining <= 0) {
+      if (onShowToast) onShowToast(`Maksimal ${MAX_LURAH_PHOTOS} foto kehadiran per kegiatan.`, 'info');
+      return;
+    }
+
+    const filesToProcess = files.slice(0, remaining);
+    if (files.length > remaining && onShowToast) {
+      onShowToast(
+        `Hanya ${remaining} foto pertama yang ditambahkan (batas maksimal ${MAX_LURAH_PHOTOS} foto).`,
+        'info'
+      );
+    }
+
     setIsCompressing(true);
+    const newUrls: string[] = [];
+    const newSizes: number[] = [];
+    let failedCount = 0;
+
     try {
-      const compressed = await fileToCompressedBase64(file, 900, 900, 0.82);
-      setFormFotoUrl(compressed);
-      if (onShowToast) onShowToast('Foto kehadiran berhasil dikompresi & dimuat.', 'success');
-    } catch (err) {
-      console.error(err);
-      if (onShowToast) onShowToast('Gagal memproses foto kehadiran.', 'error');
+      for (let i = 0; i < filesToProcess.length; i++) {
+        setCompressProgress(`Mengompres ${i + 1}/${filesToProcess.length}...`);
+        try {
+          const { dataUrl, sizeKb } = await compressKegiatanPhotoFile(filesToProcess[i]);
+          newUrls.push(dataUrl);
+          newSizes.push(sizeKb);
+        } catch (err) {
+          console.error(err);
+          failedCount += 1;
+        }
+      }
+
+      if (newUrls.length > 0) {
+        setFormFotoList((prev) => [...prev, ...newUrls].slice(0, MAX_LURAH_PHOTOS));
+        setFormFotoSizesKb((prev) => [...prev, ...newSizes].slice(0, MAX_LURAH_PHOTOS));
+        if (onShowToast) {
+          onShowToast(`${newUrls.length} foto kehadiran berhasil dikompresi & dimuat.`, 'success');
+        }
+      }
+      if (failedCount > 0 && onShowToast) {
+        onShowToast(`${failedCount} foto gagal diproses. Pastikan format JPG/PNG/WebP.`, 'error');
+      }
     } finally {
       setIsCompressing(false);
+      setCompressProgress('');
     }
+  };
+
+  const handleRemovePhoto = (index: number) => {
+    setFormFotoList((prev) => prev.filter((_, idx) => idx !== index));
+    setFormFotoSizesKb((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleSubmitForm = async (e: React.FormEvent) => {
@@ -136,21 +312,40 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
       if (onShowToast) onShowToast('Akses Dibatasi: Hanya Super Admin yang berwenang menyimpan Kegiatan Lurah.', 'error');
       return;
     }
-    if (!formNama.trim() || !formHariTanggal.trim() || !formWaktu.trim() || !formLokasi.trim()) {
+    const formattedNama = formatJudulKegiatan(formNama);
+    setFormNama(formattedNama);
+    if (
+      !formattedNama ||
+      !formTanggalIso.trim() ||
+      !formattedHariTanggal ||
+      !formJamMulai.trim() ||
+      (!formSampaiSelesai && !formJamSelesai.trim()) ||
+      !formLokasi.trim()
+    ) {
       if (onShowToast) onShowToast('Mohon lengkapi Nama Kegiatan, Hari/Tanggal, Waktu, dan Lokasi.', 'error');
       return;
     }
 
+    const cleanPhotos = formFotoList
+      .map((u) => String(u || '').trim())
+      .filter(Boolean)
+      .slice(0, MAX_LURAH_PHOTOS);
+    const coverPhoto = cleanPhotos[0] || '';
+
     setIsSaving(true);
     try {
-      const newItem: KegiatanLurahItem = {
+      const newItem: KegiatanLurahExtended = {
         id: editingItem ? editingItem.id : `keg_lurah_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-        namaKegiatan: formNama.trim(),
-        hariTanggal: formHariTanggal.trim(),
-        waktu: formWaktu.trim(),
+        namaKegiatan: formattedNama,
+        hariTanggal: formattedHariTanggal,
+        tanggalIso: formTanggalIso.trim(),
+        waktu: formattedWaktu,
         lokasi: formLokasi.trim(),
         catatan: formCatatan.trim(),
-        fotoKehadiranUrl: formFotoUrl,
+        fotoList: cleanPhotos,
+        fotoKehadiranUrl: coverPhoto,
+        fotoKehadiran: coverPhoto,
+        foto: coverPhoto,
         createdByName: editingItem ? editingItem.createdByName : currentUser.nama,
         createdAt: editingItem ? editingItem.createdAt : new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -266,94 +461,111 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredList.map((item) => (
-            <div
-              key={item.id}
-              className="bg-white rounded-2xl border border-slate-200 shadow-2xs hover:shadow-md transition-all flex flex-col overflow-hidden group"
-            >
-              {/* Card Photo Preview Header */}
-              <div className="relative h-48 bg-slate-900 overflow-hidden flex items-center justify-center">
-                {item.fotoKehadiranUrl ? (
-                  <img
-                    src={item.fotoKehadiranUrl}
-                    alt={item.namaKegiatan}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 cursor-pointer"
-                    onClick={() => setPreviewImageUrl(item.fotoKehadiranUrl!)}
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center text-slate-400 gap-1 p-4 text-center">
-                    <ImageIcon className="w-10 h-10 stroke-1" />
-                    <span className="text-[11px] font-medium">Belum ada foto kehadiran</span>
-                  </div>
-                )}
-                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-950/70 backdrop-blur-xs text-white text-[10px] font-black uppercase tracking-wider border border-white/20">
-                  KEGIATAN LURAH
-                </div>
-              </div>
+          {filteredList.map((item) => {
+            const ext = item as KegiatanLurahExtended;
+            const cardPhotos =
+              Array.isArray(ext.fotoList) && ext.fotoList.length > 0
+                ? ext.fotoList.map((u) => String(u || '').trim()).filter(Boolean)
+                : (() => {
+                    const single = String(ext.fotoKehadiranUrl || ext.fotoKehadiran || ext.foto || '').trim();
+                    return single ? [single] : [];
+                  })();
+            const coverPhoto = cardPhotos[0] || '';
 
-              {/* Card Body */}
-              <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
-                <div className="space-y-2">
-                  <h4 className="text-sm font-black text-slate-900 leading-snug">
-                    {item.namaKegiatan}
-                  </h4>
-
-                  <div className="space-y-1.5 text-xs text-slate-600">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span className="font-bold text-slate-800">{item.hariTanggal}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                      <span className="font-semibold">{item.waktu}</span>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <MapPin className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
-                      <span className="font-medium text-slate-700">{item.lokasi}</span>
-                    </div>
-                  </div>
-
-                  {item.catatan && (
-                    <p className="text-[11px] text-slate-500 bg-slate-50 p-2 rounded-xl border border-slate-100 italic">
-                      "{item.catatan}"
-                    </p>
-                  )}
-                </div>
-
-                {/* Card Footer Actions */}
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-slate-400">
-                    Oleh: {item.createdByName || 'Super Admin'}
-                  </span>
-
-                  {isSuperAdmin ? (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditModal(item)}
-                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 transition-colors cursor-pointer"
-                        title="Ubah Kegiatan"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setItemToDelete(item)}
-                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-700 hover:text-rose-800 transition-colors cursor-pointer"
-                        title="Hapus Kegiatan"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+            return (
+              <div
+                key={item.id}
+                className="bg-white rounded-2xl border border-slate-200 shadow-2xs hover:shadow-md transition-all flex flex-col overflow-hidden group"
+              >
+                {/* Card Photo Preview Header */}
+                <div className="relative h-48 bg-slate-900 overflow-hidden flex items-center justify-center">
+                  {coverPhoto ? (
+                    <img
+                      src={coverPhoto}
+                      alt={item.namaKegiatan}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 cursor-pointer"
+                      onClick={() => setPreviewImageUrl(coverPhoto)}
+                    />
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200">
-                      <span>Mode Lihat Saja</span>
-                    </span>
+                    <div className="flex flex-col items-center justify-center text-slate-400 gap-1 p-4 text-center">
+                      <ImageIcon className="w-10 h-10 stroke-1" />
+                      <span className="text-[11px] font-medium">Belum ada foto kehadiran</span>
+                    </div>
+                  )}
+                  <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-950/70 backdrop-blur-xs text-white text-[10px] font-black uppercase tracking-wider border border-white/20">
+                    KEGIATAN LURAH
+                  </div>
+                  {cardPhotos.length > 1 && (
+                    <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-full bg-slate-950/80 backdrop-blur-xs text-white text-[10px] font-bold tabular-nums">
+                      📷 {cardPhotos.length} Foto
+                    </div>
                   )}
                 </div>
+
+                {/* Card Body */}
+                <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-black text-slate-900 leading-snug">
+                      {formatJudulKegiatan(item.namaKegiatan)}
+                    </h4>
+
+                    <div className="space-y-1.5 text-xs text-slate-600">
+                      <div className="flex items-center gap-2">
+                        <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="font-bold text-slate-800">{item.hariTanggal}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                        <span className="font-semibold">{item.waktu}</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <MapPin className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                        <span className="font-medium text-slate-700">{item.lokasi}</span>
+                      </div>
+                    </div>
+
+                    {item.catatan && (
+                      <p className="text-[11px] text-slate-500 bg-slate-50 p-2 rounded-xl border border-slate-100 italic">
+                        "{item.catatan}"
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Card Footer Actions */}
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-slate-400">
+                      Oleh: {item.createdByName || 'Super Admin'}
+                    </span>
+
+                    {isSuperAdmin ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditModal(item)}
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 transition-colors cursor-pointer"
+                          title="Ubah Kegiatan"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setItemToDelete(item)}
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-700 hover:text-rose-800 transition-colors cursor-pointer"
+                          title="Hapus Kegiatan"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200">
+                        <span>Mode Lihat Saja</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -385,37 +597,75 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
                   required
                   value={formNama}
                   onChange={(e) => setFormNama(e.target.value)}
-                  placeholder="Contoh: Rapat Koordinasi Musrenbang Kelurahan..."
+                  onBlur={() => setFormNama((prev) => formatJudulKegiatan(prev))}
+                  placeholder="Contoh: Rapat Koordinasi PKK dan UMKM di Lingkungan IX"
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-black text-slate-700 uppercase mb-1">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-black text-slate-700 uppercase">
                     Hari / Tanggal <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="text"
+                    type="date"
                     required
-                    value={formHariTanggal}
-                    onChange={(e) => setFormHariTanggal(e.target.value)}
-                    placeholder="Contoh: Senin, 17 November 2026"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    value={formTanggalIso}
+                    onChange={(e) => setFormTanggalIso(e.target.value)}
+                    className="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
+                  {formattedHariTanggal && (
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 rounded-lg px-2.5 py-1">
+                      <Calendar className="w-3.5 h-3.5 shrink-0" />
+                      <span>{formattedHariTanggal}</span>
+                    </p>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-xs font-black text-slate-700 uppercase mb-1">
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-black text-slate-700 uppercase">
                     Waktu <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="text"
+                    type="time"
                     required
-                    value={formWaktu}
-                    onChange={(e) => setFormWaktu(e.target.value)}
-                    placeholder="Contoh: 09:00 - 12:00 WIB"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    value={formJamMulai}
+                    onChange={(e) => setFormJamMulai(e.target.value)}
+                    aria-label="Jam Mulai"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
+
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={formSampaiSelesai}
+                      onChange={(e) => setFormSampaiSelesai(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                    />
+                    <span>Sampai Selesai</span>
+                  </label>
+
+                  {!formSampaiSelesai && (
+                    <div className="space-y-1 pt-0.5">
+                      <label className="block text-[11px] font-bold text-slate-600">
+                        Jam Selesai <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={formJamSelesai}
+                        onChange={(e) => setFormJamSelesai(e.target.value)}
+                        aria-label="Jam Selesai"
+                        className="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+                  )}
+
+                  <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-teal-700 bg-teal-50 border border-teal-200/70 rounded-lg px-2.5 py-1">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>{formattedWaktu}</span>
+                  </p>
                 </div>
               </div>
 
@@ -433,28 +683,87 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-black text-slate-700 uppercase mb-1">
-                  Foto Kehadiran (Bukti Kehadiran)
-                </label>
-                <div className="flex items-center gap-3">
-                  <label className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/50 text-slate-700 text-xs font-bold cursor-pointer transition-all">
-                    <Camera className="w-4 h-4 text-emerald-600" />
-                    <span>{isCompressing ? 'Memproses Foto...' : 'Unggah Foto Kehadiran'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handlePhotoUpload}
-                      className="hidden"
-                      disabled={isCompressing}
-                    />
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-black text-slate-700 uppercase">
+                    Foto Kehadiran (Bukti Kehadiran)
                   </label>
-                  {formFotoUrl && (
-                    <div className="w-12 h-12 rounded-xl border border-slate-200 overflow-hidden shrink-0 bg-slate-100">
-                      <img src={formFotoUrl} alt="Preview" className="w-full h-full object-cover" />
-                    </div>
-                  )}
+                  <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                    {formFotoList.length} / {MAX_LURAH_PHOTOS} Foto
+                  </span>
                 </div>
+
+                <label
+                  className={`flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border-2 border-dashed text-xs font-bold transition-all ${
+                    isCompressing || formFotoList.length >= MAX_LURAH_PHOTOS
+                      ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                      : 'border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/50 text-slate-700 cursor-pointer'
+                  }`}
+                >
+                  <Camera className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    {isCompressing
+                      ? compressProgress || 'Memproses Foto...'
+                      : formFotoList.length >= MAX_LURAH_PHOTOS
+                      ? `Batas Maksimal Tercapai (${MAX_LURAH_PHOTOS} / ${MAX_LURAH_PHOTOS} Foto)`
+                      : `Unggah Foto Kehadiran (${formFotoList.length} / ${MAX_LURAH_PHOTOS})`}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                    disabled={isCompressing || formFotoList.length >= MAX_LURAH_PHOTOS}
+                  />
+                </label>
+
+                <p className="text-[11px] text-slate-500">
+                  Pilih hingga {MAX_LURAH_PHOTOS} foto sekaligus atau tambah bertahap. Otomatis dikompres (maks. 1000px, JPEG 0.72, target &lt; 150 KB/foto).
+                </p>
+
+                {formFotoList.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                    {formFotoList.map((src, idx) => {
+                      const isMain = idx === 0;
+                      const sizeKb = formFotoSizesKb[idx] || 0;
+                      return (
+                        <div
+                          key={`${idx}-${src.slice(-14)}`}
+                          className={`relative aspect-[4/3] rounded-xl overflow-hidden border bg-slate-100 ${
+                            isMain
+                              ? 'border-emerald-500 ring-2 ring-emerald-500/25'
+                              : 'border-slate-200'
+                          }`}
+                        >
+                          <img
+                            src={src}
+                            alt={`Foto kehadiran ${idx + 1}`}
+                            className="w-full h-full object-contain"
+                          />
+                          {isMain && (
+                            <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-bold shadow-xs">
+                              Foto Utama
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePhoto(idx)}
+                            aria-label={`Hapus foto ke-${idx + 1}`}
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                          {sizeKb > 0 && (
+                            <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-medium tabular-nums">
+                              {sizeKb} KB
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>
