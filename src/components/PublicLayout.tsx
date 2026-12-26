@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   MapPin,
   Clock,
+  LayoutDashboard,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 
@@ -30,6 +31,8 @@ interface PublicLayoutProps {
   onNavigate: (path: PublicRoutePath) => void;
   onOpenInstallModal: () => void;
   onOpenPrivacyModal: () => void;
+  isLoggedIn?: boolean;
+  onReturnToDashboard?: () => void;
   children: React.ReactNode;
 }
 
@@ -58,6 +61,8 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   onNavigate,
   onOpenInstallModal,
   onOpenPrivacyModal,
+  isLoggedIn = false,
+  onReturnToDashboard,
   children,
 }) => {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -126,14 +131,28 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               <span>Pasang Aplikasi</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleNavClick('/login')}
-              className="hidden md:inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <LogIn className="w-4 h-4 shrink-0" />
-              <span>Masuk Petugas</span>
-            </button>
+            {isLoggedIn && onReturnToDashboard ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileDrawerOpen(false);
+                  onReturnToDashboard();
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-[11px] sm:text-xs shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+                <span>Kembali ke Dashboard</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleNavClick('/login')}
+                className="hidden md:inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LogIn className="w-4 h-4 shrink-0" />
+                <span>Masuk Petugas</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -186,14 +205,28 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 <span>Pasang Aplikasi</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleNavClick('/login')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Masuk Petugas</span>
-              </button>
+              {isLoggedIn && onReturnToDashboard ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileDrawerOpen(false);
+                    onReturnToDashboard();
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>Kembali ke Dashboard</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('/login')}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Masuk Petugas</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -273,14 +306,25 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                   <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
                   <span>Kebijakan Privasi</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleNavClick('/login')}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-[#0F766E] hover:bg-teal-50 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  <LogIn className="w-3.5 h-3.5 shrink-0" />
-                  <span>Portal Aparatur</span>
-                </button>
+                {isLoggedIn && onReturnToDashboard ? (
+                  <button
+                    type="button"
+                    onClick={onReturnToDashboard}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-[#059669] hover:bg-emerald-50 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+                    <span>Kembali ke Dashboard</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleNavClick('/login')}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-[#0F766E] hover:bg-teal-50 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5 shrink-0" />
+                    <span>Portal Aparatur</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

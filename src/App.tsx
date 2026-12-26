@@ -85,6 +85,15 @@ function parseUmkmFocusModeFromLocation(): boolean {
   }
 }
 
+function parseViewingPublicFromLocation(): boolean {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('view')?.toLowerCase() === 'publik';
+  } catch {
+    return false;
+  }
+}
+
 function parseUmkmSlugFromLocation(): string {
   try {
     const path = window.location.pathname;
@@ -137,6 +146,9 @@ export default function App() {
   const [publicRoute, setPublicRoute] = useState<PublicRoutePath>(() =>
     parsePublicRouteFromLocation()
   );
+  const [isViewingPublic, setIsViewingPublic] = useState<boolean>(() =>
+    parseViewingPublicFromLocation()
+  );
   const [isUmkmFocusMode, setIsUmkmFocusMode] = useState<boolean>(() =>
     parseUmkmFocusModeFromLocation()
   );
@@ -158,6 +170,7 @@ export default function App() {
 
     const handlePopOrHash = () => {
       setPublicRoute(parsePublicRouteFromLocation());
+      setIsViewingPublic(parseViewingPublicFromLocation());
       setIsUmkmFocusMode(parseUmkmFocusModeFromLocation());
       setUmkmSlug(parseUmkmSlugFromLocation());
       setKelolaTokoSlug(parseKelolaTokoSlugFromLocation());
@@ -173,7 +186,7 @@ export default function App() {
 
   // Muat status kunci Musrenbang hanya saat berada di Beranda publik (bukan di `/umkm` atau `/daftar-umkm`)
   useEffect(() => {
-    if (isLoggedIn || publicRoute !== '/') return;
+    if ((isLoggedIn && !isViewingPublic) || publicRoute !== '/') return;
     let active = true;
     let unsub: (() => void) | null = null;
 
@@ -197,21 +210,44 @@ export default function App() {
       active = false;
       if (unsub) unsub();
     };
-  }, [isLoggedIn, publicRoute]);
+  }, [isLoggedIn, isViewingPublic, publicRoute]);
 
-  const navigatePublic = useCallback((path: PublicRoutePath, prefillTicket?: string) => {
-    setPublicRoute(path);
+  const handleReturnToDashboard = useCallback(() => {
+    setIsViewingPublic(false);
+    setPublicRoute('/');
     setIsUmkmFocusMode(false);
     setUmkmSlug('');
     setKelolaTokoSlug('');
-    if (path === '/lacak') {
-      setLacakInitialTicket(prefillTicket ?? '');
-    } else if (prefillTicket !== undefined) {
-      setLacakInitialTicket(prefillTicket);
-    }
-    syncBrowserUrlPath(path, false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    syncBrowserUrlPath('/', true);
+    window.scrollTo(0, 0);
   }, []);
+
+  const navigatePublic = useCallback(
+    (path: PublicRoutePath, prefillTicket?: string) => {
+      if (isLoggedIn && path === '/login') {
+        handleReturnToDashboard();
+        return;
+      }
+      setPublicRoute(path);
+      setIsUmkmFocusMode(false);
+      setUmkmSlug('');
+      setKelolaTokoSlug('');
+      if (path === '/lacak') {
+        setLacakInitialTicket(prefillTicket ?? '');
+      } else if (prefillTicket !== undefined) {
+        setLacakInitialTicket(prefillTicket);
+      }
+      const nextUrl =
+        isLoggedIn && isViewingPublic
+          ? path === '/'
+            ? '/?view=publik'
+            : `${path}?view=publik`
+          : path;
+      syncBrowserUrlPath(nextUrl, false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [isLoggedIn, isViewingPublic, handleReturnToDashboard]
+  );
 
   const navigateUmkmFocusPortal = useCallback(() => {
     setPublicRoute('/umkm');
@@ -234,6 +270,7 @@ export default function App() {
   const handleLoginSuccess = useCallback((account: UserAccount, _remember: boolean) => {
     setLoggedInAccount(account);
     setIsLoggedIn(true);
+    setIsViewingPublic(false);
     setPublicRoute('/');
     setUmkmSlug('');
     setKelolaTokoSlug('');
@@ -251,6 +288,7 @@ export default function App() {
     setLoggedInAccount(null);
     setLoginToast(null);
     setIsLoggedIn(false);
+    setIsViewingPublic(false);
     setPublicRoute('/');
     setUmkmSlug('');
     setKelolaTokoSlug('');
@@ -282,6 +320,7 @@ export default function App() {
 
   if (
     !isLoggedIn ||
+    isViewingPublic ||
     publicRoute === '/musrenbang' ||
     publicRoute === '/daftar-umkm' ||
     publicRoute === '/umkm'
@@ -346,10 +385,21 @@ export default function App() {
       <>
         <PublicLayout
           currentPath={publicRoute}
+          isLoggedIn={isLoggedIn}
+          onReturnToDashboard={handleReturnToDashboard}
           onNavigate={(path) => {
-            if (isLoggedIn && path !== '/musrenbang' && path !== '/umkm' && path !== '/daftar-umkm') {
-              setPublicRoute('/');
-              syncBrowserUrlPath('/', true);
+            if (isLoggedIn && path === '/login') {
+              handleReturnToDashboard();
+              return;
+            }
+            if (
+              isLoggedIn &&
+              !isViewingPublic &&
+              path !== '/musrenbang' &&
+              path !== '/umkm' &&
+              path !== '/daftar-umkm'
+            ) {
+              handleReturnToDashboard();
               return;
             }
             navigatePublic(path);
@@ -375,17 +425,15 @@ export default function App() {
                 embeddedInPublicLayout={true}
                 isLoggedInInternal={isLoggedIn}
                 onBackToHome={() => {
-                  if (isLoggedIn) {
-                    setPublicRoute('/');
-                    syncBrowserUrlPath('/', true);
+                  if (isLoggedIn && !isViewingPublic) {
+                    handleReturnToDashboard();
                   } else {
                     navigatePublic('/');
                   }
                 }}
                 onOpenLoginInternal={() => {
                   if (isLoggedIn) {
-                    setPublicRoute('/');
-                    syncBrowserUrlPath('/', true);
+                    handleReturnToDashboard();
                   } else {
                     navigatePublic('/login');
                   }
@@ -453,8 +501,13 @@ export default function App() {
         initialToast={loginToast}
         onLogout={handleLogout}
         onViewPortal={() => {
+          setIsViewingPublic(true);
           setPublicRoute('/');
-          syncBrowserUrlPath('/', true);
+          setIsUmkmFocusMode(false);
+          setUmkmSlug('');
+          setKelolaTokoSlug('');
+          syncBrowserUrlPath('/?view=publik', false);
+          window.scrollTo(0, 0);
         }}
       />
     </React.Suspense>

@@ -72,7 +72,7 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 min-h-16 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0] px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2.5 md:py-0 flex items-center justify-between gap-4 print:hidden">
+    <header className="sticky top-0 z-40 min-h-16 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0] px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2.5 md:py-0 flex items-center justify-between gap-4 print:hidden">
       {/* Left: Mobile Toggle & Title */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -100,7 +100,7 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
           type="button"
           onClick={onViewPortal}
           className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#059669] border border-emerald-200 font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
-          title="Buka Portal Warga di tab baru"
+          title="Lihat halaman Portal Warga"
         >
           <ExternalLink className="w-3.5 h-3.5 shrink-0" />
           <span>Lihat Portal Warga</span>
@@ -129,7 +129,10 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50 space-y-1">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-[999] space-y-1"
+            >
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-0.5">
                 <p className="text-xs font-bold text-slate-900 truncate">{activeAccount.nama}</p>
                 <p className="text-[11px] text-slate-500 truncate">{activeAccount.id}</p>
@@ -137,9 +140,10 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setProfileOpen(false);
+                onClick={(e) => {
+                  e.stopPropagation();
                   onViewPortal();
+                  setProfileOpen(false);
                 }}
                 className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-[#059669] flex items-center gap-2 cursor-pointer sm:hidden"
               >
@@ -149,9 +153,10 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setProfileOpen(false);
+                onClick={(e) => {
+                  e.stopPropagation();
                   onOpenUbahPassword();
+                  setProfileOpen(false);
                 }}
                 className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
               >
@@ -163,9 +168,10 @@ export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setProfileOpen(false);
+                onClick={(e) => {
+                  e.stopPropagation();
                   onLogout();
+                  setProfileOpen(false);
                 }}
                 className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
               >
