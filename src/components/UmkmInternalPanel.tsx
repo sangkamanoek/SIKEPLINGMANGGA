@@ -33,6 +33,7 @@ import {
   RefreshCw,
   AlertTriangle,
   ShieldCheck,
+  Link2,
 } from 'lucide-react';
 import { JenisProdukUmkm, UmkmItem, UserAccount } from '../types';
 import {
@@ -49,6 +50,7 @@ import {
   getUmkmCoverPhoto,
   getUmkmDisplayPrice,
   getUmkmProducts,
+  getUmkmStoreUrl,
   getUmkmTotalProductCount,
   isKulinerCategory,
   isUmkmApprovedTab,
@@ -63,6 +65,7 @@ import {
   replaceExistingStoreWithPending,
   saveUmkmItemServer,
   subscribeUmkmItems,
+  toSlug,
   updateUmkmStatusServer,
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
@@ -486,6 +489,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       id: editingItem
         ? editingItem.id
         : `umkm_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      slug: toSlug(namaUmkm),
       namaUmkm: toUpperClean(namaUmkm),
       namaPemilik: toProperCase(namaPemilik),
       jenisProduk,
@@ -822,7 +826,24 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  const storeUrl = getUmkmStoreUrl(approvedBannerItem);
+                  try {
+                    await navigator.clipboard.writeText(storeUrl);
+                    onShowToast('Link toko berhasil disalin!', 'success');
+                  } catch {
+                    onShowToast(`Link toko: ${storeUrl}`, 'info');
+                  }
+                }}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-teal-50 text-[#0F766E] border border-teal-200 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                title="Salin link khusus etalase toko"
+              >
+                <Link2 className="w-4 h-4 shrink-0" />
+                <span>Salin Link Toko</span>
+              </button>
               {waNotifyUrl && (
                 <a
                   href={waNotifyUrl}
@@ -1265,11 +1286,28 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                             </>
                           ) : null}
 
-                          {/* Tombol pada tab Sudah Tayang khusus Lurah: Kabari via WA & Sembunyikan */}
+                          {/* Tombol pada tab Sudah Tayang khusus Lurah: Salin Link Toko, Kabari via WA & Sembunyikan */}
                           {isLurah && !pending && !hidden && (() => {
                             const waNotifyUrl = buildUmkmApprovalWhatsAppUrl(item);
                             return (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const storeUrl = getUmkmStoreUrl(item);
+                                    try {
+                                      await navigator.clipboard.writeText(storeUrl);
+                                      onShowToast('Link toko berhasil disalin!', 'success');
+                                    } catch {
+                                      onShowToast(`Link toko: ${storeUrl}`, 'info');
+                                    }
+                                  }}
+                                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-teal-50 text-[#0F766E] border border-teal-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                                  title={`Salin link khusus ${item.namaUmkm}`}
+                                >
+                                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Salin Link Toko</span>
+                                </button>
                                 {waNotifyUrl && (
                                   <a
                                     href={waNotifyUrl}

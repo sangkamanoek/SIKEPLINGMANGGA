@@ -1102,6 +1102,7 @@ export interface UmkmProdukItem {
 
 export interface UmkmItem {
   id: string;
+  slug?: string;
   namaUmkm: string;
   namaPemilik: string;
   jenisProduk: JenisProdukUmkm;

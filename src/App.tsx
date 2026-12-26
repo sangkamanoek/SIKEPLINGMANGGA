@@ -82,6 +82,16 @@ function parseUmkmFocusModeFromLocation(): boolean {
   }
 }
 
+function parseUmkmSlugFromLocation(): string {
+  try {
+    const path = window.location.pathname;
+    const match = /^\/umkm\/([^/?#]+)\/?$/i.exec(path);
+    return match && match[1] ? decodeURIComponent(match[1]) : '';
+  } catch {
+    return '';
+  }
+}
+
 function syncBrowserUrlPath(path: string, replace: boolean = false) {
   try {
     const currentFull = `${window.location.pathname}${window.location.search}`;
@@ -117,6 +127,7 @@ export default function App() {
   const [isUmkmFocusMode, setIsUmkmFocusMode] = useState<boolean>(() =>
     parseUmkmFocusModeFromLocation()
   );
+  const [umkmSlug, setUmkmSlug] = useState<string>(() => parseUmkmSlugFromLocation());
   const [lacakInitialTicket, setLacakInitialTicket] = useState<string>('');
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState<boolean>(false);
   const [isPanduanModalOpen, setIsPanduanModalOpen] = useState<boolean>(false);
@@ -132,6 +143,7 @@ export default function App() {
     const handlePopOrHash = () => {
       setPublicRoute(parsePublicRouteFromLocation());
       setIsUmkmFocusMode(parseUmkmFocusModeFromLocation());
+      setUmkmSlug(parseUmkmSlugFromLocation());
     };
     window.addEventListener('popstate', handlePopOrHash);
     window.addEventListener('hashchange', handlePopOrHash);
@@ -173,6 +185,7 @@ export default function App() {
   const navigatePublic = useCallback((path: PublicRoutePath, prefillTicket?: string) => {
     setPublicRoute(path);
     setIsUmkmFocusMode(false);
+    setUmkmSlug('');
     if (path === '/lacak') {
       setLacakInitialTicket(prefillTicket ?? '');
     } else if (prefillTicket !== undefined) {
@@ -185,6 +198,7 @@ export default function App() {
   const navigateUmkmFocusPortal = useCallback(() => {
     setPublicRoute('/umkm');
     setIsUmkmFocusMode(true);
+    setUmkmSlug('');
     syncBrowserUrlPath('/umkm?fokus=umkm', false);
     window.scrollTo(0, 0);
   }, []);
@@ -192,6 +206,7 @@ export default function App() {
   const navigateDaftarUmkm = useCallback(() => {
     setPublicRoute('/daftar-umkm');
     setIsUmkmFocusMode(true);
+    setUmkmSlug('');
     syncBrowserUrlPath('/daftar-umkm', false);
     window.scrollTo(0, 0);
   }, []);
@@ -270,6 +285,8 @@ export default function App() {
           <React.Suspense fallback={<ComponentLoader label="Memuat Portal UMKM..." />}>
             <PublicUmkmPage
               focusMode={true}
+              initialSlug={umkmSlug}
+              onSlugCleared={() => setUmkmSlug('')}
               onBackToHome={navigateUmkmFocusPortal}
               onGoToDaftar={navigateDaftarUmkm}
             />
@@ -329,6 +346,8 @@ export default function App() {
               />
             ) : publicRoute === '/umkm' ? (
               <PublicUmkmPage
+                initialSlug={umkmSlug}
+                onSlugCleared={() => setUmkmSlug('')}
                 onBackToHome={() => navigatePublic('/')}
                 onGoToDaftar={() => {
                   navigatePublic('/daftar-umkm');

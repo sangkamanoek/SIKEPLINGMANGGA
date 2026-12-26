@@ -6,7 +6,7 @@
  * serta Modal Etalase Multi-Produk dengan tombol "Pesan via WA" otomatis per produk.
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Store,
   Search,
@@ -24,6 +24,7 @@ import {
   Info,
   Truck,
   ShoppingBag,
+  Link2,
 } from 'lucide-react';
 import { UmkmItem, UmkmProdukItem } from '../types';
 import {
@@ -31,17 +32,20 @@ import {
   UMKM_PUBLIC_PAGE_SIZE,
   UmkmDeliveryMethod,
   buildUmkmWhatsAppOrderUrl,
+  findApprovedUmkmBySlug,
   formatHargaProduk,
   formatOrderQtyLabel,
   getCombinedStoreProducts,
   getUmkmCoverPhoto,
   getUmkmDisplayPrice,
   getUmkmProducts,
+  getUmkmStoreUrl,
   getUmkmTotalProductCount,
   isKulinerCategory,
   isSatuanHari,
   isUmkmJasa,
   matchesJenisProdukFilter,
+  matchesUmkmSlug,
   normalizeJenisProdukLabel,
   parseHarga,
   parseStoreLink,
@@ -56,12 +60,16 @@ interface PublicUmkmPageProps {
   onBackToHome: () => void;
   onGoToDaftar?: () => void;
   focusMode?: boolean;
+  initialSlug?: string;
+  onSlugCleared?: () => void;
 }
 
 export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   onBackToHome,
   onGoToDaftar,
   focusMode = false,
+  initialSlug = '',
+  onSlugCleared,
 }) => {
   const [items, setItems] = useState<UmkmItem[]>([]);
   const [pageLimit, setPageLimit] = useState<number>(UMKM_PUBLIC_PAGE_SIZE);
@@ -81,8 +89,12 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const [requestShareLoc, setRequestShareLoc] = useState<boolean>(true);
   const [buyerNote, setBuyerNote] = useState<string>('');
   const [lightboxImage, setLightboxImage] = useState<{ url: string; caption: string } | null>(null);
+  const [slugNotFoundMsg, setSlugNotFoundMsg] = useState<string>('');
+  const [copiedLinkToast, setCopiedLinkToast] = useState<string>('');
+  const handledSlugRef = useRef<string>('');
+  const copiedTimerRef = useRef<number | null>(null);
 
-  const handleOpenStore = (store: UmkmItem) => {
+  const handleOpenStore = useCallback((store: UmkmItem) => {
     const totalCount = getUmkmTotalProductCount(store);
     setActiveStore(store);
     setExtraProducts([]);
@@ -90,7 +102,56 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     setDeliveryMethod('pickup');
     setRequestShareLoc(true);
     setBuyerNote('');
-  };
+    setSlugNotFoundMsg('');
+  }, []);
+
+  const handleCloseStore = useCallback(() => {
+    setActiveStore(null);
+    if (typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/umkm/')) {
+      const cleanPath = focusMode ? '/umkm?fokus=umkm' : '/umkm';
+      try {
+        window.history.replaceState({}, '', cleanPath);
+      } catch {
+        // ignore history errors
+      }
+      onSlugCleared?.();
+    }
+  }, [focusMode, onSlugCleared]);
+
+  const handleCopyStoreLink = useCallback(async (store: UmkmItem) => {
+    const storeUrl = getUmkmStoreUrl(store);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(storeUrl);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = storeUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+    } catch {
+      // tetap tampilkan notifikasi jika browser membatasi clipboard
+    }
+    setCopiedLinkToast('Link toko berhasil disalin!');
+    if (copiedTimerRef.current) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedLinkToast('');
+    }, 2500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   // Muat produk tambahan tanpa batas dari sub-koleksi `umkm_mangga/{tokoId}/produk` saat modal dibuka
   useEffect(() => {
@@ -142,6 +203,41 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     return () => unsub();
   }, [pageLimit]);
 
+  // Buka Modal Etalase otomatis saat mengunjungi link khusus `/umkm/:slugToko`
+  useEffect(() => {
+    const cleanSlug = (initialSlug || '').trim();
+    if (!cleanSlug) {
+      handledSlugRef.current = '';
+      return;
+    }
+    if (isLoading) return;
+    if (handledSlugRef.current === cleanSlug) return;
+    handledSlugRef.current = cleanSlug;
+
+    const matchedInPage = items.find((it) => matchesUmkmSlug(it, cleanSlug));
+    if (matchedInPage) {
+      handleOpenStore(matchedInPage);
+      return;
+    }
+
+    if (hasMore) {
+      let active = true;
+      findApprovedUmkmBySlug(cleanSlug).then((found) => {
+        if (!active) return;
+        if (found) {
+          handleOpenStore(found);
+        } else {
+          setSlugNotFoundMsg('Toko tidak ditemukan atau sedang tidak aktif');
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    setSlugNotFoundMsg('Toko tidak ditemukan atau sedang tidak aktif');
+  }, [initialSlug, isLoading, items, hasMore, handleOpenStore]);
+
   const handleLoadMore = () => {
     if (isLoadingMore || !hasMore) return;
     setIsLoadingMore(true);
@@ -155,13 +251,13 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
         if (lightboxImage) {
           setLightboxImage(null);
         } else if (activeStore) {
-          setActiveStore(null);
+          handleCloseStore();
         }
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [activeStore, lightboxImage]);
+  }, [activeStore, lightboxImage, handleCloseStore]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -291,6 +387,27 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
           <span>Daftarkan UMKM Anda</span>
         </button>
       </div>
+
+      {/* Pesan Singkat jika link `/umkm/:slugToko` tidak ditemukan */}
+      {slugNotFoundMsg && (
+        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-amber-900 shadow-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="font-semibold">{slugNotFoundMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSlugNotFoundMsg('');
+              handleCloseStore();
+            }}
+            className="p-1 rounded-lg hover:bg-amber-100 text-amber-800 cursor-pointer shrink-0"
+            aria-label="Tutup pesan"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Hero Banner */}
       <div className="bg-gradient-to-r from-[#0F766E] via-teal-800 to-[#115E59] text-white rounded-2xl py-4 px-5 md:py-5 md:px-6 shadow-sm border border-teal-900/20">
@@ -648,7 +765,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
       {/* Modal Etalase Multi-Produk Toko */}
       {activeStore && (
         <div
-          onClick={() => setActiveStore(null)}
+          onClick={handleCloseStore}
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-5"
           role="dialog"
           aria-modal="true"
@@ -689,15 +806,43 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveStore(null)}
-                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-xl hover:bg-slate-200/70 text-slate-600 cursor-pointer shrink-0"
-                aria-label="Tutup etalase toko"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopyStoreLink(activeStore)}
+                  className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-teal-50 text-[#0F766E] border border-teal-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
+                  title="Salin link khusus etalase toko ini"
+                >
+                  {copiedLinkToast ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="text-emerald-700">Tersalin!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Salin Link Toko</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCloseStore}
+                  className="min-w-[40px] min-h-[40px] -mr-1 flex items-center justify-center rounded-xl hover:bg-slate-200/70 text-slate-600 cursor-pointer shrink-0"
+                  aria-label="Tutup etalase toko"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
+
+            {copiedLinkToast && (
+              <div className="shrink-0 px-4 py-2 bg-emerald-50 border-b border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>{copiedLinkToast}</span>
+              </div>
+            )}
 
             {/* Body Scroll Utama & Footer Tipis Bawah */}
             {(() => {

@@ -35,6 +35,7 @@ import {
   parseStoreLink,
   saveUmkmItemServer,
   saveUmkmKtpPrivat,
+  toSlug,
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { toProperCase, toUpperClean } from '../utils/textFormat';
@@ -337,6 +338,7 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
 
     const payload: UmkmItem = {
       id: generatedId,
+      slug: toSlug(namaUmkm),
       namaUmkm: toUpperClean(namaUmkm),
       namaPemilik: toProperCase(namaPemilik),
       jenisProduk,

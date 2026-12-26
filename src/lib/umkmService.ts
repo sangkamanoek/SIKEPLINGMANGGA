@@ -100,6 +100,49 @@ export function normalizeStatusHalal(raw: unknown): StatusHalalUmkm {
   return '';
 }
 
+export function toSlug(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export function getUmkmSlug(item: Pick<UmkmItem, 'slug' | 'namaUmkm'>): string {
+  const explicit = toSlug(item.slug || '');
+  return explicit || toSlug(item.namaUmkm || '');
+}
+
+export function getUmkmStoreUrl(item: Pick<UmkmItem, 'slug' | 'namaUmkm'>): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const slug = getUmkmSlug(item);
+  return slug ? `${origin}/umkm/${slug}` : `${origin}/umkm`;
+}
+
+export function matchesUmkmSlug(
+  item: Pick<UmkmItem, 'slug' | 'namaUmkm'>,
+  rawParam: string
+): boolean {
+  let decoded = String(rawParam || '');
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    // keep raw string if malformed encoding
+  }
+  const paramSlug = toSlug(decoded);
+  if (!paramSlug) return false;
+  const itemSlug = toSlug(item.slug || '');
+  const nameSlug = toSlug(item.namaUmkm || '');
+  if (itemSlug && itemSlug === paramSlug) return true;
+  if (nameSlug && nameSlug === paramSlug) return true;
+  const compactParam = paramSlug.replace(/-/g, '');
+  if (compactParam && nameSlug.replace(/-/g, '') === compactParam) return true;
+  if (compactParam && itemSlug && itemSlug.replace(/-/g, '') === compactParam) return true;
+  return false;
+}
+
 export function estimateDataUrlBytes(dataUrl: string): number {
   if (!dataUrl || !dataUrl.startsWith('data:')) return 0;
   const commaIdx = dataUrl.indexOf(',');
@@ -288,6 +331,7 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
 
   const item: UmkmItem = {
     id: docId,
+    slug: raw.slug ? toSlug(String(raw.slug)) : '',
     namaUmkm: String(raw.namaUmkm ?? ''),
     namaPemilik: String(raw.namaPemilik ?? ''),
     jenisProduk: primaryJenis,
@@ -505,9 +549,13 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
   const isKuliner = isKulinerCategory(resolvedJenis);
   const resolvedStatusHalal = isKuliner ? normalizeStatusHalal(item.statusHalal) : '';
 
+  const resolvedNamaUmkm = String(item.namaUmkm ?? '').trim();
+  const resolvedSlug = toSlug(item.slug || resolvedNamaUmkm);
+
   return sanitizeFirestorePayload({
     id: docIdForField,
-    namaUmkm: String(item.namaUmkm ?? '').trim(),
+    slug: resolvedSlug,
+    namaUmkm: resolvedNamaUmkm,
     namaPemilik: String(item.namaPemilik ?? '').trim(),
     jenisProduk: resolvedJenis,
     kategoriList: resolvedKategoriList,
@@ -577,6 +625,17 @@ export async function fetchAllUmkmItems(): Promise<UmkmItem[]> {
     }
     console.error('fetchAllUmkmItems error:', err);
     throw err;
+  }
+}
+
+export async function findApprovedUmkmBySlug(slugParam: string): Promise<UmkmItem | null> {
+  if (!slugParam || !toSlug(slugParam)) return null;
+  try {
+    const all = await fetchAllUmkmItems();
+    const approved = all.filter(isUmkmApprovedForPublic);
+    return approved.find((item) => matchesUmkmSlug(item, slugParam)) || null;
+  } catch {
+    return null;
   }
 }
 
@@ -1751,19 +1810,27 @@ export function buildUmkmWhatsAppOrderUrl({
  * Membangun tautan WhatsApp konfirmasi verifikasi & tayang untuk dikirim Lurah kepada pemilik UMKM.
  */
 export function buildUmkmApprovalWhatsAppUrl(
-  store: Pick<UmkmItem, 'namaUmkm' | 'nomorWhatsApp'>
+  store: Pick<UmkmItem, 'namaUmkm' | 'nomorWhatsApp' | 'slug'>
 ): string {
   const cleanPhone = normalizeWaNumber(store.nomorWhatsApp);
   if (!cleanPhone) return '';
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const slugToko = getUmkmSlug(store);
+  const storeUrl = slugToko ? `${origin}/umkm/${slugToko}` : `${origin}/umkm`;
   const portalUrl = `${origin}/umkm?fokus=umkm`;
   const lines = [
     `Halo Bapak/Ibu pemilik usaha *${store.namaUmkm}*, selamat! Pendaftaran usaha Anda telah diverifikasi dan kini resmi tayang di *Portal UMKM Kelurahan Mangga*.`,
     '',
-    'Silakan lihat etalase usaha Anda dan bagikan link berikut kepada pelanggan:',
+    '🔗 *Link Khusus Etalase Toko Anda:*',
+    storeUrl,
+    '',
+    '🛍️ *Portal UMKM Kelurahan Mangga:*',
     portalUrl,
     '',
-    'Terima kasih telah bergabung. Mari tumbuh bersama! — Pemerintah Kelurahan Mangga',
+    'Silakan cek etalase usaha Anda dan bagikan link toko di atas ke pelanggan, status WhatsApp, maupun bio media sosial Anda.',
+    '',
+    'Terima kasih telah bergabung. Mari tumbuh bersama! 🙏🏻',
+    '*Pemerintah Kelurahan Mangga*',
   ];
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
