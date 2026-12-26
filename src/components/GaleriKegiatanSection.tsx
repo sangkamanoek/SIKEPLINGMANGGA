@@ -9,7 +9,7 @@
  * Hanya menampilkan informasi publik umum tanpa data pribadi warga/balita/ibu hamil maupun data keuangan internal.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Calendar,
@@ -38,7 +38,10 @@ import {
   subscribeKegiatanKelurahan,
 } from '../lib/galeriKegiatanService';
 import { ROMAN_NUMERALS } from '../data/keplingList';
+import { formatJudulKegiatan } from '../lib/civicFormatters';
 import { StoreLinkIcon } from './StoreLinkIcon';
+
+export { formatJudulKegiatan };
 
 type GaleriSource = 'Kelurahan' | 'Pembangunan' | 'TP PKK' | 'Posyandu';
 type GaleriFilter = 'Semua' | GaleriSource;
@@ -65,66 +68,7 @@ const FILTER_OPTIONS: GaleriFilter[] = [
   'Posyandu',
 ];
 
-const CONJUNCTION_LOWERCASE_SET = new Set([
-  'di', 'ke', 'dari', 'dan', 'atau', 'yang', 'untuk', 'pada',
-  'dalam', 'dengan', 'serta', 'oleh', 'bagi', 'se',
-]);
-
-const UPPERCASE_ABBR_SET = new Set([
-  'PKK', 'TP', 'LPM', 'PBB', 'PBB-P2', 'SPPT', 'UMKM', 'KTP', 'KK', 'NIK',
-  'SKTM', 'IKD', 'RT', 'RW', 'ASN', 'PNS', 'TNI', 'POLRI', 'APBD', 'RKPD',
-  'OPD', 'SOP', 'PAUD', 'SD', 'SMP', 'SMA', 'SMK', 'RSUD', 'BPJS', 'PKH',
-  'BLT', 'DBD', 'CCTV', 'GPS', 'WIB', 'HUT', 'RI', 'NKRI', 'DPRD', 'WA',
-  'IG', 'PDF', 'BBM', 'MTQ', 'STQ', 'PHBI', 'K3', 'P3K', 'KUA', 'BUMN',
-  'BUMD', 'SI-MANGGA', 'PPKM', 'BKM', 'UP2K', 'BKB', 'BKR', 'BKL', 'PIK-R',
-  // Angka Romawi Lingkungan I s.d. XXIV
-  'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
-  'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX',
-  'XXI', 'XXII', 'XXIII', 'XXIV',
-]);
-
-/**
- * Format judul kegiatan ke Proper Case dengan singkatan resmi & angka Romawi I–XXIV kapital
- * serta kata hubung huruf kecil (kecuali kata pertama).
- */
-export function formatJudulKegiatan(raw: string): string {
-  const normalized = String(raw || '').trim().toLowerCase();
-  if (!normalized) return '';
-
-  const tokens = normalized.split(/\s+/);
-  return tokens
-    .map((token, idx) => {
-      const m = /^([("'[{]+)?(.*?)([)"'\]}.,:;!?]+)?$/.exec(token);
-      const lead = m?.[1] || '';
-      const core = m?.[2] || '';
-      const trail = m?.[3] || '';
-      if (!core) return token;
-
-      const upperCore = core.toUpperCase();
-      if (UPPERCASE_ABBR_SET.has(upperCore)) {
-        return `${lead}${upperCore}${trail}`;
-      }
-
-      if (idx > 0 && CONJUNCTION_LOWERCASE_SET.has(core)) {
-        return `${lead}${core}${trail}`;
-      }
-
-      // Tangani kata berstrip (mis. gotong-royong / non-singkatan)
-      if (core.includes('-')) {
-        const parts = core.split('-').map((part) => {
-          const upperPart = part.toUpperCase();
-          if (UPPERCASE_ABBR_SET.has(upperPart)) return upperPart;
-          if (!part) return part;
-          return part.charAt(0).toUpperCase() + part.slice(1);
-        });
-        return `${lead}${parts.join('-')}${trail}`;
-      }
-
-      const proper = core.charAt(0).toUpperCase() + core.slice(1);
-      return `${lead}${proper}${trail}`;
-    })
-    .join(' ');
-}
+const ITEMS_PER_PAGE = 8;
 
 const BULAN_SHORT = [
   'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
@@ -372,7 +316,17 @@ function resolveBestDate(candidates: unknown[]): { raw: string; timestampMs: num
   return { raw: '', timestampMs: 0 };
 }
 
+const PUBLIC_EXCLUDE_RAPAT_REGEX = /\brapat\b/i;
+
+function containsRapatKeyword(...values: unknown[]): boolean {
+  return values.some((val) => {
+    const str = String(val ?? '').trim();
+    return Boolean(str && PUBLIC_EXCLUDE_RAPAT_REGEX.test(str));
+  });
+}
+
 function normalizeKelurahanDoc(item: KegiatanKelurahanItem): GaleriItemNormalized | null {
+  if (containsRapatKeyword(item.judul, item.kategori)) return null;
   const photos = collectUniquePhotos(getKegiatanPhotos(item));
   const { raw, timestampMs } = resolveBestDate([item.tanggal, item.createdAt, item.updatedAt]);
   return {
@@ -391,6 +345,8 @@ function normalizeKelurahanDoc(item: KegiatanKelurahanItem): GaleriItemNormalize
 }
 
 function normalizePembangunanDoc(docId: string, raw: Record<string, any>): GaleriItemNormalized | null {
+  if (containsRapatKeyword(raw.namaProyek, raw.jenisPembangunan, raw.kategori)) return null;
+
   const candidates: unknown[] = [];
   if (Array.isArray(raw.fotoSesudahList)) candidates.push(...raw.fotoSesudahList);
   candidates.push(raw.fotoSesudahUrl);
@@ -445,6 +401,10 @@ function normalizePembangunanDoc(docId: string, raw: Record<string, any>): Galer
 }
 
 function normalizePkkKegiatanDoc(docId: string, raw: Record<string, any>): GaleriItemNormalized | null {
+  if (containsRapatKeyword(raw.namaKegiatan, raw.judul, raw.kategoriProgram, raw.kategori)) {
+    return null;
+  }
+
   const rawFotos = Array.isArray(raw.fotoDokumentasi) ? raw.fotoDokumentasi : [];
   const photos = collectUniquePhotos(rawFotos.map(extractPhotoObjUrl));
   if (photos.length === 0) return null;
@@ -488,6 +448,19 @@ function normalizePosyanduDoc(
   raw: Record<string, any>,
   prefix: string
 ): GaleriItemNormalized | null {
+  if (
+    containsRapatKeyword(
+      raw.posyanduNama,
+      raw.namaPosyandu,
+      raw.nama,
+      raw.namaKegiatan,
+      raw.judul,
+      raw.kategori
+    )
+  ) {
+    return null;
+  }
+
   const rawFotos = Array.isArray(raw.dokumentasiFoto)
     ? raw.dokumentasiFoto
     : Array.isArray(raw.fotoDokumentasi)
@@ -560,7 +533,9 @@ export const GaleriKegiatanSection: React.FC = () => {
   const [otherSourcesLoaded, setOtherSourcesLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
 
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [activeFilter, setActiveFilter] = useState<GaleriFilter>('Semua');
+  const [currentPage, setCurrentPage] = useState(1);
   const [lightboxItem, setLightboxItem] = useState<GaleriItemNormalized | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -696,6 +671,44 @@ export const GaleriKegiatanSection: React.FC = () => {
     return allItems.filter((item) => item.sumber === activeFilter);
   }, [allItems, activeFilter]);
 
+  const totalVisible = visibleItems.length;
+  const totalPages = Math.max(1, Math.ceil(totalVisible / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safePage - 1) * ITEMS_PER_PAGE;
+  const showingFrom = totalVisible === 0 ? 0 : pageStartIndex + 1;
+  const showingTo = Math.min(pageStartIndex + ITEMS_PER_PAGE, totalVisible);
+
+  const paginatedItems = useMemo(
+    () => visibleItems.slice(pageStartIndex, pageStartIndex + ITEMS_PER_PAGE),
+    [visibleItems, pageStartIndex]
+  );
+
+  // Reset ke halaman 1 setiap kali filter berubah
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeFilter]);
+
+  // Pastikan halaman aktif tidak melebihi total halaman jika jumlah data berubah
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const handleSelectFilter = (filter: GaleriFilter) => {
+    setActiveFilter(filter);
+    setCurrentPage(1);
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(nextPage, totalPages));
+    if (clamped === safePage) return;
+    setCurrentPage(clamped);
+    requestAnimationFrame(() => {
+      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
   const isLoading = !kelurahanLoaded && !otherSourcesLoaded;
 
   const openLightbox = (item: GaleriItemNormalized) => {
@@ -732,7 +745,11 @@ export const GaleriKegiatanSection: React.FC = () => {
   }, [lightboxItem]);
 
   return (
-    <section aria-labelledby="kegiatan-kelurahan-heading" className="space-y-4">
+    <section
+      ref={sectionRef}
+      aria-labelledby="kegiatan-kelurahan-heading"
+      className="space-y-4 scroll-mt-20"
+    >
       {/* Header Seksi */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="space-y-1">
@@ -775,7 +792,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => setActiveFilter(filter)}
+                onClick={() => handleSelectFilter(filter)}
                 className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   isActive
                     ? getFilterActiveClass(filter)
@@ -849,16 +866,17 @@ export const GaleriKegiatanSection: React.FC = () => {
           </p>
           <button
             type="button"
-            onClick={() => setActiveFilter('Semua')}
+            onClick={() => handleSelectFilter('Semua')}
             className="inline-flex items-center px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
           >
             Tampilkan Semua ({allItems.length})
           </button>
         </div>
       ) : (
-        /* Grid Responsif 4 Kolom Sejajar Layanan Utama Warga — Semua Item Urut Terbaru -> Terlama */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {visibleItems.map((item) => {
+        <div className="space-y-4">
+          {/* Grid Responsif Simetris: HP 2 Kolom x 4 Baris | Desktop 4 Kolom x 2 Baris (8 Kartu/Halaman) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {paginatedItems.map((item) => {
             const coverPhoto = item.photos[0] || '';
             const imgFailed = Boolean(brokenImages[item.id]);
 
@@ -877,7 +895,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                 className="flex flex-col h-full rounded-2xl border border-slate-200/80 bg-white shadow-xs overflow-hidden group cursor-pointer transition-all duration-200 hover:border-teal-300/80 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
               >
                 {/* Frame Foto Kompak (Utuh Tanpa Terpotong) */}
-                <div className="relative h-40 sm:h-44 w-full bg-slate-100 flex items-center justify-center overflow-hidden">
+                <div className="relative h-36 sm:h-44 w-full bg-slate-100 flex items-center justify-center overflow-hidden">
                   {coverPhoto && !imgFailed ? (
                     <img
                       src={coverPhoto}
@@ -891,31 +909,31 @@ export const GaleriKegiatanSection: React.FC = () => {
                       className="w-full h-full object-contain"
                     />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-teal-50 to-slate-100 flex flex-col items-center justify-center p-4 text-center text-[#0F766E]">
-                      <Camera className="w-7 h-7 opacity-60 mb-1.5" />
-                      <span className="text-xs font-semibold text-slate-700 line-clamp-2">
+                    <div className="w-full h-full bg-gradient-to-br from-teal-50 to-slate-100 flex flex-col items-center justify-center p-3 text-center text-[#0F766E]">
+                      <Camera className="w-6 h-6 sm:w-7 sm:h-7 opacity-60 mb-1" />
+                      <span className="text-[11px] sm:text-xs font-semibold text-slate-700 line-clamp-2">
                         {item.judul}
                       </span>
                     </div>
                   )}
 
                   {item.photos.length > 1 && (
-                    <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-semibold shadow-sm tabular-nums">
+                    <span className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-semibold shadow-sm tabular-nums">
                       📷 {item.photos.length} Foto
                     </span>
                   )}
                 </div>
 
                 {/* Konten Kartu Kompak */}
-                <div className="p-3.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                <div className="p-2.5 sm:p-3.5 space-y-1.5 flex-1 flex flex-col justify-between">
                   <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-slate-500 tabular-nums">
                         <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
                         <span>{item.tanggal}</span>
                       </span>
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold ${getSourceBadgeClass(
+                        className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full border text-[9px] sm:text-[10px] font-semibold truncate max-w-full ${getSourceBadgeClass(
                           item.sumber
                         )}`}
                       >
@@ -923,21 +941,21 @@ export const GaleriKegiatanSection: React.FC = () => {
                       </span>
                     </div>
 
-                    <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug group-hover:text-[#0F766E] transition-colors">
+                    <h3 className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-2 leading-snug group-hover:text-[#0F766E] transition-colors">
                       {item.judul}
                     </h3>
 
                     {item.keterangan && (
-                      <p className="text-xs text-slate-500 line-clamp-2">
+                      <p className="text-[11px] sm:text-xs text-slate-500 line-clamp-2">
                         {item.keterangan}
                       </p>
                     )}
                   </div>
 
-                  <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-[#0F766E] group-hover:underline">
+                  <div className="pt-1.5 sm:pt-2 mt-1 border-t border-slate-100 flex items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-semibold text-[#0F766E] group-hover:underline truncate">
                       {item.photos.length > 1
-                        ? `Lihat ${item.photos.length} Foto & Detail`
+                        ? `Lihat ${item.photos.length} Foto`
                         : 'Lihat Detail'}
                     </span>
                     <ArrowUpRight className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
@@ -946,6 +964,44 @@ export const GaleriKegiatanSection: React.FC = () => {
               </article>
             );
           })}
+          </div>
+
+          {/* Navigasi Paginasi Rapi (8 Kartu / Halaman) */}
+          {totalPages > 1 && (
+            <nav
+              aria-label="Navigasi halaman galeri kegiatan"
+              className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-200/70"
+            >
+              <button
+                type="button"
+                onClick={() => handlePageChange(safePage - 1)}
+                disabled={safePage <= 1}
+                className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white"
+              >
+                <span aria-hidden="true">←</span>
+                <span>Sebelumnya</span>
+              </button>
+
+              <div className="text-center space-y-0.5">
+                <p className="text-xs sm:text-sm font-bold text-slate-800 tabular-nums">
+                  Halaman {safePage} dari {totalPages}
+                </p>
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  Menampilkan {showingFrom}–{showingTo} dari {totalVisible} kegiatan
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handlePageChange(safePage + 1)}
+                disabled={safePage >= totalPages}
+                className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white"
+              >
+                <span>Selanjutnya</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </nav>
+          )}
         </div>
       )}
 

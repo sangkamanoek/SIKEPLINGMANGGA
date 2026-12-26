@@ -43,7 +43,7 @@ import {
   subscribeKegiatanKelurahan,
 } from '../lib/galeriKegiatanService';
 import { StoreLinkIcon } from './StoreLinkIcon';
-import { formatJudulKegiatan } from './GaleriKegiatanSection';
+import { formatJudulKegiatan } from '../lib/civicFormatters';
 
 interface GaleriKegiatanPanelProps {
   currentUser: UserAccount;
@@ -486,7 +486,7 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
                     </div>
 
                     <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 leading-snug line-clamp-2">
-                      {item.judul}
+                      {formatJudulKegiatan(item.judul)}
                     </h3>
 
                     {desc && (

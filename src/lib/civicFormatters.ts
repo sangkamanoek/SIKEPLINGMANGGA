@@ -169,3 +169,116 @@ export async function processCitizenAttachment(file: File): Promise<AttachmentUp
     isPdf: false,
   };
 }
+
+const JUDUL_CONJUNCTION_LOWERCASE_SET = new Set([
+  'dan', 'di', 'ke', 'dari', 'yang', 'untuk', 'pada', 'dengan', 'atau',
+  'dalam', 'oleh', 'atas', 'serta', 'sebagai', 'bagi',
+]);
+
+const JUDUL_UPPERCASE_ABBR_SET = new Set([
+  // Akronim pemerintahan, infrastruktur, kesehatan, sosial, administrasi & layanan
+  'LPJU', 'PJU', 'PLN', 'PDAM', 'PAM', 'IPAL', 'TPS', 'TPS3R', 'TPA', 'MCK',
+  'RTH', 'PUPR', 'PERKIM', 'DISHUB', 'DLH', 'DINSOS', 'DINKES', 'DISDIK',
+  'DISDUKCAPIL', 'DISKOMINFO', 'BAPENDA', 'BAPPEDA', 'BPBD', 'PP', 'FKDM',
+  'LKM', 'KSM', 'KWT', 'UPT', 'UPTD', 'E-KTP', 'KTP-EL', 'KIA', 'NPWP', 'NIB',
+  'OSS', 'PIRT', 'BPOM', 'MUI', 'BPJPH', 'ODGJ', 'PMKS', 'DTKS', 'DTSEN', 'PIP',
+  'KIP', 'KIS', 'BPNT', 'BST', 'P2K2', 'B2SA', 'PHBS', 'STBM', 'KB', 'PMT',
+  'ASI', 'IMD', 'TBC', 'TB', 'ISPA', 'UKM', 'IKM', 'KUD', 'DAU', 'DAK',
+  'APBN', 'LED', 'AC', 'VIP', 'RAB', 'SPJ', 'DPA', 'NIP', 'SK', 'SE', 'CSR',
+  'LSM', 'KPU', 'KPPS', 'PPS', 'PPK', 'SDM', 'SDA', 'TIK', 'HP', 'QR', 'QRIS',
+  'TK', 'RS', 'BNN', 'PMI', 'LINMAS', 'KAMTIBMAS',
+  'PKK', 'TP', 'LPM', 'PBB', 'PBB-P2', 'SPPT', 'UMKM', 'KTP', 'KK', 'NIK',
+  'SKTM', 'IKD', 'RT', 'RW', 'ASN', 'PNS', 'TNI', 'POLRI', 'APBD', 'RKPD',
+  'OPD', 'SOP', 'PAUD', 'SD', 'SMP', 'SMA', 'SMK', 'RSUD', 'BPJS', 'PKH',
+  'BLT', 'DBD', 'CCTV', 'GPS', 'WIB', 'HUT', 'RI', 'NKRI', 'DPRD', 'WA',
+  'IG', 'PDF', 'BBM', 'MTQ', 'STQ', 'PHBI', 'K3', 'P3K', 'KUA', 'BUMN',
+  'BUMD', 'SI-MANGGA', 'PPKM', 'BKM', 'UP2K', 'BKB', 'BKR', 'BKL', 'PIK-R',
+  // Angka Romawi Lingkungan I s.d. XXIV
+  ...ROMAN_NUMERALS_24,
+]);
+
+function formatJudulSegment(
+  origSegment: string,
+  isFirstToken: boolean,
+  isAllCapsInput: boolean
+): string {
+  if (!origSegment) return '';
+  const lower = origSegment.toLowerCase();
+  const upper = origSegment.toUpperCase();
+
+  // 1. Kamus singkatan resmi & angka Romawi I–XXIV
+  if (JUDUL_UPPERCASE_ABBR_SET.has(upper)) {
+    return upper;
+  }
+
+  // 2. Deteksi akronim otomatis tanpa kamus: 2–5 huruf murni alfabet tanpa vokal (a, i, u, e, o)
+  if (/^[a-z]{2,5}$/.test(lower) && !/[aiueo]/.test(lower)) {
+    return upper;
+  }
+
+  // 3. Jika teks input campuran (bukan ALL CAPS), pertahankan kata 2–6 huruf yang sengaja diketik KAPITAL
+  if (
+    !isAllCapsInput &&
+    /^[A-Z]{2,6}$/.test(origSegment) &&
+    !JUDUL_CONJUNCTION_LOWERCASE_SET.has(lower)
+  ) {
+    return origSegment;
+  }
+
+  // 4. Kata hubung/depan di tengah kalimat tetap huruf kecil
+  if (!isFirstToken && JUDUL_CONJUNCTION_LOWERCASE_SET.has(lower)) {
+    return lower;
+  }
+
+  // 5. Proper Case standar
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+/**
+ * Helper bersama untuk memformat judul kegiatan (Kegiatan Lurah & Galeri Kegiatan):
+ * - Proper Case seragam meski input HURUF BESAR SEMUA atau huruf kecil semua.
+ * - Kata hubung/depan di tengah kalimat tetap huruf kecil.
+ * - Seluruh akronim resmi, kata 2–5 huruf tanpa vokal, & angka Romawi I–XXIV otomatis KAPITAL,
+ *   termasuk bila menempel tanda baca seperti `(lpju)`, `pbb-p2`, `rt/rw`.
+ */
+export function formatJudulKegiatan(text: string): string {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return '';
+
+  const hasLetters = /[a-zA-Z]/.test(trimmed);
+  const isAllCapsInput =
+    hasLetters && trimmed === trimmed.toUpperCase() && trimmed !== trimmed.toLowerCase();
+
+  const tokens = trimmed.split(/\s+/);
+  return tokens
+    .map((origToken, idx) => {
+      const m = /^([("'[{<«]+)?(.*?)([)"'\]}>».,:;!?]+)?$/.exec(origToken);
+      const lead = m?.[1] || '';
+      const origCore = m?.[2] || '';
+      const trail = m?.[3] || '';
+      if (!origCore) return origToken;
+
+      const upperCore = origCore.toUpperCase();
+      if (JUDUL_UPPERCASE_ABBR_SET.has(upperCore)) {
+        return `${lead}${upperCore}${trail}`;
+      }
+
+      // Tangani kata berstrip atau bergaris miring (mis. gotong-royong, pbb-p2, rt/rw, (lpju))
+      if (/[-/]/.test(origCore)) {
+        const parts = origCore.split(/([-/])/).map((part) => {
+          if (part === '-' || part === '/') return part;
+          const partMatch = /^([("'[{]+)?(.*?)([)"'\]}.,:;!?]+)?$/.exec(part);
+          const pLead = partMatch?.[1] || '';
+          const pCore = partMatch?.[2] || '';
+          const pTrail = partMatch?.[3] || '';
+          if (!pCore) return part;
+          return `${pLead}${formatJudulSegment(pCore, true, isAllCapsInput)}${pTrail}`;
+        });
+        return `${lead}${parts.join('')}${trail}`;
+      }
+
+      const formatted = formatJudulSegment(origCore, idx === 0, isAllCapsInput);
+      return `${lead}${formatted}${trail}`;
+    })
+    .join(' ');
+}

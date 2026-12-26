@@ -15,6 +15,8 @@ import {
   ImageIcon,
   Briefcase,
   UserCheck,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { UserAccount, KegiatanLurahItem } from '../types';
 import {
@@ -28,7 +30,7 @@ import {
   compressKegiatanPhotoFile,
   getDataUrlSizeKb,
 } from '../lib/galeriKegiatanService';
-import { formatJudulKegiatan } from './GaleriKegiatanSection';
+import { formatJudulKegiatan } from '../lib/civicFormatters';
 
 const MAX_LURAH_PHOTOS = 3;
 
@@ -39,10 +41,24 @@ interface KegiatanLurahViewProps {
 
 type KegiatanLurahExtended = KegiatanLurahItem & {
   tanggalIso?: string;
+  fotos?: string[];
   fotoList?: string[];
   foto?: string;
   fotoKehadiran?: string;
 };
+
+function extractLurahPhotos(item: KegiatanLurahExtended): string[] {
+  if (Array.isArray(item.fotos) && item.fotos.length > 0) {
+    const cleaned = item.fotos.map((u) => String(u || '').trim()).filter(Boolean).slice(0, MAX_LURAH_PHOTOS);
+    if (cleaned.length > 0) return cleaned;
+  }
+  if (Array.isArray(item.fotoList) && item.fotoList.length > 0) {
+    const cleaned = item.fotoList.map((u) => String(u || '').trim()).filter(Boolean).slice(0, MAX_LURAH_PHOTOS);
+    if (cleaned.length > 0) return cleaned;
+  }
+  const single = String(item.fotoKehadiranUrl || item.fotoKehadiran || item.foto || '').trim();
+  return single ? [single] : [];
+}
 
 const INDO_MONTH_MAP: Record<string, number> = {
   januari: 1, jan: 1,
@@ -114,7 +130,7 @@ function parseHariTanggalToIso(item: KegiatanLurahExtended): string {
 function formatWaktuDisplay(jamMulai: string, sampaiSelesai: boolean, jamSelesai: string): string {
   const start = String(jamMulai || '09:00').trim() || '09:00';
   if (sampaiSelesai) {
-    return `${start} - selesai WIB`;
+    return `${start} - Selesai WIB`;
   }
   const end = String(jamSelesai || '12:00').trim() || '12:00';
   return `${start} - ${end} WIB`;
@@ -147,7 +163,7 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<KegiatanLurahItem | null>(null);
   const [itemToDelete, setItemToDelete] = useState<KegiatanLurahItem | null>(null);
-  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [previewGallery, setPreviewGallery] = useState<{ photos: string[]; index: number; title: string } | null>(null);
 
   // Form State
   const [formNama, setFormNama] = useState('');
@@ -228,12 +244,7 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
     }
     const ext = item as KegiatanLurahExtended;
     const parsedTime = parseWaktuToState(item.waktu);
-    const existingPhotos = Array.isArray(ext.fotoList) && ext.fotoList.length > 0
-      ? ext.fotoList.map((u) => String(u || '').trim()).filter(Boolean).slice(0, MAX_LURAH_PHOTOS)
-      : (() => {
-          const single = String(ext.fotoKehadiranUrl || ext.fotoKehadiran || ext.foto || '').trim();
-          return single ? [single] : [];
-        })();
+    const existingPhotos = extractLurahPhotos(ext);
     setEditingItem(item);
     setFormNama(item.namaKegiatan);
     setFormTanggalIso(parseHariTanggalToIso(ext));
@@ -342,6 +353,7 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
         waktu: formattedWaktu,
         lokasi: formLokasi.trim(),
         catatan: formCatatan.trim(),
+        fotos: cleanPhotos,
         fotoList: cleanPhotos,
         fotoKehadiranUrl: coverPhoto,
         fotoKehadiran: coverPhoto,
@@ -463,14 +475,9 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredList.map((item) => {
             const ext = item as KegiatanLurahExtended;
-            const cardPhotos =
-              Array.isArray(ext.fotoList) && ext.fotoList.length > 0
-                ? ext.fotoList.map((u) => String(u || '').trim()).filter(Boolean)
-                : (() => {
-                    const single = String(ext.fotoKehadiranUrl || ext.fotoKehadiran || ext.foto || '').trim();
-                    return single ? [single] : [];
-                  })();
+            const cardPhotos = extractLurahPhotos(ext);
             const coverPhoto = cardPhotos[0] || '';
+            const formattedTitle = formatJudulKegiatan(item.namaKegiatan);
 
             return (
               <div
@@ -482,9 +489,17 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
                   {coverPhoto ? (
                     <img
                       src={coverPhoto}
-                      alt={item.namaKegiatan}
+                      alt={formattedTitle}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 cursor-pointer"
-                      onClick={() => setPreviewImageUrl(coverPhoto)}
+                      onClick={() =>
+                        setPreviewGallery({
+                          photos: cardPhotos,
+                          index: 0,
+                          title: formattedTitle,
+                        })
+                      }
                     />
                   ) : (
                     <div className="flex flex-col items-center justify-center text-slate-400 gap-1 p-4 text-center">
@@ -719,7 +734,7 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
                 </label>
 
                 <p className="text-[11px] text-slate-500">
-                  Pilih hingga {MAX_LURAH_PHOTOS} foto sekaligus atau tambah bertahap. Otomatis dikompres (maks. 1000px, JPEG 0.72, target &lt; 150 KB/foto).
+                  Pilih hingga {MAX_LURAH_PHOTOS} foto sekaligus atau tambah bertahap. Otomatis dikompres (maks. 1000px, JPEG 0.72, target &lt; 120 KB/foto).
                 </p>
 
                 {formFotoList.length > 0 && (
@@ -809,7 +824,7 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
               <h3 className="text-base font-black text-slate-900">Hapus Kegiatan Lurah</h3>
             </div>
             <p className="text-xs text-slate-600">
-              Apakah Anda yakin ingin menghapus kegiatan <strong className="text-slate-900">"{itemToDelete.namaKegiatan}"</strong>? Tindakan ini tidak dapat dibatalkan.
+              Apakah Anda yakin ingin menghapus kegiatan <strong className="text-slate-900">"{formatJudulKegiatan(itemToDelete.namaKegiatan)}"</strong>? Tindakan ini tidak dapat dibatalkan.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -831,21 +846,101 @@ export const KegiatanLurahView: React.FC<KegiatanLurahViewProps> = ({
         </div>
       )}
 
-      {/* Full Image Preview Modal */}
-      {previewImageUrl && (
+      {/* Full Image Preview Modal (Mendukung 1-3 Foto) */}
+      {previewGallery && previewGallery.photos.length > 0 && (
         <div
-          onClick={() => setPreviewImageUrl(null)}
+          onClick={() => setPreviewGallery(null)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xs cursor-pointer animate-fade-in"
         >
-          <div className="relative max-w-3xl max-h-[90vh] overflow-hidden rounded-2xl bg-black border border-white/20">
-            <img src={previewImageUrl} alt="Bukti Kehadiran" className="w-full h-full object-contain max-h-[85vh]" />
-            <button
-              type="button"
-              onClick={() => setPreviewImageUrl(null)}
-              className="absolute top-3 right-3 p-2 rounded-full bg-black/60 hover:bg-rose-600 text-white transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-3xl w-full max-h-[90vh] overflow-hidden rounded-2xl bg-slate-950 border border-white/20 flex flex-col"
+          >
+            <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 text-white">
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">{previewGallery.title}</p>
+                {previewGallery.photos.length > 1 && (
+                  <p className="text-[11px] text-slate-300 tabular-nums">
+                    Foto {previewGallery.index + 1} dari {previewGallery.photos.length}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewGallery(null)}
+                aria-label="Tutup pratinjau foto"
+                className="p-2 rounded-full bg-white/10 hover:bg-rose-600 text-white transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative flex items-center justify-center bg-black p-2 min-h-[240px]">
+              <img
+                src={previewGallery.photos[previewGallery.index] || previewGallery.photos[0]}
+                alt={`${previewGallery.title} - foto ${previewGallery.index + 1}`}
+                className="w-full h-full object-contain max-h-[72vh]"
+              />
+              {previewGallery.photos.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Foto sebelumnya"
+                    onClick={() =>
+                      setPreviewGallery((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              index: (prev.index - 1 + prev.photos.length) % prev.photos.length,
+                            }
+                          : null
+                      )
+                    }
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/60 hover:bg-black/85 text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Foto berikutnya"
+                    onClick={() =>
+                      setPreviewGallery((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              index: (prev.index + 1) % prev.photos.length,
+                            }
+                          : null
+                      )
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/60 hover:bg-black/85 text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {previewGallery.photos.length > 1 && (
+              <div className="px-3 py-2 bg-slate-900 border-t border-white/10 flex items-center justify-center gap-2 overflow-x-auto">
+                {previewGallery.photos.map((src, idx) => (
+                  <button
+                    key={`${idx}-${src.slice(-10)}`}
+                    type="button"
+                    onClick={() =>
+                      setPreviewGallery((prev) => (prev ? { ...prev, index: idx } : null))
+                    }
+                    className={`w-14 h-10 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer ${
+                      idx === previewGallery.index
+                        ? 'border-emerald-400 opacity-100'
+                        : 'border-transparent opacity-60 hover:opacity-100'
+                    }`}
+                  >
+                    <img src={src} alt={`Thumbnail ${idx + 1}`} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

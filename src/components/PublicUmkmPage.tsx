@@ -31,10 +31,8 @@ import {
 import { UmkmItem, UmkmProdukItem } from '../types';
 import {
   JENIS_PRODUK_OPTIONS,
-  UMKM_PUBLIC_PAGE_SIZE,
   UmkmDeliveryMethod,
   buildUmkmWhatsAppOrderUrl,
-  findApprovedUmkmBySlug,
   formatHargaProduk,
   formatOrderQtyLabel,
   getCombinedStoreProducts,
@@ -46,6 +44,7 @@ import {
   getUmkmTotalProductCount,
   isKulinerCategory,
   isSatuanHari,
+  isUmkmApprovedForPublic,
   isUmkmJasa,
   matchesJenisProdukFilter,
   matchesUmkmSlug,
@@ -53,11 +52,13 @@ import {
   parseHarga,
   parseStoreLink,
   subscribeStoreExtraProducts,
-  subscribeUmkmItemsPaginated,
+  subscribeUmkmItems,
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { StoreLinkIcon } from './StoreLinkIcon';
 import { UmkmTransactionWarning } from './UmkmTransactionWarning';
+
+const UMKM_PAGE_SIZE = 8;
 
 interface PublicUmkmPageProps {
   onBackToHome: () => void;
@@ -75,10 +76,8 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   onSlugCleared,
 }) => {
   const [items, setItems] = useState<UmkmItem[]>([]);
-  const [pageLimit, setPageLimit] = useState<number>(UMKM_PUBLIC_PAGE_SIZE);
-  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedJenis, setSelectedJenis] = useState<string>('all');
@@ -98,6 +97,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const [totalTransaksi, setTotalTransaksi] = useState<number>(0);
   const handledSlugRef = useRef<string>('');
   const copiedTimerRef = useRef<number | null>(null);
+  const catalogTopRef = useRef<HTMLDivElement | null>(null);
 
   // Langganan real-time statistik total transaksi pesanan dari `counters/umkm_stats`
   useEffect(() => {
@@ -225,25 +225,21 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   };
 
   useEffect(() => {
-    const unsub = subscribeUmkmItemsPaginated(
-      pageLimit,
-      ({ items: fetchedApproved, hasMore: moreAvailable }) => {
-        setItems(fetchedApproved);
-        setHasMore(moreAvailable);
+    const unsub = subscribeUmkmItems(
+      (allFetched) => {
+        setItems(allFetched.filter(isUmkmApprovedForPublic));
         setLoadError('');
         setIsLoading(false);
-        setIsLoadingMore(false);
       },
       (err) => {
         const code = err?.code || 'firestore-error';
         const msg = err?.message || String(err || 'Gagal memuat data UMKM.');
         setLoadError(`[${code}] ${msg}`);
         setIsLoading(false);
-        setIsLoadingMore(false);
       }
     );
     return () => unsub();
-  }, [pageLimit]);
+  }, []);
 
   // Buka Modal Etalase otomatis saat mengunjungi link khusus `/umkm/:slugToko`
   useEffect(() => {
@@ -256,35 +252,14 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     if (handledSlugRef.current === cleanSlug) return;
     handledSlugRef.current = cleanSlug;
 
-    const matchedInPage = items.find((it) => matchesUmkmSlug(it, cleanSlug));
-    if (matchedInPage) {
-      handleOpenStore(matchedInPage);
+    const matchedStore = items.find((it) => matchesUmkmSlug(it, cleanSlug));
+    if (matchedStore) {
+      handleOpenStore(matchedStore);
       return;
     }
 
-    if (hasMore) {
-      let active = true;
-      findApprovedUmkmBySlug(cleanSlug).then((found) => {
-        if (!active) return;
-        if (found) {
-          handleOpenStore(found);
-        } else {
-          setSlugNotFoundMsg('Toko tidak ditemukan atau sedang tidak aktif');
-        }
-      });
-      return () => {
-        active = false;
-      };
-    }
-
     setSlugNotFoundMsg('Toko tidak ditemukan atau sedang tidak aktif');
-  }, [initialSlug, isLoading, items, hasMore, handleOpenStore]);
-
-  const handleLoadMore = () => {
-    if (isLoadingMore || !hasMore) return;
-    setIsLoadingMore(true);
-    setPageLimit((prev) => prev + UMKM_PUBLIC_PAGE_SIZE);
-  };
+  }, [initialSlug, isLoading, items, handleOpenStore]);
 
   // Tutup modal dengan tombol Escape
   useEffect(() => {
@@ -333,6 +308,38 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
       return true;
     });
   }, [items, searchQuery, selectedJenis, selectedLingkungan, selectedHalal]);
+
+  const totalFiltered = filteredItems.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / UMKM_PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safePage - 1) * UMKM_PAGE_SIZE;
+  const showingFrom = totalFiltered === 0 ? 0 : pageStartIndex + 1;
+  const showingTo = Math.min(pageStartIndex + UMKM_PAGE_SIZE, totalFiltered);
+
+  const paginatedItems = useMemo(
+    () => filteredItems.slice(pageStartIndex, pageStartIndex + UMKM_PAGE_SIZE),
+    [filteredItems, pageStartIndex]
+  );
+
+  // Reset otomatis ke halaman 1 setiap kali pencarian atau filter berubah
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedJenis, selectedLingkungan, selectedHalal]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const handleUmkmPageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(nextPage, totalPages));
+    if (clamped === safePage) return;
+    setCurrentPage(clamped);
+    requestAnimationFrame(() => {
+      catalogTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   const categoryBreakdown = useMemo(() => {
     const counts: Record<string, number> = {
@@ -512,7 +519,10 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
       </div>
 
       {/* Search & Filters */}
-      <div className="bg-white rounded-2xl border border-[#E2E8F0] mt-4 mb-6 p-3 shadow-xs">
+      <div
+        ref={catalogTopRef}
+        className="bg-white rounded-2xl border border-[#E2E8F0] mt-4 mb-6 p-3 shadow-xs scroll-mt-20"
+      >
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
           <div className="relative md:col-span-6">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -592,33 +602,32 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
         </div>
       </div>
 
-      {/* Grid Etalase Toko (1 kartu per UMKM) */}
+      {/* Grid Etalase Toko (1 kartu per UMKM — HP 2x4, Laptop 4x2 = 8 toko/halaman) */}
       {isLoading ? (
         <div
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
           aria-busy="true"
           aria-label="Memuat daftar toko UMKM"
         >
-          {Array.from({ length: 6 }).map((_, idx) => (
+          {Array.from({ length: UMKM_PAGE_SIZE }).map((_, idx) => (
             <div
               key={`umkm_skeleton_${idx}`}
               className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden flex flex-col animate-pulse"
             >
               <div className="aspect-[4/3] bg-slate-200/80" />
-              <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                <div className="space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <div className="h-3 w-20 bg-slate-200 rounded-full" />
-                    <div className="h-3 w-16 bg-slate-200 rounded-full" />
-                    <div className="h-3 w-14 bg-slate-200 rounded-full" />
+              <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <div className="h-2.5 w-14 bg-slate-200 rounded-full" />
+                    <div className="h-2.5 w-12 bg-slate-200 rounded-full" />
                   </div>
-                  <div className="h-5 w-3/4 bg-slate-200 rounded-lg" />
-                  <div className="h-4 w-1/3 bg-teal-100 rounded-lg" />
+                  <div className="h-4 w-4/5 bg-slate-200 rounded-lg" />
+                  <div className="h-3.5 w-1/2 bg-teal-100 rounded-lg" />
                   <div className="h-3 w-5/6 bg-slate-100 rounded-md" />
                 </div>
-                <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2">
-                  <div className="h-10 bg-slate-200 rounded-xl" />
-                  <div className="h-10 bg-emerald-100 rounded-xl" />
+                <div className="pt-2.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <div className="h-9 bg-slate-200 rounded-xl" />
+                  <div className="h-9 bg-emerald-100 rounded-xl" />
                 </div>
               </div>
             </div>
@@ -652,161 +661,185 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredItems.map((item) => {
-            const coverPhoto = getUmkmCoverPhoto(item);
-            const productCount = getUmkmTotalProductCount(item);
-            const displayPrice = getUmkmDisplayPrice(item);
-            const storeInfo = item.tautanTokoOnline
-              ? parseStoreLink(item.tautanTokoOnline)
-              : null;
-            const hasWhatsApp = Boolean(item.nomorWhatsApp && item.nomorWhatsApp.trim());
-            const categoryLabel =
-              item.kategoriList && item.kategoriList.length > 1
-                ? item.kategoriList.join(', ')
-                : normalizeJenisProdukLabel(item.jenisProduk);
+        <div className="space-y-5">
+          {/* Grid Simetris 8 Toko/Halaman: HP 2 Kolom x 4 Baris | Desktop 4 Kolom x 2 Baris */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {paginatedItems.map((item) => {
+              const coverPhoto = getUmkmCoverPhoto(item);
+              const productCount = getUmkmTotalProductCount(item);
+              const displayPrice = getUmkmDisplayPrice(item);
+              const storeInfo = item.tautanTokoOnline
+                ? parseStoreLink(item.tautanTokoOnline)
+                : null;
+              const hasWhatsApp = Boolean(item.nomorWhatsApp && item.nomorWhatsApp.trim());
+              const categoryLabel =
+                item.kategoriList && item.kategoriList.length > 1
+                  ? item.kategoriList.join(', ')
+                  : normalizeJenisProdukLabel(item.jenisProduk);
 
-            return (
-              <article
-                key={item.id}
-                onClick={() => handleOpenStore(item)}
-                className="bg-white rounded-2xl border border-[#E2E8F0] hover:border-teal-300 hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col cursor-pointer group"
-              >
-                {/* Foto Sampul Toko */}
-                <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
-                  {coverPhoto ? (
-                    <img
-                      src={coverPhoto}
-                      alt={item.namaUmkm}
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-teal-50 to-slate-100 text-[#0F766E] p-4 text-center">
-                      <Store className="w-10 h-10 mb-2 opacity-70" />
-                      <span className="text-sm font-bold text-slate-900">{item.namaUmkm}</span>
-                      <span className="text-xs text-slate-500 mt-0.5">{categoryLabel}</span>
-                    </div>
-                  )}
-                  {isKulinerCategory(item.jenisProduk) && item.statusHalal === 'halal' && (
-                    <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-sm">
-                      <Check className="w-3.5 h-3.5 shrink-0" />
-                      <span>Halal</span>
-                    </span>
-                  )}
-                  {isKulinerCategory(item.jenisProduk) && item.statusHalal === 'non_halal' && (
-                    <span className="absolute top-3 left-3 inline-flex items-center px-2.5 py-1 rounded-full bg-rose-600 text-white text-xs font-bold shadow-sm">
-                      Non-Halal
-                    </span>
-                  )}
-                </div>
-
-                {/* Isi Kartu (1 kartu per toko) */}
-                <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                      <span className="font-medium text-[#0F766E]">{categoryLabel}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.lingkungan}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-semibold text-slate-700 tabular-nums">
-                        {productCount} Produk
-                      </span>
-                    </div>
-
-                    <h2 className="font-display text-lg font-bold text-slate-900 leading-snug group-hover:text-[#0F766E] transition-colors">
-                      {item.namaUmkm}
-                    </h2>
-
-                    {displayPrice ? (
-                      <p className="text-sm font-bold text-[#0F766E] tabular-nums">
-                        {displayPrice}
-                      </p>
+              return (
+                <article
+                  key={item.id}
+                  onClick={() => handleOpenStore(item)}
+                  className="bg-white rounded-2xl border border-[#E2E8F0] hover:border-teal-300 hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col h-full cursor-pointer group"
+                >
+                  {/* Foto Sampul Toko */}
+                  <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+                    {coverPhoto ? (
+                      <img
+                        src={coverPhoto}
+                        alt={item.namaUmkm}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
                     ) : (
-                      <p className="text-xs text-slate-500">Hubungi toko untuk info harga</p>
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-teal-50 to-slate-100 text-[#0F766E] p-3 text-center">
+                        <Store className="w-8 h-8 sm:w-9 sm:h-9 mb-1.5 opacity-70" />
+                        <span className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-2">
+                          {item.namaUmkm}
+                        </span>
+                        <span className="text-[10px] sm:text-xs text-slate-500 mt-0.5 line-clamp-1">
+                          {categoryLabel}
+                        </span>
+                      </div>
                     )}
-
-                    <p className="text-xs text-slate-500 flex items-center gap-1.5 pt-1 truncate">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{item.alamatLengkap || item.lingkungan}</span>
-                    </p>
+                    {isKulinerCategory(item.jenisProduk) && item.statusHalal === 'halal' && (
+                      <span className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] sm:text-xs font-bold shadow-sm">
+                        <Check className="w-3 h-3 shrink-0" />
+                        <span>Halal</span>
+                      </span>
+                    )}
+                    {isKulinerCategory(item.jenisProduk) && item.statusHalal === 'non_halal' && (
+                      <span className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 inline-flex items-center px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] sm:text-xs font-bold shadow-sm">
+                        Non-Halal
+                      </span>
+                    )}
                   </div>
 
-                  {/* Aksi Kartu */}
-                  <div
-                    className="pt-3 border-t border-slate-100 flex flex-col gap-2"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenStore(item)}
-                        className="min-h-[42px] px-3 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <Eye className="w-3.5 h-3.5 shrink-0" />
-                        <span>Lihat Produk</span>
-                      </button>
+                  {/* Isi Kartu Kompak (1 kartu per toko) */}
+                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 sm:gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-xs text-slate-500">
+                        <span className="font-medium text-[#0F766E] line-clamp-1">
+                          {categoryLabel}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                          {productCount} Produk
+                        </span>
+                      </div>
 
-                      {hasWhatsApp ? (
+                      <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 leading-snug line-clamp-2 group-hover:text-[#0F766E] transition-colors">
+                        {item.namaUmkm}
+                      </h2>
+
+                      {displayPrice ? (
+                        <p className="text-xs sm:text-sm font-bold text-[#0F766E] tabular-nums truncate">
+                          {displayPrice}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                          Hubungi toko untuk info harga
+                        </p>
+                      )}
+
+                      <p className="text-[11px] sm:text-xs text-slate-500 flex items-center gap-1 pt-0.5 truncate">
+                        <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate">{item.lingkungan || item.alamatLengkap}</span>
+                      </p>
+                    </div>
+
+                    {/* Aksi Kartu */}
+                    <div
+                      className="pt-2.5 border-t border-slate-100 flex flex-col gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleOpenStore(item)}
-                          className="min-h-[42px] px-3 py-2 rounded-xl bg-[#25D366] hover:bg-[#1fb657] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                          title={`Pilih pesanan & pesan ke ${item.namaUmkm} via WhatsApp`}
+                          className="min-h-[36px] sm:min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                         >
-                          <MessageCircle className="w-3.5 h-3.5 shrink-0 fill-current" />
-                          <span>Pesan WA</span>
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          <span>Lihat Toko</span>
                         </button>
-                      ) : (
-                        <div />
+
+                        {hasWhatsApp && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenStore(item)}
+                            className="min-h-[36px] sm:min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#1fb657] text-white text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                            title={`Pilih pesanan & pesan ke ${item.namaUmkm} via WhatsApp`}
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 shrink-0 fill-current" />
+                            <span>Pesan WA</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {item.tautanTokoOnline && storeInfo && (
+                        <a
+                          href={storeInfo.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full min-h-[34px] sm:min-h-[36px] px-2.5 py-1 rounded-xl border bg-white hover:bg-slate-50 text-[11px] sm:text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          style={{ borderColor: `${storeInfo.color}55` }}
+                        >
+                          <span
+                            className="w-3.5 h-3.5 shrink-0 flex items-center justify-center"
+                            style={{ color: storeInfo.color }}
+                          >
+                            <StoreLinkIcon iconType={storeInfo.iconType} className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="truncate">{storeInfo.label}</span>
+                          <ExternalLink className="w-3 h-3 text-slate-400 ml-auto shrink-0" />
+                        </a>
                       )}
                     </div>
-
-                    {item.tautanTokoOnline && storeInfo && (
-                      <a
-                        href={storeInfo.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                        style={{ borderColor: `${storeInfo.color}55` }}
-                      >
-                        <span
-                          className="w-4 h-4 shrink-0 flex items-center justify-center"
-                          style={{ color: storeInfo.color }}
-                        >
-                          <StoreLinkIcon iconType={storeInfo.iconType} className="w-4 h-4" />
-                        </span>
-                        <span className="truncate">{storeInfo.label}</span>
-                        <ExternalLink className="w-3 h-3 text-slate-400 ml-auto shrink-0" />
-                      </a>
-                    )}
                   </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                </article>
+              );
+            })}
+          </div>
 
-      {!isLoading && !loadError && hasMore && (
-        <div className="mt-8 flex justify-center">
-          <button
-            type="button"
-            onClick={handleLoadMore}
-            disabled={isLoadingMore}
-            className="min-h-[44px] px-6 py-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#0F766E] hover:text-[#0F766E] disabled:opacity-60 text-sm font-semibold text-slate-800 inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
-          >
-            {isLoadingMore ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
-                <span>Memuat toko lainnya...</span>
-              </>
-            ) : (
-              <span>Muat Lebih Banyak</span>
-            )}
-          </button>
+          {/* Navigasi Paginasi Rapi (8 Toko / Halaman) */}
+          {totalPages > 1 && (
+            <nav
+              aria-label="Navigasi halaman katalog UMKM"
+              className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-200/70"
+            >
+              <button
+                type="button"
+                onClick={() => handleUmkmPageChange(safePage - 1)}
+                disabled={safePage <= 1}
+                className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white"
+              >
+                <span aria-hidden="true">←</span>
+                <span>Sebelumnya</span>
+              </button>
+
+              <div className="text-center space-y-0.5">
+                <p className="text-xs sm:text-sm font-bold text-slate-800 tabular-nums">
+                  Halaman {safePage} dari {totalPages}
+                </p>
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  Menampilkan {showingFrom}–{showingTo} dari {totalFiltered} toko UMKM
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleUmkmPageChange(safePage + 1)}
+                disabled={safePage >= totalPages}
+                className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white"
+              >
+                <span>Selanjutnya</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </nav>
+          )}
         </div>
       )}
 
