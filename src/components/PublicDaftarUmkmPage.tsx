@@ -18,6 +18,7 @@ import {
   Image as ImageIcon,
   ExternalLink,
   ShieldCheck,
+  FileText,
 } from 'lucide-react';
 import bannerImg from '../assets/images/umkm_mangga_banner_1798112538230.jpg';
 import { BrandLogo } from './BrandLogo';
@@ -34,6 +35,7 @@ import {
   normalizeJenisProdukLabel,
   normalizeWaNumber,
   parseStoreLink,
+  processUmkmNibFile,
   saveUmkmItemServer,
   saveUmkmKtpPrivat,
   toSlug,
@@ -95,6 +97,12 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
   const [fotoKtp, setFotoKtp] = useState('');
   const [fotoKtpSizeKb, setFotoKtpSizeKb] = useState(0);
   const [isCompressingKtp, setIsCompressingKtp] = useState(false);
+  const [nomorNib, setNomorNib] = useState('');
+  const [dokumenNib, setDokumenNib] = useState('');
+  const [dokumenNibTipe, setDokumenNibTipe] = useState<'image' | 'pdf' | ''>('');
+  const [dokumenNibNama, setDokumenNibNama] = useState('');
+  const [dokumenNibSizeKb, setDokumenNibSizeKb] = useState(0);
+  const [isCompressingNib, setIsCompressingNib] = useState(false);
 
   // Blok 2 — Multi-Produk (1..5)
   const [produkDrafts, setProdukDrafts] = useState<ProductDraft[]>([createEmptyProduct()]);
@@ -137,9 +145,9 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     setIsCompressingToko(true);
     try {
       const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
-        maxWidth: 500,
-        quality: 0.6,
-        targetMaxKb: 120,
+        maxWidth: 900,
+        quality: 0.75,
+        targetMaxKb: 75,
       });
       setFotoToko(dataUrl);
       setFotoTokoSizeKb(sizeKb);
@@ -158,9 +166,9 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     setIsCompressingSertifikat(true);
     try {
       const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
-        maxWidth: 1000,
+        maxWidth: 900,
         quality: 0.75,
-        targetMaxKb: 150,
+        targetMaxKb: 75,
       });
       setFotoSertifikatHalal(dataUrl);
       setFotoSertifikatSizeKb(sizeKb);
@@ -180,8 +188,8 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     try {
       const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
         maxWidth: 900,
-        quality: 0.72,
-        targetMaxKb: 120,
+        quality: 0.75,
+        targetMaxKb: 75,
       });
       setFotoKtp(dataUrl);
       setFotoKtpSizeKb(sizeKb);
@@ -189,6 +197,25 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
       setErrorMsg(err?.message || 'Gagal memproses foto KTP pemilik.');
     } finally {
       setIsCompressingKtp(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleUploadDokumenNib = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setIsCompressingNib(true);
+    try {
+      const processed = await processUmkmNibFile(file);
+      setDokumenNib(processed.dataUrl);
+      setDokumenNibTipe(processed.tipe);
+      setDokumenNibNama(processed.fileName);
+      setDokumenNibSizeKb(processed.sizeKb);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Gagal memproses file dokumen NIB.');
+    } finally {
+      setIsCompressingNib(false);
       e.target.value = '';
     }
   };
@@ -215,9 +242,9 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     );
     try {
       const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
-        maxWidth: 500,
-        quality: 0.6,
-        targetMaxKb: 120,
+        maxWidth: 900,
+        quality: 0.75,
+        targetMaxKb: 75,
       });
       setProdukDrafts((prev) =>
         prev.map((p) =>
@@ -262,6 +289,11 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     setFotoTokoSizeKb(0);
     setFotoKtp('');
     setFotoKtpSizeKb(0);
+    setNomorNib('');
+    setDokumenNib('');
+    setDokumenNibTipe('');
+    setDokumenNibNama('');
+    setDokumenNibSizeKb(0);
     setProdukDrafts([createEmptyProduct()]);
     setIsConsentChecked(false);
     setErrorMsg('');
@@ -283,6 +315,19 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     }
     if (!fotoKtp) {
       setErrorMsg('Foto KTP Pemilik wajib diunggah untuk verifikasi domisili Kelurahan Mangga.');
+      return;
+    }
+    const cleanNib = nomorNib.replace(/\D/g, '');
+    if (!cleanNib) {
+      setErrorMsg('Nomor Induk Berusaha (NIB) wajib diisi.');
+      return;
+    }
+    if (!/^\d{13}$/.test(cleanNib)) {
+      setErrorMsg('Nomor Induk Berusaha (NIB) harus terdiri dari tepat 13 digit angka.');
+      return;
+    }
+    if (!dokumenNib) {
+      setErrorMsg('Foto atau PDF sertifikat NIB wajib diunggah untuk verifikasi legalitas usaha.');
       return;
     }
     if (!jenisProduk) {
@@ -375,6 +420,8 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
       persetujuanPublikasi: true,
       isVisible: false,
       hasKtp: true,
+      nomorNib: cleanNib,
+      hasDokumenNib: true,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -389,14 +436,17 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
         namaToko: payload.namaUmkm,
         namaPemilik: payload.namaPemilik,
         fotoKtp,
+        dokumenNib,
+        dokumenNibTipe: dokumenNibTipe || 'image',
+        dokumenNibNama,
       });
       setIsSubmitting(false);
 
       if (!ktpRes.success) {
         const kCode = ktpRes.error?.code || 'firestore-error';
-        const kMsg = ktpRes.error?.message || 'Gagal menyimpan foto KTP verifikasi.';
+        const kMsg = ktpRes.error?.message || 'Gagal menyimpan dokumen KTP & NIB verifikasi.';
         setErrorMsg(
-          `Data usaha tersimpan, namun foto KTP gagal disimpan [${kCode}]: ${kMsg}`
+          `Data usaha tersimpan, namun dokumen KTP/NIB gagal disimpan [${kCode}]: ${kMsg}`
         );
         return;
       }
@@ -419,6 +469,7 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     isCompressingToko ||
     isCompressingSertifikat ||
     isCompressingKtp ||
+    isCompressingNib ||
     produkDrafts.some((p) => p.isCompressing);
 
   return (
@@ -643,7 +694,7 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                           Unggah Foto KTP Pemilik Usaha
                         </span>
                         <span className="text-[11px] text-slate-500">
-                          Format gambar, otomatis dikompres (&lt; 120 KB)
+                          Format gambar, otomatis dikompres (&lt; 75 KB)
                         </span>
                       </>
                     )}
@@ -655,6 +706,150 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                     />
                   </label>
                 )}
+              </div>
+
+              {/* Nomor Induk Berusaha (NIB) & Upload Foto/PDF NIB (Wajib — Privat Verifikasi Lurah) */}
+              <div className="rounded-xl border border-amber-200/90 bg-amber-50/40 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <span className="block text-sm font-semibold text-slate-800">
+                      Legalitas Usaha — Nomor Induk Berusaha (NIB){' '}
+                      <span className="text-rose-600">*</span>
+                    </span>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      File sertifikat NIB disimpan terpisah di koleksi privat untuk verifikasi Lurah dan tidak ditampilkan ke publik.
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 shrink-0">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Privat · Verifikasi OSS</span>
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-semibold text-slate-800">
+                    Nomor Induk Berusaha (NIB) <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={13}
+                    value={nomorNib}
+                    onChange={(e) =>
+                      setNomorNib(e.target.value.replace(/\D/g, '').slice(0, 13))
+                    }
+                    placeholder="Contoh: 1234567890123"
+                    required
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 font-mono tracking-wider tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                  />
+                  <p className="text-[11px] text-slate-500 tabular-nums">
+                    Masukkan 13 digit angka NIB dari OSS (
+                    <span
+                      className={
+                        nomorNib.length === 13
+                          ? 'font-semibold text-emerald-700'
+                          : 'font-semibold text-slate-700'
+                      }
+                    >
+                      {nomorNib.length}/13 digit
+                    </span>
+                    ).
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-semibold text-slate-800">
+                    Unggah Foto / PDF NIB <span className="text-rose-600">*</span>
+                  </label>
+
+                  {dokumenNib ? (
+                    <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2.5">
+                      {dokumenNibTipe === 'pdf' ? (
+                        <div className="flex items-center gap-3 rounded-lg bg-amber-50/70 border border-amber-200/80 p-3">
+                          <div className="w-11 h-11 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                            <FileText className="w-6 h-6" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                              {dokumenNibNama || 'Dokumen-NIB.pdf'}
+                            </p>
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              Dokumen PDF siap dikirim
+                              {dokumenNibSizeKb > 0 ? ` · ${dokumenNibSizeKb} KB` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="w-full h-48 rounded-lg bg-slate-100 flex items-center justify-center overflow-hidden">
+                          <img
+                            src={dokumenNib}
+                            alt="Pratinjau Sertifikat NIB"
+                            decoding="async"
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-[#0F766E] font-medium">
+                          {dokumenNibTipe === 'pdf' ? 'PDF NIB' : 'Foto NIB'} siap dikirim
+                          {dokumenNibSizeKb > 0 ? ` (${dokumenNibSizeKb} KB)` : ''}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>Ganti File</span>
+                            <input
+                              type="file"
+                              accept="image/*,application/pdf,.pdf"
+                              onChange={handleUploadDokumenNib}
+                              className="sr-only"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDokumenNib('');
+                              setDokumenNibTipe('');
+                              setDokumenNibNama('');
+                              setDokumenNibSizeKb(0);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-amber-300 bg-white hover:bg-amber-50/40 px-4 py-5 cursor-pointer transition-colors">
+                      {isCompressingNib ? (
+                        <>
+                          <Loader2 className="w-5 h-5 animate-spin text-[#0F766E]" />
+                          <span className="text-xs font-medium text-[#0F766E]">
+                            Memproses dokumen NIB...
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-5 h-5 text-amber-700" />
+                          <span className="text-xs font-semibold text-slate-800">
+                            Pilih Foto / Screenshot atau PDF Sertifikat NIB
+                          </span>
+                          <span className="text-[11px] text-slate-500 text-center">
+                            Foto dikompres otomatis (&lt; 150 KB, teks &amp; QR tetap tajam) · PDF maks. 450 KB
+                          </span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf,.pdf"
+                        onChange={handleUploadDokumenNib}
+                        className="sr-only"
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-4">

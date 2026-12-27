@@ -172,7 +172,7 @@ export const DEFAULT_KASI_PEMBANGUNAN: KepalaSeksiProfile = {
     { label: 'Capaian Verifikasi Perlinsos', target: '429 KK', satuan: 'Rata-rata per Lingkungan' },
     { label: 'Posyandu Aktif Terpantau', target: '100%', satuan: 'Posyandu Balita & Lansia' },
     { label: 'Zero Stunting Baru', target: '0 Kasus Baru', satuan: 'Intervensi Dini Balita' },
-    { label: 'Inventarisasi Usulan Fisik', target: '24 Lingkungan', satuan: 'Terpetakan di WebGIS' },
+    { label: 'Inventarisasi Usulan Fisik', target: '24 Lingkungan', satuan: 'Terdata di Kelurahan' },
   ],
   fiturAplikasi: [
     {

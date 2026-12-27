@@ -41,8 +41,13 @@ export const UMKM_COLLECTION = 'umkm_mangga';
 export const UMKM_KTP_COLLECTION = 'umkm_ktp_privat';
 export const UMKM_PUBLIC_PAGE_SIZE = 12;
 export const MAX_UMKM_PRODUCTS = 5;
-export const MAX_UMKM_PHOTO_WIDTH = 500;
-export const MAX_UMKM_PHOTO_QUALITY = 0.6;
+export const MAX_UMKM_PHOTO_WIDTH = 900;
+export const MAX_UMKM_PHOTO_QUALITY = 0.75;
+export const MAX_UMKM_PHOTO_KB = 75;
+export const MAX_NIB_PHOTO_WIDTH = 1200;
+export const MAX_NIB_PHOTO_QUALITY = 0.78;
+export const MAX_NIB_PHOTO_KB = 150;
+export const MAX_NIB_PDF_KB = 450;
 export const MAX_UMKM_DOC_BYTES = 920 * 1024; // Margin aman di bawah batas 1 MB Firestore
 
 export const JENIS_PRODUK_OPTIONS: JenisProdukUmkm[] = [
@@ -253,10 +258,27 @@ export function estimateUtf8Bytes(value: unknown): number {
   }
 }
 
+let cachedUmkmWebpSupport: boolean | null = null;
+
+function supportsUmkmWebpExport(): boolean {
+  if (cachedUmkmWebpSupport !== null) return cachedUmkmWebpSupport;
+  try {
+    const testCanvas = document.createElement('canvas');
+    testCanvas.width = 1;
+    testCanvas.height = 1;
+    cachedUmkmWebpSupport = testCanvas.toDataURL('image/webp').startsWith('data:image/webp');
+    testCanvas.width = 0;
+    testCanvas.height = 0;
+  } catch {
+    cachedUmkmWebpSupport = false;
+  }
+  return cachedUmkmWebpSupport;
+}
+
 /**
  * Kompres foto UMKM (Foto Toko & Foto Produk) via HTML5 Canvas:
- * lebar maks. 500px, kualitas JPEG 0.6 (~80–120 KB) agar dokumen berisi hingga 5 produk
- * tetap aman di bawah batas 1 MB Firestore.
+ * lebar maks. 900px, format WebP kualitas 0.75 (fallback otomatis ke JPEG bila browser tidak mendukung),
+ * target < 75 KB per foto agar ringan di jaringan HP lemah & aman di bawah batas 1 MB Firestore.
  */
 export async function compressUmkmPhotoFile(
   file: File,
@@ -271,7 +293,8 @@ export async function compressUmkmPhotoFile(
 
   const maxWidth = options?.maxWidth ?? MAX_UMKM_PHOTO_WIDTH;
   const initialQuality = options?.quality ?? MAX_UMKM_PHOTO_QUALITY;
-  const targetMaxKb = options?.targetMaxKb ?? 130;
+  const targetMaxKb = options?.targetMaxKb ?? MAX_UMKM_PHOTO_KB;
+  const outputMime = supportsUmkmWebpExport() ? 'image/webp' : 'image/jpeg';
 
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -307,35 +330,193 @@ export async function compressUmkmPhotoFile(
           ctx.drawImage(img, 0, 0, width, height);
 
           let q = initialQuality;
-          let dataUrl = canvas.toDataURL('image/jpeg', q);
+          let dataUrl = canvas.toDataURL(outputMime, q);
           let sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
 
-          // Turunkan kualitas sedikit bila foto sangat detail dan melebihi target
-          while (sizeKb > targetMaxKb && q > 0.36) {
-            q = Math.max(0.35, q - 0.1);
-            dataUrl = canvas.toDataURL('image/jpeg', q);
+          // Turunkan kualitas bertahap bila foto sangat detail dan masih >= targetMaxKb
+          while (sizeKb >= targetMaxKb && q > 0.36) {
+            q = Math.max(0.34, Number((q - 0.08).toFixed(2)));
+            dataUrl = canvas.toDataURL(outputMime, q);
             sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
           }
 
-          // Jika masih besar, perkecil lebar ke 400px
-          if (sizeKb > targetMaxKb && width > 400) {
-            const newH = Math.max(1, Math.round((height * 400) / width));
-            canvas.width = 400;
+          // Jika masih >= targetMaxKb, perkecil dimensi bertahap agar tetap < 75 KB
+          const fallbackWidths = [760, 640, 520, 420];
+          for (const targetW of fallbackWidths) {
+            if (sizeKb < targetMaxKb || width <= targetW) break;
+            const newW = targetW;
+            const newH = Math.max(1, Math.round((height * newW) / width));
+            canvas.width = newW;
             canvas.height = newH;
             const ctx2 = canvas.getContext('2d');
-            if (ctx2) {
-              ctx2.fillStyle = '#FFFFFF';
-              ctx2.fillRect(0, 0, 400, newH);
-              ctx2.drawImage(img, 0, 0, 400, newH);
-              dataUrl = canvas.toDataURL('image/jpeg', 0.55);
+            if (!ctx2) break;
+            ctx2.fillStyle = '#FFFFFF';
+            ctx2.fillRect(0, 0, newW, newH);
+            ctx2.drawImage(img, 0, 0, newW, newH);
+            let q2 = 0.7;
+            dataUrl = canvas.toDataURL(outputMime, q2);
+            sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+            while (sizeKb >= targetMaxKb && q2 > 0.36) {
+              q2 = Math.max(0.34, Number((q2 - 0.08).toFixed(2)));
+              dataUrl = canvas.toDataURL(outputMime, q2);
               sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
             }
+            width = newW;
+            height = newH;
           }
 
           canvas.width = 0;
           canvas.height = 0;
           img.src = '';
           resolve({ dataUrl, sizeKb });
+        } catch (err) {
+          canvas.width = 0;
+          canvas.height = 0;
+          img.src = '';
+          reject(err);
+        }
+      };
+      img.src = String(ev.target?.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Proses file dokumen NIB (Foto atau PDF):
+ * - Foto (`image/*`): kompres otomatis via Canvas (max lebar 1200px, WebP 0.78 / fallback JPEG) < 150 KB
+ *   agar teks & QR NIB tetap tajam terbaca.
+ * - PDF (`application/pdf`): izinkan simpan langsung jika ukuran <= 450 KB sebagai Data URL.
+ */
+export async function processUmkmNibFile(file: File): Promise<{
+  dataUrl: string;
+  sizeKb: number;
+  tipe: 'image' | 'pdf';
+  fileName: string;
+}> {
+  const safeName = String(file.name || '').trim() || 'dokumen-nib';
+  const isPdf =
+    file.type === 'application/pdf' || safeName.toLowerCase().endsWith('.pdf');
+  const isImage = file.type.startsWith('image/');
+
+  if (!isImage && !isPdf) {
+    throw new Error('File NIB harus berupa foto/gambar (JPG, PNG, WebP) atau dokumen PDF.');
+  }
+
+  if (isPdf) {
+    if (file.size > MAX_NIB_PDF_KB * 1024) {
+      throw new Error(
+        'Ukuran PDF melebihi 450 KB. Mohon unggah foto/screenshot sertifikat NIB agar otomatis dikompres sistem.'
+      );
+    }
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file PDF NIB.'));
+      reader.onload = (ev) => {
+        const raw = String(ev.target?.result || '');
+        if (!raw) {
+          reject(new Error('File PDF NIB kosong atau tidak dapat dibaca.'));
+          return;
+        }
+        const normalized = raw.startsWith('data:application/pdf')
+          ? raw
+          : raw.replace(/^data:[^;]+;base64,/, 'data:application/pdf;base64,');
+        resolve(normalized);
+      };
+      reader.readAsDataURL(file);
+    });
+
+    return {
+      dataUrl,
+      sizeKb: Math.max(1, Math.round(file.size / 1024)),
+      tipe: 'pdf',
+      fileName: safeName,
+    };
+  }
+
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Ukuran file asli foto NIB maksimal 15 MB.');
+  }
+
+  const outputMime = supportsUmkmWebpExport() ? 'image/webp' : 'image/jpeg';
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar NIB.'));
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => {
+        img.src = '';
+        reject(new Error('Format gambar NIB tidak dapat diproses. Gunakan JPG, PNG, atau WebP.'));
+      };
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        try {
+          let width = img.naturalWidth || img.width;
+          let height = img.naturalHeight || img.height;
+
+          if (width > MAX_NIB_PHOTO_WIDTH) {
+            height = Math.max(1, Math.round((height * MAX_NIB_PHOTO_WIDTH) / width));
+            width = MAX_NIB_PHOTO_WIDTH;
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            canvas.width = 0;
+            canvas.height = 0;
+            return reject(new Error('Gagal menginisialisasi Canvas untuk kompresi foto NIB.'));
+          }
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let q = MAX_NIB_PHOTO_QUALITY;
+          let dataUrl = canvas.toDataURL(outputMime, q);
+          let sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+
+          while (sizeKb >= MAX_NIB_PHOTO_KB && q > 0.4) {
+            q = Math.max(0.38, Number((q - 0.08).toFixed(2)));
+            dataUrl = canvas.toDataURL(outputMime, q);
+            sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+          }
+
+          const fallbackWidths = [1050, 900, 760, 640];
+          for (const targetW of fallbackWidths) {
+            if (sizeKb < MAX_NIB_PHOTO_KB || width <= targetW) break;
+            const newW = targetW;
+            const newH = Math.max(1, Math.round((height * newW) / width));
+            canvas.width = newW;
+            canvas.height = newH;
+            const ctx2 = canvas.getContext('2d');
+            if (!ctx2) break;
+            ctx2.fillStyle = '#FFFFFF';
+            ctx2.fillRect(0, 0, newW, newH);
+            ctx2.drawImage(img, 0, 0, newW, newH);
+            let q2 = 0.72;
+            dataUrl = canvas.toDataURL(outputMime, q2);
+            sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+            while (sizeKb >= MAX_NIB_PHOTO_KB && q2 > 0.38) {
+              q2 = Math.max(0.36, Number((q2 - 0.08).toFixed(2)));
+              dataUrl = canvas.toDataURL(outputMime, q2);
+              sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
+            }
+            width = newW;
+            height = newH;
+          }
+
+          canvas.width = 0;
+          canvas.height = 0;
+          img.src = '';
+          resolve({
+            dataUrl,
+            sizeKb,
+            tipe: 'image',
+            fileName: safeName,
+          });
         } catch (err) {
           canvas.width = 0;
           canvas.height = 0;
@@ -454,6 +635,8 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
     approvedAt: raw.approvedAt ? String(raw.approvedAt) : '',
     isVisible: raw.isVisible !== false,
     hasKtp: raw.hasKtp === true,
+    nomorNib: raw.nomorNib ? String(raw.nomorNib).replace(/\D/g, '').slice(0, 13) : '',
+    hasDokumenNib: raw.hasDokumenNib === true,
     pinHash: raw.pinHash ? String(raw.pinHash).trim() : '',
     createdByUid: raw.createdByUid ? String(raw.createdByUid).trim() : '',
     didaftarkanOleh: raw.didaftarkanOleh ? String(raw.didaftarkanOleh).trim() : '',
@@ -687,6 +870,8 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
     approvedAt: item.approvedAt ? String(item.approvedAt).trim() : '',
     isVisible: resolvedStatus === 'approved' ? item.isVisible !== false : false,
     hasKtp: item.hasKtp === true,
+    nomorNib: item.nomorNib ? String(item.nomorNib).replace(/\D/g, '').slice(0, 13) : '',
+    hasDokumenNib: item.hasDokumenNib === true,
     pinHash: item.pinHash ? String(item.pinHash).trim() : '',
     createdByUid: item.createdByUid ? String(item.createdByUid).trim() : '',
     didaftarkanOleh: item.didaftarkanOleh ? String(item.didaftarkanOleh).trim() : '',
@@ -911,6 +1096,9 @@ export async function saveUmkmKtpPrivat(params: {
   namaToko: string;
   namaPemilik: string;
   fotoKtp: string;
+  dokumenNib?: string;
+  dokumenNibTipe?: 'image' | 'pdf' | '';
+  dokumenNibNama?: string;
 }): Promise<UmkmMutationResult> {
   if (!db) {
     return {
@@ -931,29 +1119,33 @@ export async function saveUmkmKtpPrivat(params: {
     };
   }
   const cleanId = params.tokoId?.trim();
-  if (!cleanId || !params.fotoKtp) {
+  if (!cleanId || (!params.fotoKtp && !params.dokumenNib)) {
     return {
       success: false,
       error: {
         code: 'invalid-argument',
-        message: 'ID toko atau foto KTP tidak valid.',
+        message: 'ID toko atau dokumen verifikasi tidak valid.',
       },
     };
   }
 
   try {
     const ref = doc(db, UMKM_KTP_COLLECTION, cleanId);
-    await setDoc(
-      ref,
-      {
-        tokoId: cleanId,
-        namaToko: String(params.namaToko || '').trim(),
-        namaPemilik: String(params.namaPemilik || '').trim(),
-        fotoKtp: params.fotoKtp,
-        uploadedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    const payload: Record<string, any> = {
+      tokoId: cleanId,
+      namaToko: String(params.namaToko || '').trim(),
+      namaPemilik: String(params.namaPemilik || '').trim(),
+      uploadedAt: serverTimestamp(),
+    };
+    if (params.fotoKtp) {
+      payload.fotoKtp = params.fotoKtp;
+    }
+    if (params.dokumenNib) {
+      payload.dokumenNib = params.dokumenNib;
+      payload.dokumenNibTipe = params.dokumenNibTipe === 'pdf' ? 'pdf' : 'image';
+      payload.dokumenNibNama = String(params.dokumenNibNama || '').trim();
+    }
+    await setDoc(ref, sanitizeFirestorePayload(payload), { merge: true });
     return { success: true, id: cleanId };
   } catch (err: any) {
     if (isQuotaExhaustedError(err)) {
@@ -1007,6 +1199,13 @@ export async function fetchUmkmKtpPrivat(tokoId: string): Promise<{
       return { success: true, data: null };
     }
     const raw = snap.data() || {};
+    const rawNib = String(raw.dokumenNib || '');
+    const rawNibTipe =
+      raw.dokumenNibTipe === 'pdf' || rawNib.startsWith('data:application/pdf')
+        ? 'pdf'
+        : rawNib
+        ? 'image'
+        : '';
     return {
       success: true,
       data: {
@@ -1014,6 +1213,9 @@ export async function fetchUmkmKtpPrivat(tokoId: string): Promise<{
         namaToko: String(raw.namaToko || ''),
         namaPemilik: String(raw.namaPemilik || ''),
         fotoKtp: String(raw.fotoKtp || ''),
+        dokumenNib: rawNib,
+        dokumenNibTipe: rawNibTipe,
+        dokumenNibNama: String(raw.dokumenNibNama || '').trim(),
         pinPlain: raw.pinPlain ? String(raw.pinPlain).trim() : '',
         uploadedAt: raw.uploadedAt,
       },
@@ -1176,9 +1378,11 @@ export async function deleteUmkmKtpPrivat(tokoId: string): Promise<UmkmMutationR
   try {
     const ktpRef = doc(db, UMKM_KTP_COLLECTION, cleanId);
     const existingSnap = await getDoc(ktpRef);
-    const existingPin = existingSnap.exists() ? String(existingSnap.data()?.pinPlain || '').trim() : '';
+    const existingData = existingSnap.exists() ? existingSnap.data() || {} : {};
+    const existingPin = String(existingData.pinPlain || '').trim();
+    const existingNib = String(existingData.dokumenNib || '').trim();
 
-    if (existingPin) {
+    if (existingPin || existingNib) {
       await setDoc(ktpRef, { fotoKtp: '' }, { merge: true });
     } else {
       await deleteDoc(ktpRef);
@@ -1194,6 +1398,74 @@ export async function deleteUmkmKtpPrivat(tokoId: string): Promise<UmkmMutationR
       markFirestoreQuotaExhausted(err);
     }
     console.error('deleteUmkmKtpPrivat error:', err);
+    return {
+      success: false,
+      error: {
+        code: err?.code || 'firestore-error',
+        message: err?.message || String(err),
+      },
+    };
+  }
+}
+
+export async function deleteUmkmNibPrivat(tokoId: string): Promise<UmkmMutationResult> {
+  if (!db) {
+    return {
+      success: false,
+      error: {
+        code: 'firestore-unavailable',
+        message: 'Koneksi Cloud Firestore belum tersedia.',
+      },
+    };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return {
+      success: false,
+      error: {
+        code: 'resource-exhausted',
+        message: 'Kuota harian Firestore sedang jeda (cooldown).',
+      },
+    };
+  }
+  const cleanId = tokoId?.trim();
+  if (!cleanId) {
+    return {
+      success: false,
+      error: { code: 'invalid-argument', message: 'ID toko tidak valid.' },
+    };
+  }
+
+  try {
+    const ktpRef = doc(db, UMKM_KTP_COLLECTION, cleanId);
+    const existingSnap = await getDoc(ktpRef);
+    const existingData = existingSnap.exists() ? existingSnap.data() || {} : {};
+    const existingPin = String(existingData.pinPlain || '').trim();
+    const existingKtp = String(existingData.fotoKtp || '').trim();
+
+    if (existingPin || existingKtp) {
+      await setDoc(
+        ktpRef,
+        {
+          dokumenNib: '',
+          dokumenNibTipe: '',
+          dokumenNibNama: '',
+        },
+        { merge: true }
+      );
+    } else {
+      await deleteDoc(ktpRef);
+    }
+
+    await updateDoc(doc(db, UMKM_COLLECTION, cleanId), {
+      hasDokumenNib: false,
+      updatedAt: new Date().toISOString(),
+    });
+    return { success: true, id: cleanId };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    console.error('deleteUmkmNibPrivat error:', err);
     return {
       success: false,
       error: {

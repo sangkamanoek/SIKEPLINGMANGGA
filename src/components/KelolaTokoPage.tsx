@@ -244,9 +244,9 @@ export const KelolaTokoPage: React.FC<KelolaTokoPageProps> = ({
     setIsCompressingPhoto(true);
     try {
       const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
-        maxWidth: 500,
-        quality: 0.6,
-        targetMaxKb: 140,
+        maxWidth: 900,
+        quality: 0.75,
+        targetMaxKb: 75,
       });
       setProdFotoUrl(dataUrl);
       setProdFotoSizeKb(sizeKb);

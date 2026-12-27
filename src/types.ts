@@ -344,99 +344,8 @@ export interface EventAttendance {
 }
 
 // ==========================================
-// WEBGIS & PEMETAAN LINGKUNGAN TYPES
+// REALISASI PEMBANGUNAN & INFRASTRUKTUR TYPES
 // ==========================================
-
-export interface LingkunganPolygon {
-  id: string; // e.g. "poly_kepling_1"
-  lingkunganId: string; // e.g. "kepling_1"
-  lingkunganNomor: number; // 1 - 24
-  lingkunganNama: string; // "Lingkungan I"
-  keplingNama: string;
-  coordinates: [number, number][]; // array of [lat, lng]
-  color?: string; // Hex / CSS color
-  updatedAt: string;
-  updatedBy: string;
-}
-
-export type StatusWrs = 'AKTIF' | 'BELUM_MENOLAK' | 'MANDIRI' | 'BEBAS_WRS';
-export type StatusPbb = 'LUNAS' | 'BELUM_LUNAS' | 'BEBAS_PAJAK';
-
-export interface TitikRumahBangunan {
-  id: string;
-  lingkunganId: string; // "kepling_1"
-  lingkunganNomor: number;
-  namaJalan: string; // e.g. "Jl. Bunga Raya Gg. Melati"
-  namaGang?: string;
-  nomorRumah: string; // e.g. "No. 14A"
-  alamat?: string;
-  namaKepalaKeluarga: string;
-  nikKk?: string;
-  // Status Kartu Keluarga (KK) & Kewarganegaraan
-  isKkMangga?: boolean; // true: KK Kelurahan Mangga, false: Bukan KK Mangga (Luar)
-  asalKk?: string;
-  kewarganegaraan?: 'WNI' | 'WNA' | string; // 'WNI' or 'WNA' (Warga Negara Asing)
-  negaraAsalWna?: string; // Country of origin or passport info if WNA
-  lat: number;
-  lng: number;
-  // Demografi
-  jumlahJiwa: number;
-  jumlahLakiLaki: number;
-  jumlahPerempuan: number;
-  jumlahLansia: number;
-  jumlahAnak: number;
-  pekerjaanKk: string;
-  // Tingkat Kesejahteraan & Bansos (Data Utama)
-  desilKesejahteraan?: string; // 'Desil 1 (Sangat Miskin)', 'Desil 2 (Miskin)', 'Desil 3 (Hampir Miskin)', 'Desil 4 (Rentan Miskin)', 'Desil 5 (Menengah Bawah)', 'Desil 6-10 (Mampu / Non-Desil)'
-  desilBansos?: string; // fallback compatibility
-  penerimaBansos: boolean;
-  jenisBansos?: string[]; // ['PKH Medan Makmur', 'PKH Nasional', 'BPNT / Sembako', 'BLT / DBH', 'PBI-JK (BPJS Gratis)', 'Bedah Rumah / RTLH', 'PIP / Beasiswa', 'Lainnya']
-  kategoriRentan?: boolean;
-  
-  // Sanitasi & Kesehatan Lingkungan Keluarga
-  jambanKeluarga?: 'Jamban Sendiri (Leher Angsa / Septik SNI)' | 'Jamban Bersama / Komunal' | 'Jamban Cemplung / Plengsengan' | 'Tidak Memiliki Jamban (BABS)' | string;
-  sumberAirMinum?: 'PDAM / Air Perpipaan' | 'Depot Isi Ulang' | 'Air Kemasan Bermerek' | 'Sumur Bor Terlindungi' | 'Sumur Gali' | 'Mata Air / Air Hujan' | string;
-  sumberAirBersih?: 'PDAM Tirtanadi' | 'Sumur Bor Listrik' | 'Sumur Gali' | 'Sungai / Lainnya' | string;
-  pembuanganSampahRumah?: 'Diangkut Petugas / WRS' | 'Bank Sampah / Daur Ulang' | 'Dibakar / Ditimbun Mandiri' | 'Dibuang Sembarangan' | string;
-  statusStuntingRentan?: 'Ada Balita / Baduta Berisiko Stunting' | 'Ada Ibu Hamil KEK / Resti' | 'Bebas Risiko Stunting' | string;
-  tempatAkhirTinja?: 'Tangki Septik / SPALD' | 'Saluran Terbuka / Parit' | 'Lubang Tanah / Lainnya' | string;
-  // WRS (Wajib Retribusi Sampah)
-  statusWrs: StatusWrs;
-  tarifRetribusi?: number; // e.g. 15000
-  petugasSampah?: string;
-  // Usaha Rumah / UMKM
-  memilikiUsaha?: boolean;
-  jenisUsaha?: string;
-  namaUsaha?: string;
-  // Luas Tanah & Bangunan (m²)
-  luasTanahM2?: number;
-  luasBangunanM2?: number;
-  // Kategori Bangunan & Fasilitas Publik (Rumah Ibadah, Sekolah, dll)
-  kategoriBangunan?:
-    | 'RUMAH_TINGGAL'
-    | 'RUMAH_USAHA'
-    | 'RUMAH_IBADAH'
-    | 'SEKOLAH'
-    | 'FASILITAS_KESEHATAN'
-    | 'SPBU_STASIUN'
-    | 'KANTOR_FASUM'
-    | 'RUANG_PUBLIK_TAMAN'
-    | 'PASAR_SARANA_EKONOMI';
-  jenisFasilitas?: string; // e.g. "Gereja", "Masjid", "SD Negeri", "SMP", "Universitas", "Mushola"
-  // PBB (Pajak Bumi & Bangunan)
-  nopPbb?: string; // e.g. "12.71.010.001.001-0001.0"
-  statusPbb?: StatusPbb;
-  nominalPbb?: number; // e.g. 150000
-  tahunPbb?: number; // e.g. 2026
-  fotoRumahUrl?: string;
-  catatan?: string;
-  createdAt: string;
-  updatedAt?: string;
-  createdByName?: string;
-}
-
-export type KondisiJalanType = 'BAIK' | 'RUSAK_SEDANG' | 'RUSAK_BERAT';
-export type KondisiDrainaseType = 'LANCAR' | 'TERSUMBAT' | 'TIDAK_ADA';
 
 export type JenisPembangunanType =
   | 'PERBAIKAN_JALAN'
@@ -505,27 +414,6 @@ export interface LaporanMonitoringInfrastruktur {
   fotoAngle3Label?: string;
   createdAt: string;
   updatedAt?: string;
-}
-
-export interface RuasJalanLingkungan {
-  id: string;
-  lingkunganId: string;
-  lingkunganNomor: number;
-  namaJalan: string;
-  panjangMeter: number;
-  lebarMeter: number;
-  jenisPerkerasan: 'Aspal Hotmix' | 'Rabat Beton' | 'Paving Block' | 'Tanah / Batu' | string;
-  kondisiJalan: KondisiJalanType;
-  kondisiDrainase: KondisiDrainaseType;
-  titikKoordinat?: [number, number]; // center [lat, lng]
-  garisKoordinat?: [number, number][]; // line vertices
-  jumlahHunianRumah?: number;
-  jumlahUsahaToko?: number;
-  fotoJalanUrl?: string;
-  catatan?: string;
-  createdAt: string;
-  updatedAt?: string;
-  createdByName?: string;
 }
 
 // =========================================================================
@@ -1141,6 +1029,8 @@ export interface UmkmItem {
   approvedAt?: string;
   isVisible?: boolean;
   hasKtp?: boolean;
+  nomorNib?: string;
+  hasDokumenNib?: boolean;
   pinHash?: string;
   createdByUid?: string;
   didaftarkanOleh?: string;
@@ -1155,6 +1045,9 @@ export interface UmkmKtpPrivatRecord {
   namaToko: string;
   namaPemilik: string;
   fotoKtp: string;
+  dokumenNib?: string;
+  dokumenNibTipe?: 'image' | 'pdf' | '';
+  dokumenNibNama?: string;
   pinPlain?: string;
   uploadedAt?: unknown;
 }

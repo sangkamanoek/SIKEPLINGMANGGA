@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import {
   collection,
+  doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -55,9 +57,15 @@ export { formatJudulKegiatan };
 
 type GaleriSource = 'Kelurahan' | 'Pembangunan' | 'Posyandu';
 type GaleriFilter = 'Semua' | GaleriSource;
+type GaleriCollectionName =
+  | 'kegiatan_kelurahan'
+  | 'realisasi_pembangunan'
+  | 'pkk_posyandu_reports';
 
 interface GaleriItemNormalized {
   id: string;
+  docId: string;
+  collectionName: GaleriCollectionName;
   sumber: GaleriSource;
   badgeLabel: string;
   judul: string;
@@ -67,7 +75,26 @@ interface GaleriItemNormalized {
   keterangan: string;
   lokasi: string;
   photos: string[];
+  jumlahFoto: number;
+  fullPhotosLoaded: boolean;
   linkInstagram: string;
+}
+
+interface PublicGaleriApiItem {
+  id?: string;
+  docId?: string;
+  collectionName?: string;
+  sumber?: string;
+  badgeLabel?: string;
+  judul?: string;
+  tanggal?: string;
+  timestampMs?: number;
+  createdAtMs?: number;
+  keterangan?: string;
+  lokasi?: string;
+  coverFoto?: string;
+  jumlahFoto?: number;
+  linkInstagram?: string;
 }
 
 const FILTER_OPTIONS: GaleriFilter[] = [
@@ -81,6 +108,7 @@ const ITEMS_PER_PAGE = 8;
 const PUBLIC_GALLERY_FETCH_LIMIT = 16;
 const PUBLIC_GALLERY_CACHE_TTL_MS = 3 * 60 * 1000;
 const PUBLIC_GALLERY_TIMEOUT_MS = 15000;
+const PUBLIC_GALLERY_EDGE_TIMEOUT_MS = 8000;
 
 interface PublicGalleryCacheEntry {
   fetchedAt: number;
@@ -91,6 +119,8 @@ interface PublicGalleryCacheEntry {
 
 // Cache memori di luar komponen (berlaku 3 menit) agar perpindahan Beranda <-> /umkm <-> /layanan instan
 let publicGalleryCache: PublicGalleryCacheEntry | null = null;
+// Cache foto lengkap on-demand per item agar klik ulang kartu yang sama instan tanpa baca Firestore lagi
+const fullPhotosMemoryCache = new Map<string, string[]>();
 
 function getFreshGalleryCache(): PublicGalleryCacheEntry | null {
   if (!publicGalleryCache) return null;
@@ -98,6 +128,40 @@ function getFreshGalleryCache(): PublicGalleryCacheEntry | null {
     return publicGalleryCache;
   }
   return null;
+}
+
+function shouldUseEdgeGaleriApi(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = String(window.location.hostname || '').toLowerCase();
+  if (!host) return false;
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host === '0.0.0.0' ||
+    host.endsWith('.local') ||
+    host.endsWith('.run.app')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function normalizeCollectionName(
+  raw: unknown,
+  sumber: GaleriSource
+): GaleriCollectionName {
+  if (
+    raw === 'kegiatan_kelurahan' ||
+    raw === 'realisasi_pembangunan' ||
+    raw === 'pkk_posyandu_reports'
+  ) {
+    return raw;
+  }
+  if (sumber === 'Pembangunan') return 'realisasi_pembangunan';
+  if (sumber === 'Posyandu') return 'pkk_posyandu_reports';
+  return 'kegiatan_kelurahan';
 }
 
 function createTimeoutError(): Error & { code: string } {
@@ -473,6 +537,8 @@ function normalizeKelurahanDoc(docId: string, raw: Record<string, any>): GaleriI
   ]);
   return {
     id: `kelurahan_${item.id}`,
+    docId: item.id,
+    collectionName: 'kegiatan_kelurahan',
     sumber: 'Kelurahan',
     badgeLabel: getShortKelurahanBadge(item.kategori),
     judul: formatJudulKegiatan(String(item.judul || 'Kegiatan Kelurahan Mangga')),
@@ -482,6 +548,8 @@ function normalizeKelurahanDoc(docId: string, raw: Record<string, any>): GaleriI
     keterangan: getKegiatanDescription(item),
     lokasi: 'Kelurahan Mangga',
     photos,
+    jumlahFoto: photos.length,
+    fullPhotosLoaded: true,
     linkInstagram: getKegiatanInstagramUrl(item),
   };
 }
@@ -529,6 +597,8 @@ function normalizePembangunanDoc(docId: string, raw: Record<string, any>): Galer
 
   return {
     id: `pembangunan_${docId}`,
+    docId,
+    collectionName: 'realisasi_pembangunan',
     sumber: 'Pembangunan',
     badgeLabel: 'Pembangunan',
     judul: formatJudulKegiatan(String(raw.namaProyek || jenisLabel)),
@@ -538,6 +608,8 @@ function normalizePembangunanDoc(docId: string, raw: Record<string, any>): Galer
     keterangan,
     lokasi: lokasiParts.join(' · ') || 'Kelurahan Mangga',
     photos,
+    jumlahFoto: photos.length,
+    fullPhotosLoaded: true,
     linkInstagram: '',
   };
 }
@@ -601,6 +673,8 @@ function normalizePosyanduDoc(
 
   return {
     id: `${prefix}_${docId}`,
+    docId,
+    collectionName: 'pkk_posyandu_reports',
     sumber: 'Posyandu',
     badgeLabel: 'Posyandu',
     judul: formatJudulKegiatan(namaPosyandu),
@@ -610,8 +684,95 @@ function normalizePosyanduDoc(
     keterangan,
     lokasi: lokasiParts.join(' · ') || 'Kelurahan Mangga',
     photos,
+    jumlahFoto: photos.length,
+    fullPhotosLoaded: true,
     linkInstagram: '',
   };
+}
+
+function normalizeEdgeApiItem(raw: PublicGaleriApiItem): GaleriItemNormalized | null {
+  const sumberRaw = String(raw.sumber || '').trim();
+  if (sumberRaw !== 'Kelurahan' && sumberRaw !== 'Pembangunan' && sumberRaw !== 'Posyandu') {
+    return null;
+  }
+  const sumber: GaleriSource = sumberRaw;
+  const id = String(raw.id || '').trim();
+  const docId =
+    String(raw.docId || '').trim() ||
+    id.replace(/^(kelurahan|pembangunan|posyandu)_/, '');
+  if (!id || !docId) return null;
+
+  const judulRaw = String(raw.judul || '').trim();
+  const badgeLabel = String(raw.badgeLabel || sumber).trim() || sumber;
+  if (containsRapatKeyword(judulRaw, badgeLabel)) return null;
+
+  const coverFoto = isValidPhotoUrl(raw.coverFoto) ? raw.coverFoto.trim() : '';
+  const cachedFullPhotos = fullPhotosMemoryCache.get(id);
+  const initialPhotos = cachedFullPhotos && cachedFullPhotos.length > 0
+    ? cachedFullPhotos
+    : coverFoto
+    ? [coverFoto]
+    : [];
+  const jumlahFoto = Math.max(Number(raw.jumlahFoto) || 0, initialPhotos.length);
+  const fullPhotosLoaded =
+    Boolean(cachedFullPhotos && cachedFullPhotos.length > 0) ||
+    jumlahFoto <= initialPhotos.length;
+
+  return {
+    id,
+    docId,
+    collectionName: normalizeCollectionName(raw.collectionName, sumber),
+    sumber,
+    badgeLabel,
+    judul: formatJudulKegiatan(judulRaw || 'Kegiatan Kelurahan Mangga'),
+    tanggal: String(raw.tanggal || '-').trim() || '-',
+    timestampMs: Number(raw.timestampMs) || 0,
+    createdAtMs: Number(raw.createdAtMs) || 0,
+    keterangan: String(raw.keterangan || '').trim(),
+    lokasi: String(raw.lokasi || 'Kelurahan Mangga').trim() || 'Kelurahan Mangga',
+    photos: initialPhotos,
+    jumlahFoto,
+    fullPhotosLoaded,
+    linkInstagram: String(raw.linkInstagram || '').trim(),
+  };
+}
+
+async function fetchGalleryFromEdgeApi(): Promise<{
+  kelurahanItems: GaleriItemNormalized[];
+  pembangunanItems: GaleriItemNormalized[];
+  posyanduItems: GaleriItemNormalized[];
+}> {
+  const response = await withTimeout(
+    fetch('/api/public-galeri', {
+      headers: { Accept: 'application/json' },
+    }),
+    PUBLIC_GALLERY_EDGE_TIMEOUT_MS
+  );
+  if (!response.ok) {
+    throw new Error(`Edge API /api/public-galeri HTTP ${response.status}`);
+  }
+  const payload = await response.json();
+  if (!payload || payload.ok !== true || !Array.isArray(payload.items)) {
+    throw new Error('Format respons /api/public-galeri tidak valid.');
+  }
+
+  const kelurahanItems: GaleriItemNormalized[] = [];
+  const pembangunanItems: GaleriItemNormalized[] = [];
+  const posyanduItems: GaleriItemNormalized[] = [];
+
+  for (const rawItem of payload.items as PublicGaleriApiItem[]) {
+    const normalized = normalizeEdgeApiItem(rawItem);
+    if (!normalized) continue;
+    if (normalized.sumber === 'Kelurahan') {
+      kelurahanItems.push(normalized);
+    } else if (normalized.sumber === 'Pembangunan') {
+      pembangunanItems.push(normalized);
+    } else {
+      posyanduItems.push(normalized);
+    }
+  }
+
+  return { kelurahanItems, pembangunanItems, posyanduItems };
 }
 
 function sortGalleryNewestFirst(items: GaleriItemNormalized[]): GaleriItemNormalized[] {
@@ -643,8 +804,10 @@ export const GaleriKegiatanSection: React.FC = () => {
   const [activeFilter, setActiveFilter] = useState<GaleriFilter>('Semua');
   const [currentPage, setCurrentPage] = useState(1);
   const [lightboxItem, setLightboxItem] = useState<GaleriItemNormalized | null>(null);
+  const [isLoadingFullPhotos, setIsLoadingFullPhotos] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const activeLightboxIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -653,7 +816,7 @@ export const GaleriKegiatanSection: React.FC = () => {
     };
   }, []);
 
-  // Pengambilan satu kali (`getDocs` + `limit(16)` per koleksi) dari 3 koleksi publik dengan cache memori 3 menit & Promise.allSettled
+  // Production: utamakan Edge Cache /api/public-galeri; localhost / run.app / saat gagal: fallback ke Firestore getDocs
   const loadGalleryData = useCallback(async (forceRefresh: boolean = false) => {
     if (!forceRefresh) {
       const cached = getFreshGalleryCache();
@@ -671,6 +834,29 @@ export const GaleriKegiatanSection: React.FC = () => {
     setIsLoading(true);
     setLoadError('');
 
+    // 1. Jalur cepat Production Edge Cache Vercel (/api/public-galeri)
+    if (shouldUseEdgeGaleriApi()) {
+      try {
+        const edgeData = await fetchGalleryFromEdgeApi();
+        if (!isMountedRef.current || reqId !== requestIdRef.current) return;
+        setKelurahanItems(edgeData.kelurahanItems);
+        setPembangunanItems(edgeData.pembangunanItems);
+        setPosyanduItems(edgeData.posyanduItems);
+        setLoadError('');
+        setIsLoading(false);
+        publicGalleryCache = {
+          fetchedAt: Date.now(),
+          kelurahanItems: edgeData.kelurahanItems,
+          pembangunanItems: edgeData.pembangunanItems,
+          posyanduItems: edgeData.posyanduItems,
+        };
+        return;
+      } catch (edgeErr) {
+        console.warn('[GaleriKegiatanSection] Fallback dari /api/public-galeri ke Firestore:', edgeErr);
+      }
+    }
+
+    // 2. Fallback langsung ke Firestore getDocs (dipakai di localhost, preview run.app, atau jika Edge API gagal)
     if (!db || isFirestoreQuotaCooldownActive()) {
       if (!isMountedRef.current || reqId !== requestIdRef.current) return;
       setLoadError('Koneksi lambat, gagal memuat data');
@@ -829,9 +1015,129 @@ export const GaleriKegiatanSection: React.FC = () => {
   };
 
 
-  const openLightbox = (item: GaleriItemNormalized) => {
+  const applyLoadedFullPhotos = useCallback(
+    (targetItem: GaleriItemNormalized, fullPhotos: string[]) => {
+      if (fullPhotos.length === 0) return;
+      fullPhotosMemoryCache.set(targetItem.id, fullPhotos);
+
+      const patchList = (list: GaleriItemNormalized[]) =>
+        list.map((entry) =>
+          entry.id === targetItem.id
+            ? {
+                ...entry,
+                photos: fullPhotos,
+                jumlahFoto: fullPhotos.length,
+                fullPhotosLoaded: true,
+              }
+            : entry
+        );
+
+      if (targetItem.sumber === 'Kelurahan') {
+        setKelurahanItems(patchList);
+      } else if (targetItem.sumber === 'Pembangunan') {
+        setPembangunanItems(patchList);
+      } else {
+        setPosyanduItems(patchList);
+      }
+
+      if (publicGalleryCache) {
+        publicGalleryCache = {
+          ...publicGalleryCache,
+          kelurahanItems:
+            targetItem.sumber === 'Kelurahan'
+              ? patchList(publicGalleryCache.kelurahanItems)
+              : publicGalleryCache.kelurahanItems,
+          pembangunanItems:
+            targetItem.sumber === 'Pembangunan'
+              ? patchList(publicGalleryCache.pembangunanItems)
+              : publicGalleryCache.pembangunanItems,
+          posyanduItems:
+            targetItem.sumber === 'Posyandu'
+              ? patchList(publicGalleryCache.posyanduItems)
+              : publicGalleryCache.posyanduItems,
+        };
+      }
+
+      if (activeLightboxIdRef.current === targetItem.id) {
+        setLightboxItem((prev) =>
+          prev && prev.id === targetItem.id
+            ? {
+                ...prev,
+                photos: fullPhotos,
+                jumlahFoto: fullPhotos.length,
+                fullPhotosLoaded: true,
+              }
+            : prev
+        );
+      }
+    },
+    []
+  );
+
+  const closeLightbox = () => {
+    activeLightboxIdRef.current = null;
+    setLightboxItem(null);
+    setIsLoadingFullPhotos(false);
+  };
+
+  const openLightbox = async (item: GaleriItemNormalized) => {
+    activeLightboxIdRef.current = item.id;
     setLightboxItem(item);
     setActivePhotoIndex(0);
+
+    const needsFullPhotos =
+      !item.fullPhotosLoaded &&
+      (item.jumlahFoto > item.photos.length || (item.jumlahFoto > 1 && item.photos.length <= 1));
+
+    if (!needsFullPhotos) {
+      setIsLoadingFullPhotos(false);
+      return;
+    }
+
+    const cachedPhotos = fullPhotosMemoryCache.get(item.id);
+    if (cachedPhotos && cachedPhotos.length > 0) {
+      applyLoadedFullPhotos(item, cachedPhotos);
+      setIsLoadingFullPhotos(false);
+      return;
+    }
+
+    if (!db || isFirestoreQuotaCooldownActive()) {
+      setIsLoadingFullPhotos(false);
+      return;
+    }
+
+    setIsLoadingFullPhotos(true);
+    try {
+      const snap = await withTimeout(
+        getDoc(doc(db, item.collectionName, item.docId)),
+        10000
+      );
+      if (!isMountedRef.current || activeLightboxIdRef.current !== item.id) return;
+      if (snap.exists()) {
+        const rawData = snap.data() || {};
+        let normalized: GaleriItemNormalized | null = null;
+        if (item.collectionName === 'kegiatan_kelurahan') {
+          normalized = normalizeKelurahanDoc(snap.id, rawData);
+        } else if (item.collectionName === 'realisasi_pembangunan') {
+          normalized = normalizePembangunanDoc(snap.id, rawData);
+        } else {
+          normalized = normalizePosyanduDoc(snap.id, rawData, 'posyandu');
+        }
+        if (normalized && normalized.photos.length > 0) {
+          applyLoadedFullPhotos(item, normalized.photos);
+        }
+      }
+    } catch (err) {
+      if (isQuotaExhaustedError(err)) {
+        markFirestoreQuotaExhausted(err);
+      } else {
+        console.warn('[GaleriKegiatanSection] Gagal memuat foto lengkap on-demand:', err);
+      }
+    } finally {
+      if (isMountedRef.current && activeLightboxIdRef.current === item.id) {
+        setIsLoadingFullPhotos(false);
+      }
+    }
   };
 
   const lightboxPhotos = lightboxItem ? lightboxItem.photos : [];
@@ -851,7 +1157,7 @@ export const GaleriKegiatanSection: React.FC = () => {
     const total = lightboxItem.photos.length;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setLightboxItem(null);
+        closeLightbox();
       } else if (e.key === 'ArrowLeft' && total > 1) {
         setActivePhotoIndex((prev) => (prev - 1 + total) % total);
       } else if (e.key === 'ArrowRight' && total > 1) {
@@ -1023,6 +1329,7 @@ export const GaleriKegiatanSection: React.FC = () => {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {paginatedItems.map((item) => {
             const coverPhoto = item.photos[0] || '';
+            const totalPhotoCount = Math.max(item.jumlahFoto, item.photos.length);
             const imgFailed = Boolean(brokenImages[item.id]);
 
             return (
@@ -1062,9 +1369,9 @@ export const GaleriKegiatanSection: React.FC = () => {
                     </div>
                   )}
 
-                  {item.photos.length > 1 && (
+                  {totalPhotoCount > 1 && (
                     <span className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-semibold shadow-sm tabular-nums">
-                      📷 {item.photos.length} Foto
+                      📷 {totalPhotoCount} Foto
                     </span>
                   )}
                 </div>
@@ -1099,8 +1406,8 @@ export const GaleriKegiatanSection: React.FC = () => {
 
                   <div className="pt-1.5 sm:pt-2 mt-1 border-t border-slate-100 flex items-center justify-between gap-1.5">
                     <span className="text-[11px] font-semibold text-[#0F766E] group-hover:underline truncate">
-                      {item.photos.length > 1
-                        ? `Lihat ${item.photos.length} Foto`
+                      {totalPhotoCount > 1
+                        ? `Lihat ${totalPhotoCount} Foto`
                         : 'Lihat Detail'}
                     </span>
                     <ArrowUpRight className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
@@ -1153,7 +1460,7 @@ export const GaleriKegiatanSection: React.FC = () => {
       {/* Modal Galeri / Lightbox */}
       {lightboxItem && (
         <div
-          onClick={() => setLightboxItem(null)}
+          onClick={closeLightbox}
           role="dialog"
           aria-modal="true"
           aria-label={lightboxItem.judul}
@@ -1178,11 +1485,19 @@ export const GaleriKegiatanSection: React.FC = () => {
                 >
                   {lightboxItem.badgeLabel}
                 </span>
-                {lightboxPhotos.length > 1 && (
+                {Math.max(lightboxPhotos.length, lightboxItem.jumlahFoto) > 1 && (
                   <>
                     <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span className="font-semibold text-slate-700 tabular-nums">
-                      Foto {activePhotoIndex + 1} / {lightboxPhotos.length}
+                    <span className="font-semibold text-slate-700 tabular-nums inline-flex items-center gap-1.5">
+                      <span>
+                        Foto {activePhotoIndex + 1} /{' '}
+                        {Math.max(lightboxPhotos.length, lightboxItem.jumlahFoto)}
+                      </span>
+                      {isLoadingFullPhotos && (
+                        <span className="text-[10px] font-medium text-[#0F766E] animate-pulse">
+                          (Memuat semua foto...)
+                        </span>
+                      )}
                     </span>
                   </>
                 )}
@@ -1190,7 +1505,7 @@ export const GaleriKegiatanSection: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setLightboxItem(null)}
+                onClick={closeLightbox}
                 aria-label="Tutup galeri foto"
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0 transition-colors"
               >
@@ -1207,6 +1522,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                     <img
                       src={lightboxPhotos[activePhotoIndex] || lightboxPhotos[0]}
                       alt={`${lightboxItem.judul} - foto ${activePhotoIndex + 1}`}
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="object-contain max-h-[65dvh] w-full mx-auto select-none"
                     />
@@ -1254,6 +1570,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                               src={thumb}
                               alt={`Thumbnail ${idx + 1}`}
                               loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />

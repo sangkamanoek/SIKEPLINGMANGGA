@@ -421,8 +421,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
   const [targetMoveLingkungan, setTargetMoveLingkungan] = useState<number>(1);
   const [parseSuccessMsg, setParseSuccessMsg] = useState<string | null>(null);
 
-  // States for citizen mapping and upload mapping wizard
-  const [webgisHouses, setWebgisHouses] = useState<any[]>([]);
+  // States for upload mapping wizard
   const [parsedItems, setParsedItems] = useState<any[]>([]);
   const [mappingPreviewActive, setMappingPreviewActive] = useState<boolean>(false);
 
@@ -465,15 +464,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
             }
           }
 
-          // 3. Check WebGIS house mapping
-          if (!detectedLing || isNaN(detectedLing) || detectedLing <= 0) {
-            const house = webgisHouses.find(h => stripNonDigits(h.nopPbb || '') === nopRaw);
-            if (house && house.lingkunganNomor > 0) {
-              detectedLing = house.lingkunganNomor;
-            }
-          }
-
-          // 4. Infer from NOP block (e.g. .009.001- -> Block 001 is Lingkungan 1)
+          // 3. Infer from NOP block (e.g. .009.001- -> Block 001 is Lingkungan 1)
           if (!detectedLing || isNaN(detectedLing) || detectedLing <= 0) {
             const blockMatch = formattedNop.match(/\.009\.(\d{3})-/i);
             if (blockMatch) {
@@ -522,9 +513,8 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
           const cleanNop = stripNonDigits(detectedNop);
           // Look for existing item in master
           const existing = spptList.find(i => stripNonDigits(i.nop) === cleanNop);
-          const house = webgisHouses.find(h => stripNonDigits(h.nopPbb || '') === cleanNop);
           
-          let lingVal = existing?.lingkungan || house?.lingkunganNomor || 0;
+          let lingVal = existing?.lingkungan || 0;
           if (!lingVal || lingVal <= 0) {
             const blockMatch = detectedNop.match(/\.009\.(\d{3})-/i);
             if (blockMatch) {
@@ -539,10 +529,10 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
             nop: detectedNop,
             buku: existing?.buku || 'IV, V',
             namaWp: existing?.namaWp || parts.find(p => p.length > 3 && !p.includes('.'))?.toUpperCase() || 'NOP BARU (BELUM DIEDIT)',
-            alamatOp: existing?.alamatOp || house?.namaJalan || 'KELURAHAN MANGGA',
+            alamatOp: existing?.alamatOp || 'KELURAHAN MANGGA',
             pbbTerutang: existing?.pbbTerutang || 0,
             status: 'Sudah Bayar',
-            mappingSource: existing ? 'Master SPPT' : (house ? 'WebGIS Rumah' : (lingVal > 0 ? `Blok Lingk ${lingVal}` : 'Manual')),
+            mappingSource: existing ? 'Master SPPT' : (lingVal > 0 ? `Blok Lingk ${lingVal}` : 'Manual'),
             lingkungan: lingVal,
             tahun: selectedYear,
             updatedAt: new Date().toISOString()
@@ -592,18 +582,6 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
       setMappingPreviewActive(true);
     }
   };
-
-  // Fetch WebGIS / Citizen database points on mount
-  useEffect(() => {
-    fetch('/api/webgis/houses')
-      .then((res) => res.json())
-      .then((json) => {
-        if (json && Array.isArray(json.data)) {
-          setWebgisHouses(json.data);
-        }
-      })
-      .catch((err) => console.warn('Warning: Gagal memuat basis data warga WebGIS:', err));
-  }, []);
 
   // Modal State for Add/Edit WP
   const [isWpModalOpen, setIsWpModalOpen] = useState<boolean>(false);
@@ -3837,7 +3815,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                     ? 'Gunakan opsi ini saat pertama kali mengimpor master database SPPT PBB tahunan Kelurahan Mangga. Jika Anda belum memiliki data lingkungan, Anda bisa mengosongkan kolom lingkungan (data akan disimpan sebagai "NOP BARU" untuk dipetakan massal nanti).'
                     : importMode === 'move_lingkungan'
                     ? `Gunakan opsi ini jika Anda memiliki daftar NOP yang ingin dipindahkan ke suatu lingkungan. Cukup tempel daftar NOP dan pilih Lingkungan ${targetMoveLingkungan}. NOP yang terdaftar di database akan dipindahkan ke Lingkungan ${targetMoveLingkungan}, sedangkan NOP yang belum terdaftar di database akan otomatis ditandai sebagai "Lingkungan 0 (NOP BARU)" agar data lingkungan tujuan tetap akurat.`
-                    : 'Gunakan opsi ini jika Excel pembayaran Anda TIDAK memuat kolom lingkungan. Sistem akan mencocokkan NOP di setiap baris dengan database Master SPPT & pemetaan WebGIS Rumah warga Kelurahan Mangga untuk mencari tahu nomor lingkungan aslinya secara otomatis!'}
+                    : 'Gunakan opsi ini jika Excel pembayaran Anda TIDAK memuat kolom lingkungan. Sistem akan mencocokkan NOP di setiap baris dengan database Master SPPT & kode blok NOP Kelurahan Mangga untuk mencari tahu nomor lingkungan aslinya secara otomatis!'}
                 </p>
               </div>
 
@@ -3882,7 +3860,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                     </p>
                   ) : (
                     <p>
-                      Ditemukan <b>{parsedItems.length} data WP</b>. Sistem secara otomatis mencocokkan NOP dengan <b>basis data master warga</b> dan <b>WebGIS rumah</b> untuk mendeteksi lingkungannya masing-masing. Silakan koreksi lingkungan jika diperlukan sebelum menekan tombol simpan massal ke Firestore.
+                      Ditemukan <b>{parsedItems.length} data WP</b>. Sistem secara otomatis mencocokkan NOP dengan <b>basis data Master SPPT</b> dan <b>kode blok NOP</b> untuk mendeteksi lingkungannya masing-masing. Silakan koreksi lingkungan jika diperlukan sebelum menekan tombol simpan massal ke Firestore.
                     </p>
                   )}
                 </div>
@@ -3931,8 +3909,6 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                             <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
                               item.mappingSource === 'Master SPPT' 
                                 ? 'bg-blue-100 text-blue-800 border border-blue-200' 
-                                : item.mappingSource === 'WebGIS Rumah'
-                                ? 'bg-purple-100 text-purple-800 border border-purple-200'
                                 : 'bg-amber-100 text-amber-800 border border-amber-200'
                             }`}>
                               ⚡ {item.mappingSource}

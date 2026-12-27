@@ -89,17 +89,6 @@ import {
   FileSpreadsheet,
   RefreshCw,
 } from 'lucide-react';
-import {
-  getLocalHouses,
-  getLocalRoads,
-  getLocalPolygons,
-  subscribeWebgisData,
-} from '../lib/webgisService';
-import {
-  computeLingkunganPemetaanStats,
-  computeKelurahanPemetaanOverview,
-} from '../lib/pemetaanStatsHelper';
-import { TitikRumahBangunan, RuasJalanLingkungan, LingkunganPolygon } from '../types';
 import { VirtualList } from './VirtualList';
 import {
   getCurrentWibYear,

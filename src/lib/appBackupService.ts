@@ -17,15 +17,6 @@ import { saveKunjunganWargaToFirestore } from './kunjunganService';
 import { getLocalPkkKegiatanList, savePkkKegiatan } from './pkkKegiatanService';
 import { getLocalDasaWismaList, saveDasaWisma } from './pkkDasaWismaService';
 
-import {
-  getLocalPolygons,
-  getLocalHouses,
-  getLocalRoads,
-  savePolygonToFirestore,
-  saveHouseToFirestore,
-  saveRoadToFirestore,
-} from './webgisService';
-
 export interface FullAppBackupPayload {
   timestamp: string;
   timestampFormatted: string;
@@ -188,9 +179,6 @@ export interface DeviceBackupPayload {
     pkkKegiatanCount: number;
     pkkDasaWismaCount: number;
     suratCount: number;
-    polygonsCount: number;
-    housesCount: number;
-    roadsCount: number;
   };
   data: {
     reports: any[];
@@ -202,9 +190,6 @@ export interface DeviceBackupPayload {
     pkkKegiatan: any[];
     pkkDasaWisma: any[];
     surat: any[];
-    polygons: any[];
-    houses: any[];
-    roads: any[];
   };
 }
 
@@ -236,9 +221,6 @@ export async function getSuperAdminDeviceDataSnapshot(): Promise<DeviceBackupPay
   const pkkKegiatan = getLocalPkkKegiatanList() || [];
   const pkkDasaWisma = getLocalDasaWismaList() || [];
   const surat = getLocalSuratList() || [];
-  const polygons = getLocalPolygons() || [];
-  const houses = getLocalHouses() || [];
-  const roads = getLocalRoads() || [];
 
   return {
     deviceInfo: {
@@ -258,9 +240,6 @@ export async function getSuperAdminDeviceDataSnapshot(): Promise<DeviceBackupPay
       pkkKegiatanCount: pkkKegiatan.length,
       pkkDasaWismaCount: pkkDasaWisma.length,
       suratCount: surat.length,
-      polygonsCount: polygons.length,
-      housesCount: houses.length,
-      roadsCount: roads.length,
     },
     data: {
       reports,
@@ -272,9 +251,6 @@ export async function getSuperAdminDeviceDataSnapshot(): Promise<DeviceBackupPay
       pkkKegiatan,
       pkkDasaWisma,
       surat,
-      polygons,
-      houses,
-      roads,
     },
   };
 }
@@ -386,9 +362,6 @@ export async function saveSuperAdminDeviceDataToFirestore(
     pkkKegiatanCount: 0,
     pkkDasaWismaCount: 0,
     suratCount: 0,
-    polygonsCount: 0,
-    housesCount: 0,
-    roadsCount: 0,
   };
 
   try {
@@ -517,9 +490,6 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
     pkkKegiatan: { total: number; synced: number };
     pkkDasaWisma: { total: number; synced: number };
     surat: { total: number; synced: number };
-    polygons: { total: number; synced: number };
-    houses: { total: number; synced: number };
-    roads: { total: number; synced: number };
   };
 }> {
   const stats = {
@@ -531,9 +501,6 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
     pkkKegiatan: { total: 0, synced: 0 },
     pkkDasaWisma: { total: 0, synced: 0 },
     surat: { total: 0, synced: 0 },
-    polygons: { total: 0, synced: 0 },
-    houses: { total: 0, synced: 0 },
-    roads: { total: 0, synced: 0 },
   };
 
   try {
@@ -557,9 +524,6 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
       pkkKegiatan,
       pkkDasaWisma,
       surat,
-      polygons,
-      houses,
-      roads,
     } = snapshot.data;
 
     // SAFETY CHECK: If local data is completely empty (0 reports and 0 family),
@@ -679,42 +643,6 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
             await saveSuratItem(item);
             stats.surat.synced++;
           } catch {}
-        }
-      }
-    }
-
-    // 9. Sync WebGIS Polygons
-    stats.polygons.total = polygons.length;
-    if (polygons.length > 0) {
-      onProgress?.(`Menyinkronkan ${polygons.length} Batas Wilayah (Poligon)...`);
-      for (const item of polygons) {
-        if (item) {
-          const ok = await savePolygonToFirestore(item).catch(() => false);
-          if (ok) stats.polygons.synced++;
-        }
-      }
-    }
-
-    // 10. Sync WebGIS Houses
-    stats.houses.total = houses.length;
-    if (houses.length > 0) {
-      onProgress?.(`Menyinkronkan ${houses.length} Bangunan Rumah (Titik)...`);
-      for (const item of houses) {
-        if (item) {
-          const ok = await saveHouseToFirestore(item).catch(() => false);
-          if (ok) stats.houses.synced++;
-        }
-      }
-    }
-
-    // 11. Sync WebGIS Roads
-    stats.roads.total = roads.length;
-    if (roads.length > 0) {
-      onProgress?.(`Menyinkronkan ${roads.length} Ruas Jalan (Garis)...`);
-      for (const item of roads) {
-        if (item) {
-          const ok = await saveRoadToFirestore(item).catch(() => false);
-          if (ok) stats.roads.synced++;
         }
       }
     }

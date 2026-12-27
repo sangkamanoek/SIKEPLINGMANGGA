@@ -55,6 +55,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         height={px}
         alt={alt}
         decoding="async"
+        {...({ fetchpriority: 'high' } as Record<string, string>)}
         onError={() => setSrcIndex((prev) => prev + 1)}
         className="w-full h-full object-contain scale-105"
       />

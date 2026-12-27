@@ -36,6 +36,8 @@ import {
   Link2,
   KeyRound,
   ChevronDown,
+  FileText,
+  Download,
 } from 'lucide-react';
 import { JenisProdukUmkm, UmkmItem, UserAccount } from '../types';
 import {
@@ -45,6 +47,7 @@ import {
   compressUmkmPhotoFile,
   deleteUmkmItemServer,
   deleteUmkmKtpPrivat,
+  deleteUmkmNibPrivat,
   fetchAllUmkmPinsPrivat,
   fetchUmkmKtpPrivat,
   findMatchingApprovedStore,
@@ -151,15 +154,59 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     tokoId: string;
     namaUmkm: string;
     namaPemilik: string;
+    nomorNib: string;
+    activeDocTab: 'ktp' | 'nib';
     loading: boolean;
     fotoKtp: string;
+    dokumenNib: string;
+    dokumenNibTipe: 'image' | 'pdf' | '';
+    dokumenNibNama: string;
     error: string;
-    isDeleting: boolean;
+    isDeletingKtp: boolean;
+    isDeletingNib: boolean;
   } | null>(null);
+  const [nibPdfBlobUrl, setNibPdfBlobUrl] = useState<string>('');
+
+  // Konversi Data URL PDF NIB menjadi Blob URL agar dapat dibuka di tab baru atau diunduh tanpa diblokir browser
+  useEffect(() => {
+    const rawPdf =
+      ktpModal?.dokumenNib &&
+      (ktpModal.dokumenNibTipe === 'pdf' ||
+        ktpModal.dokumenNib.startsWith('data:application/pdf'))
+        ? ktpModal.dokumenNib
+        : '';
+
+    if (!rawPdf) {
+      setNibPdfBlobUrl('');
+      return;
+    }
+
+    let objectUrl = '';
+    try {
+      const base64Part = rawPdf.includes(',') ? rawPdf.split(',')[1] : rawPdf;
+      const binaryStr = window.atob(base64Part);
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      objectUrl = URL.createObjectURL(blob);
+      setNibPdfBlobUrl(objectUrl);
+    } catch {
+      setNibPdfBlobUrl('');
+    }
+
+    return () => {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [ktpModal?.dokumenNib, ktpModal?.dokumenNibTipe]);
 
   // Form State — Blok 1 Profil Usaha
   const [namaUmkm, setNamaUmkm] = useState('');
   const [namaPemilik, setNamaPemilik] = useState('');
+  const [nomorNib, setNomorNib] = useState('');
   const [jenisProduk, setJenisProduk] = useState<JenisProdukUmkm | ''>('');
   const [halalChoice, setHalalChoice] = useState<'halal' | 'non_halal' | 'tanpa_label' | ''>('');
   const [noSertifikatHalal, setNoSertifikatHalal] = useState('');
@@ -256,6 +303,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setEditingItem(null);
     setNamaUmkm('');
     setNamaPemilik('');
+    setNomorNib('');
     setJenisProduk('');
     setHalalChoice('');
     setNoSertifikatHalal('');
@@ -293,6 +341,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setEditingItem(item);
     setNamaUmkm(item.namaUmkm);
     setNamaPemilik(item.namaPemilik);
+    setNomorNib(item.nomorNib || '');
     const normalizedCat =
       (normalizeJenisProdukLabel(item.jenisProduk) as JenisProdukUmkm) || JENIS_PRODUK_OPTIONS[0];
     setJenisProduk(normalizedCat);
@@ -347,9 +396,9 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setIsCompressingToko(true);
     try {
       const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
-        maxWidth: 500,
-        quality: 0.6,
-        targetMaxKb: 120,
+        maxWidth: 900,
+        quality: 0.75,
+        targetMaxKb: 75,
       });
       setFotoToko(dataUrl);
       setFotoTokoSizeKb(sizeKb);
@@ -368,9 +417,9 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setIsCompressingSertifikat(true);
     try {
       const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
-        maxWidth: 1000,
+        maxWidth: 900,
         quality: 0.75,
-        targetMaxKb: 150,
+        targetMaxKb: 75,
       });
       setFotoSertifikatHalal(dataUrl);
       setFotoSertifikatSizeKb(sizeKb);
@@ -404,9 +453,9 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     );
     try {
       const { dataUrl, sizeKb } = await compressUmkmPhotoFile(file, {
-        maxWidth: 500,
-        quality: 0.6,
-        targetMaxKb: 120,
+        maxWidth: 900,
+        quality: 0.75,
+        targetMaxKb: 75,
       });
       setProdukDrafts((prev) =>
         prev.map((p) =>
@@ -565,6 +614,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       approvedAt: !editingItem && isLurah ? nowIso : editingItem?.approvedAt || '',
       isVisible: nextVisible,
       hasKtp: editingItem ? editingItem.hasKtp === true : false,
+      nomorNib: nomorNib.replace(/\D/g, '').slice(0, 13),
+      hasDokumenNib: editingItem ? editingItem.hasDokumenNib === true : false,
       pinHash: editingItem ? editingItem.pinHash || '' : '',
       createdByUid: editingItem ? editingItem.createdByUid || '' : currentUser.id || '',
       didaftarkanOleh: editingItem ? editingItem.didaftarkanOleh || '' : currentUser.nama || '',
@@ -756,16 +807,25 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     }
   };
 
-  const handleOpenKtpModal = async (item: UmkmItem) => {
+  const handleOpenKtpModal = async (
+    item: UmkmItem,
+    initialTab: 'ktp' | 'nib' = 'ktp'
+  ) => {
     if (!isLurah) return;
     setKtpModal({
       tokoId: item.id,
       namaUmkm: item.namaUmkm,
       namaPemilik: item.namaPemilik,
+      nomorNib: item.nomorNib || '',
+      activeDocTab: initialTab,
       loading: true,
       fotoKtp: '',
+      dokumenNib: '',
+      dokumenNibTipe: '',
+      dokumenNibNama: '',
       error: '',
-      isDeleting: false,
+      isDeletingKtp: false,
+      isDeletingNib: false,
     });
     const res = await fetchUmkmKtpPrivat(item.id);
     if (!res.success) {
@@ -774,27 +834,50 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
           ? {
               ...prev,
               loading: false,
-              error: res.error?.message || 'Gagal memuat foto KTP dari Firestore.',
+              error: res.error?.message || 'Gagal memuat dokumen privat dari Firestore.',
             }
           : prev
       );
       return;
     }
-    if (!res.data?.fotoKtp) {
+    const fetchedKtp = res.data?.fotoKtp || '';
+    const fetchedNib = res.data?.dokumenNib || '';
+    const fetchedNibTipe = res.data?.dokumenNibTipe || '';
+    const fetchedNibNama = res.data?.dokumenNibNama || '';
+
+    if (!fetchedKtp && !fetchedNib) {
       setKtpModal((prev) =>
         prev && prev.tokoId === item.id
           ? {
               ...prev,
               loading: false,
-              error: 'Foto KTP tidak ditemukan atau sudah dihapus sebelumnya.',
+              error: 'Dokumen KTP/NIB tidak ditemukan atau sudah dihapus sebelumnya.',
             }
           : prev
       );
       return;
     }
+
+    const resolvedTab: 'ktp' | 'nib' =
+      initialTab === 'nib'
+        ? fetchedNib
+          ? 'nib'
+          : 'ktp'
+        : fetchedKtp
+        ? 'ktp'
+        : 'nib';
+
     setKtpModal((prev) =>
       prev && prev.tokoId === item.id
-        ? { ...prev, loading: false, fotoKtp: res.data?.fotoKtp || '' }
+        ? {
+            ...prev,
+            loading: false,
+            activeDocTab: resolvedTab,
+            fotoKtp: fetchedKtp,
+            dokumenNib: fetchedNib,
+            dokumenNibTipe: fetchedNibTipe,
+            dokumenNibNama: fetchedNibNama,
+          }
         : prev
     );
   };
@@ -803,14 +886,66 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     if (!isLurah || !ktpModal) return;
     const targetId = ktpModal.tokoId;
     const targetName = ktpModal.namaUmkm;
-    setKtpModal((prev) => (prev ? { ...prev, isDeleting: true, error: '' } : prev));
+    const stillHasNib = Boolean(ktpModal.dokumenNib);
+    setKtpModal((prev) => (prev ? { ...prev, isDeletingKtp: true, error: '' } : prev));
     const res = await deleteUmkmKtpPrivat(targetId);
     if (res.success) {
-      setKtpModal(null);
-      onShowToast(`Foto KTP pemilik "${targetName}" telah dihapus permanen setelah verifikasi.`, 'success');
+      if (stillHasNib) {
+        setKtpModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                fotoKtp: '',
+                activeDocTab: 'nib',
+                isDeletingKtp: false,
+              }
+            : prev
+        );
+      } else {
+        setKtpModal(null);
+      }
+      onShowToast(
+        `Foto KTP pemilik "${targetName}" telah dihapus permanen setelah verifikasi.`,
+        'success'
+      );
     } else {
       const msg = res.error?.message || 'Gagal menghapus foto KTP.';
-      setKtpModal((prev) => (prev ? { ...prev, isDeleting: false, error: msg } : prev));
+      setKtpModal((prev) => (prev ? { ...prev, isDeletingKtp: false, error: msg } : prev));
+      onShowToast(msg, 'error');
+    }
+  };
+
+  const handleDeleteNibPrivat = async () => {
+    if (!isLurah || !ktpModal) return;
+    const targetId = ktpModal.tokoId;
+    const targetName = ktpModal.namaUmkm;
+    const stillHasKtp = Boolean(ktpModal.fotoKtp);
+    setKtpModal((prev) => (prev ? { ...prev, isDeletingNib: true, error: '' } : prev));
+    const res = await deleteUmkmNibPrivat(targetId);
+    if (res.success) {
+      if (stillHasKtp) {
+        setKtpModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                dokumenNib: '',
+                dokumenNibTipe: '',
+                dokumenNibNama: '',
+                activeDocTab: 'ktp',
+                isDeletingNib: false,
+              }
+            : prev
+        );
+      } else {
+        setKtpModal(null);
+      }
+      onShowToast(
+        `File NIB usaha "${targetName}" telah dihapus permanen setelah verifikasi.`,
+        'success'
+      );
+    } else {
+      const msg = res.error?.message || 'Gagal menghapus file NIB.';
+      setKtpModal((prev) => (prev ? { ...prev, isDeletingNib: false, error: msg } : prev));
       onShowToast(msg, 'error');
     }
   };
@@ -1337,15 +1472,40 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                           <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           <span>{item.nomorWhatsApp}</span>
                         </span>
-                        {isLurah && item.hasKtp && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenKtpModal(item)}
-                            className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#0F766E] text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span>Lihat KTP Pemilik</span>
-                          </button>
+                        {isLurah && item.nomorNib && (
+                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold">
+                            <FileText className="w-3 h-3 text-amber-700 shrink-0" />
+                            <span>
+                              NIB:{' '}
+                              <strong className="font-mono tracking-wider tabular-nums text-slate-900">
+                                {item.nomorNib}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
+                        {isLurah && (item.hasKtp || item.hasDokumenNib) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {item.hasKtp && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenKtpModal(item, 'ktp')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#0F766E] text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                                <span>Lihat KTP Pemilik</span>
+                              </button>
+                            )}
+                            {item.hasDokumenNib && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenKtpModal(item, 'nib')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
+                              >
+                                <FileText className="w-3.5 h-3.5 shrink-0" />
+                                <span>Lihat Foto/PDF NIB</span>
+                              </button>
+                            )}
+                          </div>
                         )}
                         {isLurah && (
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -1705,6 +1865,37 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                       className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm placeholder:normal-case capitalize focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
                     />
                   </div>
+                </div>
+
+                {/* Nomor NIB (Opsional di Dashboard Admin agar 10 toko lama tetap dapat diedit tanpa error) */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block font-semibold text-slate-700">
+                      Nomor Induk Berusaha (NIB){' '}
+                      <span className="font-normal text-slate-400">(Opsional untuk data lama)</span>
+                    </label>
+                    {isLurah && editingItem?.hasDokumenNib && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenKtpModal(editingItem, 'nib')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span>Lihat Foto/PDF NIB</span>
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={13}
+                    value={nomorNib}
+                    onChange={(e) =>
+                      setNomorNib(e.target.value.replace(/\D/g, '').slice(0, 13))
+                    }
+                    placeholder="Contoh: 1234567890123 (13 digit angka)"
+                    className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono tracking-wider tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                  />
                 </div>
 
                 <div className="space-y-4">
@@ -2360,10 +2551,12 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
         </div>
       )}
 
-      {/* Modal Verifikasi Foto KTP Pemilik (Privat — Khusus Lurah) */}
+      {/* Modal Verifikasi Dokumen Privat KTP & NIB (Khusus Lurah / super_admin) */}
       {isLurah && ktpModal && (
         <div
-          onClick={() => !ktpModal.isDeleting && setKtpModal(null)}
+          onClick={() =>
+            !ktpModal.isDeletingKtp && !ktpModal.isDeletingNib && setKtpModal(null)
+          }
           className="fixed inset-0 z-[70] bg-slate-900/90 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div
@@ -2371,70 +2564,200 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
             className="bg-white rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
           >
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-teal-50">
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-1.5 text-[#0F766E]">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <h3 className="font-display font-bold text-slate-900 text-sm sm:text-base truncate">
-                    Verifikasi KTP Pemilik — {ktpModal.namaUmkm}
+                    Verifikasi Dokumen Privat — {ktpModal.namaUmkm}
                   </h3>
                 </div>
                 <p className="text-xs text-slate-600 truncate">
-                  Pemilik: <span className="font-semibold text-slate-800">{ktpModal.namaPemilik}</span> · Dokumen privat khusus verifikasi domisili Kelurahan Mangga
+                  Pemilik: <span className="font-semibold text-slate-800">{ktpModal.namaPemilik}</span>
+                  {ktpModal.nomorNib ? (
+                    <>
+                      {' '}
+                      · NIB:{' '}
+                      <span className="font-mono font-bold text-amber-900 tabular-nums">
+                        {ktpModal.nomorNib}
+                      </span>
+                    </>
+                  ) : null}
                 </p>
               </div>
               <button
                 type="button"
-                disabled={ktpModal.isDeleting}
+                disabled={ktpModal.isDeletingKtp || ktpModal.isDeletingNib}
                 onClick={() => setKtpModal(null)}
                 className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl hover:bg-teal-100 text-slate-700 cursor-pointer shrink-0 disabled:opacity-50"
-                aria-label="Tutup pratinjau KTP"
+                aria-label="Tutup pratinjau dokumen verifikasi"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Tab Switcher KTP vs NIB */}
+            {!ktpModal.loading && (ktpModal.fotoKtp || ktpModal.dokumenNib) && (
+              <div className="px-4 py-2 border-b border-slate-200 bg-white flex flex-wrap items-center gap-2">
+                {ktpModal.fotoKtp && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setKtpModal((prev) => (prev ? { ...prev, activeDocTab: 'ktp' } : prev))
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                      ktpModal.activeDocTab === 'ktp'
+                        ? 'bg-[#0F766E] text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Foto KTP Pemilik</span>
+                  </button>
+                )}
+                {ktpModal.dokumenNib && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setKtpModal((prev) => (prev ? { ...prev, activeDocTab: 'nib' } : prev))
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                      ktpModal.activeDocTab === 'nib'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {ktpModal.dokumenNibTipe === 'pdf' ? 'PDF Sertifikat NIB' : 'Foto Sertifikat NIB'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="flex-1 min-h-0 p-4 bg-slate-100 flex items-center justify-center overflow-auto">
               {ktpModal.loading ? (
                 <div className="py-12 text-center space-y-2 text-slate-600">
                   <Loader2 className="w-6 h-6 animate-spin text-[#0F766E] mx-auto" />
-                  <p className="text-xs font-medium">Mengambil foto KTP privat dari Firestore...</p>
+                  <p className="text-xs font-medium">Mengambil dokumen privat dari Firestore...</p>
                 </div>
               ) : ktpModal.error ? (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs font-medium text-rose-800 flex items-center gap-2 max-w-md">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                   <span>{ktpModal.error}</span>
                 </div>
-              ) : (
+              ) : ktpModal.activeDocTab === 'nib' && ktpModal.dokumenNib ? (
+                ktpModal.dokumenNibTipe === 'pdf' ||
+                ktpModal.dokumenNib.startsWith('data:application/pdf') ? (
+                  <div className="w-full max-w-md bg-white rounded-2xl border border-amber-200 p-6 text-center space-y-4 shadow-xs">
+                    <div className="w-14 h-14 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
+                      <FileText className="w-7 h-7" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold text-slate-900 break-words">
+                        {ktpModal.dokumenNibNama || `NIB-${ktpModal.nomorNib || ktpModal.namaUmkm}.pdf`}
+                      </p>
+                      {ktpModal.nomorNib && (
+                        <p className="text-xs font-mono text-amber-800 tabular-nums">
+                          Nomor NIB: {ktpModal.nomorNib}
+                        </p>
+                      )}
+                      <p className="text-xs text-slate-500">
+                        Dokumen NIB berformat PDF. Buka di tab baru atau unduh untuk memeriksa keaslian OSS.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      {nibPdfBlobUrl && (
+                        <a
+                          href={nibPdfBlobUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          <span>Buka PDF di Tab Baru</span>
+                        </a>
+                      )}
+                      <a
+                        href={nibPdfBlobUrl || ktpModal.dokumenNib}
+                        download={
+                          ktpModal.dokumenNibNama ||
+                          `NIB-${ktpModal.nomorNib || ktpModal.tokoId}.pdf`
+                        }
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>Unduh PDF NIB</span>
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <img
+                    src={ktpModal.dokumenNib}
+                    alt={`Sertifikat NIB ${ktpModal.namaUmkm}`}
+                    decoding="async"
+                    className="max-h-[65dvh] w-full object-contain mx-auto rounded-lg"
+                  />
+                )
+              ) : ktpModal.fotoKtp ? (
                 <img
                   src={ktpModal.fotoKtp}
                   alt={`Foto KTP ${ktpModal.namaPemilik}`}
+                  decoding="async"
                   className="max-h-[65dvh] w-full object-contain mx-auto rounded-lg"
                 />
+              ) : (
+                <p className="text-xs text-slate-500">Tidak ada dokumen yang tersedia untuk ditampilkan.</p>
               )}
             </div>
 
             <div className="shrink-0 px-4 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                disabled={ktpModal.isDeleting}
+                disabled={ktpModal.isDeletingKtp || ktpModal.isDeletingNib}
                 onClick={() => setKtpModal(null)}
                 className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 Tutup
               </button>
-              <button
-                type="button"
-                disabled={ktpModal.loading || ktpModal.isDeleting}
-                onClick={handleDeleteKtpPrivat}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                {ktpModal.isDeleting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+
+              <div className="flex flex-wrap items-center gap-2">
+                {ktpModal.fotoKtp && (
+                  <button
+                    type="button"
+                    disabled={
+                      ktpModal.loading || ktpModal.isDeletingKtp || ktpModal.isDeletingNib
+                    }
+                    onClick={handleDeleteKtpPrivat}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {ktpModal.isDeletingKtp ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>Hapus Foto KTP (Sudah Diverifikasi)</span>
+                  </button>
                 )}
-                <span>Hapus Foto KTP (Sudah Diverifikasi)</span>
-              </button>
+
+                {ktpModal.dokumenNib && (
+                  <button
+                    type="button"
+                    disabled={
+                      ktpModal.loading || ktpModal.isDeletingKtp || ktpModal.isDeletingNib
+                    }
+                    onClick={handleDeleteNibPrivat}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {ktpModal.isDeletingNib ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>Hapus File NIB (Sudah Diverifikasi)</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

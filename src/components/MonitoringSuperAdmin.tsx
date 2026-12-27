@@ -60,9 +60,6 @@ import {
   SheetMetadata,
   UserAccount,
   UserRole,
-  TitikRumahBangunan,
-  RuasJalanLingkungan,
-  LingkunganPolygon,
 } from '../types';
 import { 
   KEPLING_ACCOUNTS, 
@@ -2142,9 +2139,9 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
                       </span>
                     </div>
                     <div className="p-3 bg-slate-50 border border-slate-150 rounded-xl flex flex-col justify-center">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase">WebGIS Spasial</span>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase">Surat Kedinasan</span>
                       <span className="text-base font-black text-slate-800">
-                        {deviceBackupStats.polygonsCount + deviceBackupStats.housesCount + deviceBackupStats.roadsCount} <span className="text-[10px] font-medium text-slate-500">fitur</span>
+                        {deviceBackupStats.suratCount} <span className="text-[10px] font-medium text-slate-500">surat</span>
                       </span>
                     </div>
                   </div>
@@ -2242,8 +2239,7 @@ export const MonitoringSuperAdmin: React.FC<MonitoringSuperAdminProps> = React.m
                             `• PKK Keuangan: ${res.stats.pkkKeuangan.synced}/${res.stats.pkkKeuangan.total} berhasil\n` +
                             `• PKK Kegiatan: ${res.stats.pkkKegiatan.synced}/${res.stats.pkkKegiatan.total} berhasil\n` +
                             `• Dasa Wisma: ${res.stats.pkkDasaWisma.synced}/${res.stats.pkkDasaWisma.total} berhasil\n` +
-                            `• Surat: ${res.stats.surat.synced}/${res.stats.surat.total} berhasil\n` +
-                            `• Peta Poligon/Rumah/Jalan: ${res.stats.polygons.synced + res.stats.houses.synced + res.stats.roads.synced}/${res.stats.polygons.total + res.stats.houses.total + res.stats.roads.total} berhasil`
+                            `• Surat: ${res.stats.surat.synced}/${res.stats.surat.total} berhasil`
                           );
                         } else {
                           setDeviceSyncError(res.message);

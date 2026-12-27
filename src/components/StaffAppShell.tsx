@@ -8,20 +8,34 @@ import {
   syncProfilesWithServer,
 } from '../data/keplingList';
 import { MobileBottomNav, AppTabType } from './MobileBottomNav';
-import { SmartHubDashboard } from './SmartHubDashboard';
 import { KeplingAlertBanner } from './KeplingAlertBanner';
 import { AppUpdateToastBanner } from './AppUpdateToastBanner';
 import { StaffSidebar } from './StaffSidebar';
 import { StaffTopHeader } from './StaffTopHeader';
 import { ComponentLoader } from './ComponentLoader';
 
-// Staff Modals
-import { AccountSelectorModal } from './AccountSelectorModal';
-import { UbahPasswordModal } from './UbahPasswordModal';
-import { EditProfileModal } from './EditProfileModal';
-import { AppUpdateModal } from './AppUpdateModal';
-import { PWAInstallModal } from './PWAInstallModal';
-import { NotifikasiSoundSettingsModal } from './NotifikasiSoundSettingsModal';
+// Dashboard Hub & Staff Modals - Lazy loaded
+const SmartHubDashboard = React.lazy(() =>
+  import('./SmartHubDashboard').then((m) => ({ default: m.SmartHubDashboard }))
+);
+const AccountSelectorModal = React.lazy(() =>
+  import('./AccountSelectorModal').then((m) => ({ default: m.AccountSelectorModal }))
+);
+const UbahPasswordModal = React.lazy(() =>
+  import('./UbahPasswordModal').then((m) => ({ default: m.UbahPasswordModal }))
+);
+const EditProfileModal = React.lazy(() =>
+  import('./EditProfileModal').then((m) => ({ default: m.EditProfileModal }))
+);
+const AppUpdateModal = React.lazy(() =>
+  import('./AppUpdateModal').then((m) => ({ default: m.AppUpdateModal }))
+);
+const PWAInstallModal = React.lazy(() =>
+  import('./PWAInstallModal').then((m) => ({ default: m.PWAInstallModal }))
+);
+const NotifikasiSoundSettingsModal = React.lazy(() =>
+  import('./NotifikasiSoundSettingsModal').then((m) => ({ default: m.NotifikasiSoundSettingsModal }))
+);
 
 // Heavy Modals - Lazy loaded
 const PanduanPPTModal = React.lazy(() =>
@@ -1251,34 +1265,46 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
         unreadCounts={unreadCounts}
       />
 
-      <AccountSelectorModal
-        isOpen={isAccountModalOpen}
-        onClose={() => setIsAccountModalOpen(false)}
-        activeAccount={activeAccount}
-        onSelectAccount={handleAccountSelect}
-      />
+      {isAccountModalOpen && (
+        <React.Suspense fallback={null}>
+          <AccountSelectorModal
+            isOpen={isAccountModalOpen}
+            onClose={() => setIsAccountModalOpen(false)}
+            activeAccount={activeAccount}
+            onSelectAccount={handleAccountSelect}
+          />
+        </React.Suspense>
+      )}
 
-      <UbahPasswordModal
-        isOpen={isUbahPasswordOpen}
-        onClose={() => setIsUbahPasswordOpen(false)}
-        activeAccount={activeAccount}
-        onSuccess={() => showToast('Kata sandi berhasil diperbarui!', 'success')}
-      />
+      {isUbahPasswordOpen && (
+        <React.Suspense fallback={null}>
+          <UbahPasswordModal
+            isOpen={isUbahPasswordOpen}
+            onClose={() => setIsUbahPasswordOpen(false)}
+            activeAccount={activeAccount}
+            onSuccess={() => showToast('Kata sandi berhasil diperbarui!', 'success')}
+          />
+        </React.Suspense>
+      )}
 
-      <EditProfileModal
-        isOpen={isEditProfileOpen}
-        onClose={() => setIsEditProfileOpen(false)}
-        activeAccount={activeAccount}
-        onProfileUpdated={(updated) => {
-          if (updated && updated.id) {
-            setActiveAccount(updated);
-            try {
-              localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, updated.id);
-            } catch {}
-            showToast(`Profil ${updated.nama} berhasil diperbarui!`, 'success');
-          }
-        }}
-      />
+      {isEditProfileOpen && (
+        <React.Suspense fallback={null}>
+          <EditProfileModal
+            isOpen={isEditProfileOpen}
+            onClose={() => setIsEditProfileOpen(false)}
+            activeAccount={activeAccount}
+            onProfileUpdated={(updated) => {
+              if (updated && updated.id) {
+                setActiveAccount(updated);
+                try {
+                  localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, updated.id);
+                } catch {}
+                showToast(`Profil ${updated.nama} berhasil diperbarui!`, 'success');
+              }
+            }}
+          />
+        </React.Suspense>
+      )}
 
       {isPPTModalOpen && (
         <React.Suspense fallback={null}>
@@ -1286,9 +1312,17 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
         </React.Suspense>
       )}
 
-      <AppUpdateModal isOpen={isAppUpdateOpen} onClose={() => setIsAppUpdateOpen(false)} />
+      {isAppUpdateOpen && (
+        <React.Suspense fallback={null}>
+          <AppUpdateModal isOpen={isAppUpdateOpen} onClose={() => setIsAppUpdateOpen(false)} />
+        </React.Suspense>
+      )}
 
-      <PWAInstallModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
+      {isInstallModalOpen && (
+        <React.Suspense fallback={null}>
+          <PWAInstallModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
+        </React.Suspense>
+      )}
 
       {isSyncVerificationOpen && (
         <React.Suspense fallback={null}>
@@ -1309,11 +1343,15 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
         </React.Suspense>
       )}
 
-      <NotifikasiSoundSettingsModal
-        isOpen={isNotifSoundModalOpen}
-        onClose={() => setIsNotifSoundModalOpen(false)}
-        currentUser={activeAccount}
-      />
+      {isNotifSoundModalOpen && (
+        <React.Suspense fallback={null}>
+          <NotifikasiSoundSettingsModal
+            isOpen={isNotifSoundModalOpen}
+            onClose={() => setIsNotifSoundModalOpen(false)}
+            currentUser={activeAccount}
+          />
+        </React.Suspense>
+      )}
 
       {isDetailModalOpen && (
         <React.Suspense fallback={null}>

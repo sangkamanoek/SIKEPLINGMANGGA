@@ -26,9 +26,9 @@ import { KategoriKegiatanKelurahan, KegiatanKelurahanItem } from '../types';
 
 export const KEGIATAN_KELURAHAN_COLLECTION = 'kegiatan_kelurahan';
 export const MAX_KEGIATAN_PHOTOS = 6;
-export const MAX_KEGIATAN_PHOTO_WIDTH = 1000;
-export const MAX_KEGIATAN_PHOTO_QUALITY = 0.72;
-export const MAX_KEGIATAN_PHOTO_KB = 115; // Ukuran string base64 aktual < 115 KB/foto (target < 120 KB) agar 6 foto + foto/fotoUrl aman di bawah 1 MiB Firestore
+export const MAX_KEGIATAN_PHOTO_WIDTH = 900;
+export const MAX_KEGIATAN_PHOTO_QUALITY = 0.75;
+export const MAX_KEGIATAN_PHOTO_KB = 75; // Target < 75 KB/foto (WebP) agar ringan dimuat di jaringan HP lemah & aman di bawah 1 MiB Firestore
 export const MAX_KEGIATAN_DOC_BYTES = 950 * 1024; // Buffer aman di bawah batas 1 MiB Firestore
 
 export const KATEGORI_KEGIATAN_OPTIONS: KategoriKegiatanKelurahan[] = [
@@ -42,6 +42,23 @@ export const KATEGORI_KEGIATAN_OPTIONS: KategoriKegiatanKelurahan[] = [
 ];
 
 export const INSTAGRAM_KELURAHAN_URL = 'https://www.instagram.com/kelurahanmangga/';
+
+let cachedWebpSupport: boolean | null = null;
+
+function supportsWebpExport(): boolean {
+  if (cachedWebpSupport !== null) return cachedWebpSupport;
+  try {
+    const testCanvas = document.createElement('canvas');
+    testCanvas.width = 1;
+    testCanvas.height = 1;
+    cachedWebpSupport = testCanvas.toDataURL('image/webp').startsWith('data:image/webp');
+    testCanvas.width = 0;
+    testCanvas.height = 0;
+  } catch {
+    cachedWebpSupport = false;
+  }
+  return cachedWebpSupport;
+}
 
 function estimateDataUrlBytes(dataUrl: string): number {
   if (!dataUrl) return 0;
@@ -57,8 +74,8 @@ export function getDataUrlSizeKb(dataUrl: string): number {
 }
 
 /**
- * Kompres foto kegiatan via HTML5 Canvas: lebar maks. 1000px, JPEG kualitas 0.72,
- * dengan penyesuaian otomatis bila hasil masih >= 120 KB agar 6 foto aman di bawah 1 MB Firestore.
+ * Kompres foto kegiatan via HTML5 Canvas: lebar maks. 900px, WebP kualitas 0.75
+ * (fallback otomatis ke JPEG jika browser tidak mendukung WebP), target < 75 KB per foto.
  */
 export async function compressKegiatanPhotoFile(
   file: File
@@ -69,6 +86,8 @@ export async function compressKegiatanPhotoFile(
   if (file.size > 15 * 1024 * 1024) {
     throw new Error('Ukuran file asli maksimal 15 MB per foto.');
   }
+
+  const outputMime = supportsWebpExport() ? 'image/webp' : 'image/jpeg';
 
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -104,17 +123,17 @@ export async function compressKegiatanPhotoFile(
           ctx.drawImage(img, 0, 0, width, height);
 
           let q = MAX_KEGIATAN_PHOTO_QUALITY;
-          let dataUrl = canvas.toDataURL('image/jpeg', q);
+          let dataUrl = canvas.toDataURL(outputMime, q);
           let sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
 
           while (sizeKb >= MAX_KEGIATAN_PHOTO_KB && q > 0.36) {
-            q = Math.max(0.32, Number((q - 0.08).toFixed(2)));
-            dataUrl = canvas.toDataURL('image/jpeg', q);
+            q = Math.max(0.34, Number((q - 0.08).toFixed(2)));
+            dataUrl = canvas.toDataURL(outputMime, q);
             sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
           }
 
-          // Jika masih >= 120 KB karena detail foto sangat padat, perkecil dimensi bertahap
-          const fallbackWidths = [840, 720, 600];
+          // Jika masih >= 75 KB karena detail foto sangat padat, perkecil dimensi bertahap
+          const fallbackWidths = [760, 640, 520, 420];
           for (const targetW of fallbackWidths) {
             if (sizeKb < MAX_KEGIATAN_PHOTO_KB || width <= targetW) break;
             const newW = targetW;
@@ -126,12 +145,12 @@ export async function compressKegiatanPhotoFile(
             ctx2.fillStyle = '#FFFFFF';
             ctx2.fillRect(0, 0, newW, newH);
             ctx2.drawImage(img, 0, 0, newW, newH);
-            let q2 = 0.68;
-            dataUrl = canvas.toDataURL('image/jpeg', q2);
+            let q2 = 0.7;
+            dataUrl = canvas.toDataURL(outputMime, q2);
             sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
             while (sizeKb >= MAX_KEGIATAN_PHOTO_KB && q2 > 0.36) {
               q2 = Math.max(0.34, Number((q2 - 0.08).toFixed(2)));
-              dataUrl = canvas.toDataURL('image/jpeg', q2);
+              dataUrl = canvas.toDataURL(outputMime, q2);
               sizeKb = Math.round(estimateDataUrlBytes(dataUrl) / 1024);
             }
             width = newW;
