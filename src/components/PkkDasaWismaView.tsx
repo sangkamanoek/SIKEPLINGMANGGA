@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Users,
   Plus,
@@ -24,6 +24,7 @@ import {
   Droplets,
   Sprout,
   UserPlus,
+  ChevronDown,
 } from 'lucide-react';
 import {
   UserAccount,
@@ -100,6 +101,18 @@ export const PkkDasaWismaView: React.FC<PkkDasaWismaViewProps> = ({
   const [editingItem, setEditingItem] = useState<PkkDasaWismaItem | null>(null);
   const [detailItem, setDetailItem] = useState<PkkDasaWismaItem | null>(null);
   const [copiedWa, setCopiedWa] = useState(false);
+  const [isAksiOpen, setIsAksiOpen] = useState(false);
+  const aksiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (aksiMenuRef.current && !aksiMenuRef.current.contains(e.target as Node)) {
+        setIsAksiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   useEffect(() => {
     setSelectedLingkungan(defaultLingkungan);
@@ -853,106 +866,162 @@ export const PkkDasaWismaView: React.FC<PkkDasaWismaViewProps> = ({
 
   return (
     <div className="space-y-6 pb-16 animate-in fade-in duration-300 max-w-7xl mx-auto">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-pkk-teal text-white shadow-xl p-6 sm:p-8 border border-pkk-dark">
-        <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-64 h-64 rounded-full bg-white/10 blur-2xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/20 backdrop-blur-md border border-white/30 text-tosca-100 text-xs font-bold tracking-wide shadow-xs">
-              <div className="w-6 h-6 rounded-full bg-white p-0.5 flex items-center justify-center shrink-0">
-                <img src={PKK_LOGO_BASE64} alt="Logo PKK" className="w-full h-full object-contain" />
-              </div>
-              <span>TIM PENGGERAK PKK KELURAHAN MANGGA</span>
+      {/* Header Banner — Clean Light Civic */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex-1 min-w-0">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold tracking-wide whitespace-nowrap mb-2">
+            <div className="w-4 h-4 rounded-full bg-white flex items-center justify-center shrink-0 overflow-hidden">
+              <img src={PKK_LOGO_BASE64} alt="Logo PKK" className="w-full h-full object-contain" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-2">
-              <Users className="w-7 h-7 text-amber-300 shrink-0" />
-              <span>Rekapitulasi Dasa Wisma 24 Lingkungan</span>
-            </h1>
-            <p className="text-xs sm:text-sm text-tosca-100 max-w-2xl leading-relaxed">
-              Pendataan kelompok Dasa Wisma lengkap sesuai struktur Firestore: daftar KK anggota, ketua Dasa Wisma, KRT, demografi keluarga, sanitasi (Jamban/SPAL/TOGA), P4K, serta program PKK.
-            </p>
+            <span>TIM PENGGERAK PKK KELURAHAN MANGGA</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 leading-tight">
+            Rekapitulasi Dasa Wisma 24 Lingkungan
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl leading-relaxed">
+            Pendataan kelompok Dasa Wisma lengkap sesuai struktur Firestore: daftar KK anggota, ketua Dasa Wisma, KRT, demografi keluarga, sanitasi (Jamban/SPAL/TOGA), P4K, serta program PKK.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5 shrink-0 w-full md:w-auto">
+          {/* Secondary Dropdown: Aksi */}
+          <div ref={aksiMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsAksiOpen((prev) => !prev)}
+              aria-expanded={isAksiOpen}
+              aria-haspopup="menu"
+              className="w-full sm:w-auto h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <span>Aksi</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                  isAksiOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isAksiOpen && (
+              <div
+                role="menu"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-56 bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 z-40 space-y-0.5 animate-fade-in"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    setIsRawModalOpen(true);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Transformasi catatan mentah lapangan / OCR menjadi data terstruktur"
+                >
+                  <Wand2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Input Data Mentah</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    handleCopyCsv();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Salin data ke format CSV untuk Excel / Google Sheets"
+                >
+                  {copiedCsv ? (
+                    <Check className="w-4 h-4 text-[#059669] shrink-0" />
+                  ) : (
+                    <FileSpreadsheet className="w-4 h-4 text-[#059669] shrink-0" />
+                  )}
+                  <span>{copiedCsv ? 'CSV Tersalin!' : 'Salin CSV Excel'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    handleCopyTable();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Salin data ke format Tabel Markdown"
+                >
+                  {copiedTable ? (
+                    <Check className="w-4 h-4 text-[#059669] shrink-0" />
+                  ) : (
+                    <FileText className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                  <span>{copiedTable ? 'Tabel Tersalin!' : 'Salin Tabel'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    handleCopyWa();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Salin rekapitulasi ke format pesan WhatsApp"
+                >
+                  {copiedWa ? (
+                    <Check className="w-4 h-4 text-[#059669] shrink-0" />
+                  ) : (
+                    <Share2 className="w-4 h-4 text-[#059669] shrink-0" />
+                  )}
+                  <span>{copiedWa ? 'Teks WA Tersalin!' : 'Salin Rekap WA'}</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-100" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    downloadPdfDocument(
+                      'lembar-cetak-rekap-dasawisma',
+                      `REKAP_DASAWISMA_${selectedLingkungan === 'all' ? 'KELURAHAN_MANGGA' : `LINGK_${selectedLingkungan}`}.pdf`
+                    );
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Unduh Rekap Dasa Wisma sebagai file PDF"
+                >
+                  <Download className="w-4 h-4 text-[#059669] shrink-0" />
+                  <span>Unduh PDF (.pdf)</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    printOfficialDocument(
+                      'lembar-cetak-rekap-dasawisma',
+                      `REKAP_DASAWISMA_${selectedLingkungan === 'all' ? 'KELURAHAN_MANGGA' : `LINGK_${selectedLingkungan}`}`
+                    );
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Cetak laporan resmi dengan Kop Surat PKK (Margin Kiri 2 cm)"
+                >
+                  <Printer className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>Cetak / Pratinjau</span>
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsRawModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl transition-all shadow-md cursor-pointer border border-indigo-400/40"
-              title="Transformasi catatan mentah lapangan / OCR menjadi data terstruktur"
-            >
-              <Wand2 className="w-4 h-4 text-amber-300" />
-              <span>Input Data Mentah</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyCsv}
-              className="flex items-center gap-1.5 px-3 py-2.5 bg-teal-800 hover:bg-teal-900 text-white font-bold text-xs rounded-xl transition-all shadow-md cursor-pointer border border-teal-600"
-              title="Salin data ke format CSV untuk Excel / Google Sheets"
-            >
-              {copiedCsv ? <Check className="w-4 h-4 text-emerald-300" /> : <FileSpreadsheet className="w-4 h-4" />}
-              <span>{copiedCsv ? 'Tersalin!' : 'CSV Excel'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyTable}
-              className="flex items-center gap-1.5 px-3 py-2.5 bg-teal-800 hover:bg-teal-900 text-white font-bold text-xs rounded-xl transition-all shadow-md cursor-pointer border border-teal-600"
-              title="Salin data ke format Tabel Markdown"
-            >
-              {copiedTable ? <Check className="w-4 h-4 text-emerald-300" /> : <FileText className="w-4 h-4" />}
-              <span>{copiedTable ? 'Tersalin!' : 'Tabel'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyWa}
-              className="flex items-center gap-1.5 px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition-all shadow-md cursor-pointer border border-emerald-400/40"
-              title="Salin rekapitulasi ke format pesan WhatsApp"
-            >
-              {copiedWa ? <Check className="w-4 h-4 text-white" /> : <Share2 className="w-4 h-4" />}
-              <span>{copiedWa ? 'Tersalin!' : 'WA'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                downloadPdfDocument(
-                  'lembar-cetak-rekap-dasawisma',
-                  `REKAP_DASAWISMA_${selectedLingkungan === 'all' ? 'KELURAHAN_MANGGA' : `LINGK_${selectedLingkungan}`}.pdf`
-                )
-              }
-              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl transition-all shadow-md cursor-pointer border border-emerald-400/30"
-              title="Unduh Rekap Dasa Wisma sebagai file PDF"
-            >
-              <Download className="w-4 h-4 text-emerald-200" />
-              <span>Unduh PDF</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                printOfficialDocument(
-                  'lembar-cetak-rekap-dasawisma',
-                  `REKAP_DASAWISMA_${selectedLingkungan === 'all' ? 'KELURAHAN_MANGGA' : `LINGK_${selectedLingkungan}`}`
-                )
-              }
-              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-900 hover:bg-black text-white font-extrabold text-xs rounded-xl transition-all shadow-md cursor-pointer border border-slate-700"
-              title="Cetak laporan resmi dengan Kop Surat PKK (Margin Kiri 2 cm)"
-            >
-              <Printer className="w-4 h-4 text-cyan-300" />
-              <span>Cetak PDF</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenAdd}
-              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold text-xs rounded-xl transition-all shadow-md cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah</span>
-            </button>
-          </div>
+          {/* Primary Action Button */}
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="w-full sm:w-auto h-10 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer shadow-xs"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Tambah Dasa Wisma</span>
+          </button>
         </div>
       </div>
 

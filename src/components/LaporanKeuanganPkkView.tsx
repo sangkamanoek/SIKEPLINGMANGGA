@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { printOfficialDocument } from '../utils/printHelper';
 import {
   Wallet,
@@ -26,6 +26,7 @@ import {
   User,
   MapPin,
   Sparkles,
+  ChevronDown,
 } from 'lucide-react';
 import { TransaksiKeuanganPkk, JenisTransaksiPkk, PosAnggaranPkk, UserAccount } from '../types';
 import { KEPLING_ACCOUNTS } from '../data/keplingList';
@@ -103,6 +104,18 @@ export const LaporanKeuanganPkkView: React.FC<LaporanKeuanganPkkViewProps> = ({ 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [confirmDeleteTx, setConfirmDeleteTx] = useState<{ id: string; uraian: string } | null>(null);
   const [isConfirmResetOpen, setIsConfirmResetOpen] = useState(false);
+  const [isAksiOpen, setIsAksiOpen] = useState(false);
+  const aksiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (aksiMenuRef.current && !aksiMenuRef.current.contains(e.target as Node)) {
+        setIsAksiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   const showToast = useCallback((msg: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToastMessage(msg);
@@ -418,66 +431,102 @@ export const LaporanKeuanganPkkView: React.FC<LaporanKeuanganPkkViewProps> = ({ 
         </div>
       )}
 
-      {/* Header Banner Tim Penggerak PKK */}
-      <div className="bg-white text-slate-900 p-4 sm:p-5 rounded-2xl shadow-xs border border-slate-200/80">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3 flex-1 min-w-0">
-            <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 text-[#059669] shrink-0">
-              <Wallet className="w-5 h-5" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-0.5 flex-wrap text-[11px] font-semibold text-slate-500">
-                <span className="text-emerald-700">Buku Administrasi III PKK</span>
-                <span>•</span>
-                <span>Permendagri &amp; TP PKK Kota Medan</span>
+      {/* Header Banner Tim Penggerak PKK — Clean Light Civic */}
+      <div className="bg-white text-slate-900 p-5 sm:p-6 rounded-2xl shadow-xs border border-slate-200/80 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex-1 min-w-0">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold tracking-wide whitespace-nowrap mb-2">
+            <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>BUKU ADMINISTRASI III PKK · TP-PKK KELURAHAN MANGGA</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 leading-tight">
+            Buku Kas Umum (BKU) Tim Penggerak PKK
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl leading-relaxed">
+            Pencatatan transparan seluruh arus penerimaan &amp; pengeluaran kas keuangan PKK Kelurahan Mangga,
+            bantuan operasional, iuran pengurus, usaha UP2K, dan realisasi program Pokja I - IV.
+          </p>
+        </div>
+
+        {/* Action Header Buttons — Only 2 Buttons */}
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5 shrink-0 w-full md:w-auto">
+          {/* Secondary Dropdown: Aksi */}
+          <div ref={aksiMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsAksiOpen((prev) => !prev)}
+              aria-expanded={isAksiOpen}
+              aria-haspopup="menu"
+              className="w-full sm:w-auto h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <span>Aksi</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                  isAksiOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isAksiOpen && (
+              <div
+                role="menu"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-52 bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 z-40 space-y-0.5 animate-fade-in"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    handleExportExcel();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Ekspor ke Excel .xlsx"
+                >
+                  <Download className="w-4 h-4 text-[#059669] shrink-0" />
+                  <span>Ekspor Excel</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    setIsPrintModalOpen(true);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Cetak Buku Kas Format Resmi PKK"
+                >
+                  <Printer className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>Cetak BKU</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-100" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    handleResetData();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-50 text-left flex items-center gap-2.5 text-xs font-semibold text-rose-700 cursor-pointer"
+                  title="Reset Semua Data Keuangan ke NOL"
+                >
+                  <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>Reset Kas</span>
+                </button>
               </div>
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
-                Buku Kas Umum (BKU) Tim Penggerak PKK
-              </h1>
-              <p className="hidden sm:block text-xs text-slate-500 mt-0.5 max-w-2xl leading-relaxed">
-                Pencatatan transparan seluruh arus penerimaan &amp; pengeluaran kas keuangan PKK Kelurahan Mangga,
-                bantuan operasional, iuran pengurus, usaha UP2K, dan realisasi program Pokja I - IV.
-              </p>
-            </div>
+            )}
           </div>
 
-          {/* Action Header Buttons */}
-          <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto shrink-0 pt-2 lg:pt-0 border-t border-slate-100 lg:border-t-0">
-            <button
-              onClick={handleOpenAdd}
-              className="flex items-center gap-1.5 h-9 px-3.5 bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Catat Transaksi Baru</span>
-            </button>
-
-            <button
-              onClick={handleExportExcel}
-              className="flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-lg border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
-              title="Ekspor ke Excel .xlsx"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-500" />
-              <span>Ekspor Excel</span>
-            </button>
-
-            <button
-              onClick={() => setIsPrintModalOpen(true)}
-              className="flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-lg border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
-              title="Cetak Buku Kas Format Resmi PKK"
-            >
-              <Printer className="w-3.5 h-3.5 text-slate-500" />
-              <span>Cetak BKU</span>
-            </button>
-
-            <button
-              onClick={handleResetData}
-              className="flex items-center gap-1.5 h-9 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs rounded-lg border border-rose-200 transition-colors cursor-pointer whitespace-nowrap"
-              title="Reset Semua Data Keuangan ke NOL"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-              <span>Reset Kas</span>
-            </button>
-          </div>
+          {/* Primary Action Button */}
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="w-full sm:w-auto h-10 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer shadow-xs"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Catat Transaksi Baru</span>
+          </button>
         </div>
       </div>
 

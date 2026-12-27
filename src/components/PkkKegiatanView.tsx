@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FileText,
   Plus,
@@ -20,6 +20,7 @@ import {
   Printer,
   RefreshCw,
   Edit3,
+  ChevronDown,
 } from 'lucide-react';
 import { UserAccount, LaporanKegiatanPkk, PokjaPkkType, FotoDokumentasi } from '../types';
 import {
@@ -139,6 +140,18 @@ export const PkkKegiatanView: React.FC<PkkKegiatanViewProps> = ({ currentUser, o
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [visibleLimit, setVisibleLimit] = useState<number>(12);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isAksiOpen, setIsAksiOpen] = useState<boolean>(false);
+  const aksiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (aksiMenuRef.current && !aksiMenuRef.current.contains(e.target as Node)) {
+        setIsAksiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   // Modals
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
@@ -433,78 +446,115 @@ export const PkkKegiatanView: React.FC<PkkKegiatanViewProps> = ({ currentUser, o
         </div>
       )}
 
-      {/* Header Banner */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-7 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* Header Banner — Clean Light Civic */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="flex-1 min-w-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-tosca-50 border border-tosca-200 text-tosca-800 text-xs font-black tracking-wide mb-2">
-            <Flower2 className="w-3.5 h-3.5 text-tosca-600" />
-            <span>AGENDA & DOKUMENTASI KEGIATAN TP-PKK</span>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold tracking-wide whitespace-nowrap mb-2">
+            <Flower2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>AGENDA &amp; DOKUMENTASI KEGIATAN TP-PKK</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
             Laporan Kegiatan PKK Kelurahan Mangga
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl leading-relaxed">
             Pencatatan resmi kegiatan 10 Program Pokok PKK dari Sekretariat, Pokja I, Pokja II, Pokja III, Pokja IV, serta pembinaan TP-PKK di 24 lingkungan.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleSync}
-            disabled={isSyncing}
-            className="px-3.5 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
-            title="Sinkronisasi data langsung dengan Cloud Firestore"
-          >
-            <RefreshCw className={`w-4 h-4 text-tosca-700 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan Data'}</span>
-          </button>
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5 shrink-0 w-full md:w-auto">
+          {/* Secondary Dropdown: Aksi */}
+          <div ref={aksiMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsAksiOpen((prev) => !prev)}
+              aria-expanded={isAksiOpen}
+              aria-haspopup="menu"
+              className="w-full sm:w-auto h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <span>Aksi</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                  isAksiOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => exportPkkKegiatanToExcel(filteredList)}
-            className="px-3.5 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
-            title="Download data kegiatan dalam format spreadsheet Excel"
-          >
-            <Download className="w-4 h-4 text-tosca-700" />
-            <span>Export Excel</span>
-          </button>
+            {isAksiOpen && (
+              <div
+                role="menu"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-56 bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 z-40 space-y-0.5 animate-fade-in"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    handleSync();
+                  }}
+                  disabled={isSyncing}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                  title="Sinkronisasi data langsung dengan Cloud Firestore"
+                >
+                  <RefreshCw className={`w-4 h-4 text-[#059669] shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan Data'}</span>
+                </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              downloadPdfDocument(
-                'lembar-cetak-rekap-semua-pkk',
-                `REKAPITULASI_KEGIATAN_PKK_KELURAHAN_MANGGA_${new Date().toISOString().split('T')[0]}.pdf`
-              )
-            }
-            className="px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-extrabold text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
-            title="Unduh Berkas PDF Rekapitulasi Resmi Seluruh Kegiatan PKK"
-          >
-            <Download className="w-4 h-4 text-emerald-700" />
-            <span>Unduh PDF (.pdf)</span>
-          </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    exportPkkKegiatanToExcel(filteredList);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Download data kegiatan dalam format spreadsheet Excel"
+                >
+                  <Download className="w-4 h-4 text-[#059669] shrink-0" />
+                  <span>Export Excel</span>
+                </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              printOfficialDocument(
-                'lembar-cetak-rekap-semua-pkk',
-                `REKAPITULASI_KEGIATAN_PKK_KELURAHAN_MANGGA_${new Date().toISOString().split('T')[0]}`
-              )
-            }
-            className="px-3.5 py-2.5 rounded-xl border border-slate-300 hover:bg-emerald-50 text-emerald-950 font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
-            title="Cetak PDF Rekapitulasi Resmi Seluruh Kegiatan PKK Beserta Foto & Ringkasan"
-          >
-            <Printer className="w-4 h-4 text-emerald-700" />
-            <span>Cetak / Pratinjau</span>
-          </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    downloadPdfDocument(
+                      'lembar-cetak-rekap-semua-pkk',
+                      `REKAPITULASI_KEGIATAN_PKK_KELURAHAN_MANGGA_${new Date().toISOString().split('T')[0]}.pdf`
+                    );
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Unduh Berkas PDF Rekapitulasi Resmi Seluruh Kegiatan PKK"
+                >
+                  <FileText className="w-4 h-4 text-[#059669] shrink-0" />
+                  <span>Unduh PDF (.pdf)</span>
+                </button>
 
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsAksiOpen(false);
+                    printOfficialDocument(
+                      'lembar-cetak-rekap-semua-pkk',
+                      `REKAPITULASI_KEGIATAN_PKK_KELURAHAN_MANGGA_${new Date().toISOString().split('T')[0]}`
+                    );
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                  title="Cetak PDF Rekapitulasi Resmi Seluruh Kegiatan PKK Beserta Foto & Ringkasan"
+                >
+                  <Printer className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>Cetak / Pratinjau</span>
+                </button>
+              </div>
+            )}
+          </div>
 
+          {/* Primary Action Button */}
           <button
             type="button"
             onClick={handleOpenAdd}
-            className="px-4 py-2.5 rounded-xl bg-tosca-700 hover:bg-tosca-800 text-white font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-md shadow-tosca-700/20"
+            className="w-full sm:w-auto h-10 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer shadow-xs"
           >
             <Plus className="w-4 h-4 shrink-0" />
             <span>Catat Kegiatan Baru</span>

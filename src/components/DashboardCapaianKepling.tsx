@@ -160,7 +160,167 @@ interface DashboardCapaianKeplingProps {
   kunjunganList?: KunjunganWargaData[];
 }
 
-type PeriodCategory = 'MINGGUAN' | 'BULANAN' | 'TAHUNAN' | 'HARIAN';
+type PeriodCategory = 'HARIAN' | 'MINGGUAN' | 'BULANAN' | 'TRIWULAN' | 'TAHUNAN';
+
+export type QuarterNumber = 1 | 2 | 3 | 4;
+
+export interface QuarterMeta {
+  quarter: QuarterNumber;
+  roman: 'I' | 'II' | 'III' | 'IV';
+  monthRangeLabel: string;
+  label: string;
+  startMonth: number;
+  endMonth: number;
+  startDay: string;
+  endDay: string;
+}
+
+const QUARTER_OPTIONS: QuarterMeta[] = [
+  {
+    quarter: 1,
+    roman: 'I',
+    monthRangeLabel: 'Januari – Maret',
+    label: 'Triwulan I (Januari – Maret)',
+    startMonth: 1,
+    endMonth: 3,
+    startDay: '01-01',
+    endDay: '03-31',
+  },
+  {
+    quarter: 2,
+    roman: 'II',
+    monthRangeLabel: 'April – Juni',
+    label: 'Triwulan II (April – Juni)',
+    startMonth: 4,
+    endMonth: 6,
+    startDay: '04-01',
+    endDay: '06-30',
+  },
+  {
+    quarter: 3,
+    roman: 'III',
+    monthRangeLabel: 'Juli – September',
+    label: 'Triwulan III (Juli – September)',
+    startMonth: 7,
+    endMonth: 9,
+    startDay: '07-01',
+    endDay: '09-30',
+  },
+  {
+    quarter: 4,
+    roman: 'IV',
+    monthRangeLabel: 'Oktober – Desember',
+    label: 'Triwulan IV (Oktober – Desember)',
+    startMonth: 10,
+    endMonth: 12,
+    startDay: '10-01',
+    endDay: '12-31',
+  },
+];
+
+const WIB_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function formatDateToWibIso(date: Date): string {
+  try {
+    const formatted = WIB_DATE_FORMATTER.format(date);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) {
+      return formatted;
+    }
+  } catch {
+    // fallback to local calendar date
+  }
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatCalendarIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getCurrentWibDate(): Date {
+  const iso = formatDateToWibIso(new Date());
+  const [y, m, d] = iso.split('-').map((n) => parseInt(n, 10));
+  if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
+    return new Date(y, m - 1, d, 12, 0, 0);
+  }
+  return new Date();
+}
+
+function toWibIsoDate(raw: unknown): string {
+  if (!raw) return '';
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime())) return formatDateToWibIso(parsed);
+    const m = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+    if (m) return m[1];
+  } else if (raw instanceof Date && !isNaN(raw.getTime())) {
+    return formatDateToWibIso(raw);
+  } else if (typeof raw === 'object' && raw !== null) {
+    const maybeTs = raw as { toDate?: () => Date; seconds?: number };
+    if (typeof maybeTs.toDate === 'function') {
+      const d = maybeTs.toDate();
+      if (!isNaN(d.getTime())) return formatDateToWibIso(d);
+    }
+    if (typeof maybeTs.seconds === 'number') {
+      const d = new Date(maybeTs.seconds * 1000);
+      if (!isNaN(d.getTime())) return formatDateToWibIso(d);
+    }
+  }
+  return '';
+}
+
+export function getCurrentQuarterNumber(referenceDate: Date = getCurrentWibDate()): QuarterNumber {
+  return (Math.floor(referenceDate.getMonth() / 3) + 1) as QuarterNumber;
+}
+
+export function buildQuarterPeriod(year: number, quarter: QuarterNumber): string {
+  return `QUARTER_${year}_Q${quarter}`;
+}
+
+export function parseQuarterPeriod(period: string): { year: number; meta: QuarterMeta } | null {
+  const match = /^QUARTER_(\d{4})_Q([1-4])$/.exec(period);
+  if (!match) return null;
+  const year = parseInt(match[1], 10);
+  const qNum = parseInt(match[2], 10) as QuarterNumber;
+  const meta = QUARTER_OPTIONS.find((q) => q.quarter === qNum);
+  if (!meta || isNaN(year)) return null;
+  return { year, meta };
+}
+
+export function getYearFromPeriod(period: string, fallbackYear: number): number {
+  const parsedQ = parseQuarterPeriod(period);
+  if (parsedQ) return parsedQ.year;
+  if (period.startsWith('MONTH_')) {
+    const y = parseInt(period.replace('MONTH_', '').split('-')[0], 10);
+    if (!isNaN(y)) return y;
+  }
+  if (period.startsWith('YEAR_')) {
+    const y = parseInt(period.replace('YEAR_', ''), 10);
+    if (!isNaN(y)) return y;
+  }
+  return fallbackYear;
+}
+
+function getUmkmIsoDate(u: UmkmItem): string {
+  const candidates: unknown[] = [u.createdAt, u.tayangAt, u.updatedAt];
+  for (const raw of candidates) {
+    const iso = toWibIsoDate(raw);
+    if (iso) return iso;
+  }
+  return '';
+}
 
 export type PeriodFilter =
   | 'TODAY'
@@ -184,26 +344,28 @@ const INDONESIAN_MONTH_NAMES = [
 /**
  * Returns helper dates for current week, last week, and month bounds
  */
-export function getPeriodDateBounds(referenceDate: Date = new Date()) {
+export function getPeriodDateBounds(referenceDate: Date = getCurrentWibDate()) {
   const now = new Date(referenceDate);
   const year = now.getFullYear();
   const month = now.getMonth();
   const currentYearMonth = `${year}-${String(month + 1).padStart(2, '0')}`;
-  const todayIso = now.toISOString().split('T')[0];
+  const todayIso = formatCalendarIsoDate(now);
+  const yearStartIso = `${year}-01-01`;
 
-  // Current Week Bounds (Monday to Sunday)
+  // Current Week Bounds (Monday to Sunday), clamped to active year start on New Year week
   const dayOfWeek = now.getDay(); // 0 is Sunday, 1 is Monday, ...
   const diffToMonday = (dayOfWeek === 0 ? -6 : 1) - dayOfWeek;
   const monday = new Date(now);
   monday.setDate(now.getDate() + diffToMonday);
-  monday.setHours(0, 0, 0, 0);
+  monday.setHours(12, 0, 0, 0);
 
   const sunday = new Date(monday);
   sunday.setDate(monday.getDate() + 6);
-  sunday.setHours(23, 59, 59, 999);
+  sunday.setHours(12, 0, 0, 0);
 
-  const thisWeekStartIso = monday.toISOString().split('T')[0];
-  const thisWeekEndIso = sunday.toISOString().split('T')[0];
+  const rawThisWeekStartIso = formatCalendarIsoDate(monday);
+  const thisWeekStartIso = rawThisWeekStartIso < yearStartIso ? yearStartIso : rawThisWeekStartIso;
+  const thisWeekEndIso = formatCalendarIsoDate(sunday);
 
   // Last Week Bounds
   const lastMonday = new Date(monday);
@@ -211,13 +373,14 @@ export function getPeriodDateBounds(referenceDate: Date = new Date()) {
   const lastSunday = new Date(sunday);
   lastSunday.setDate(sunday.getDate() - 7);
 
-  const lastWeekStartIso = lastMonday.toISOString().split('T')[0];
-  const lastWeekEndIso = lastSunday.toISOString().split('T')[0];
+  const lastWeekStartIso = formatCalendarIsoDate(lastMonday);
+  const lastWeekEndIso = formatCalendarIsoDate(lastSunday);
 
-  // Seven days ago
-  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
-    .toISOString()
-    .split('T')[0];
+  // Seven days ago (clamped to active year start so Jan 1-7 never includes previous year's December)
+  const sevenDaysAgoDate = new Date(now);
+  sevenDaysAgoDate.setDate(now.getDate() - 6);
+  const rawSevenDaysAgo = formatCalendarIsoDate(sevenDaysAgoDate);
+  const sevenDaysAgo = rawSevenDaysAgo < yearStartIso ? yearStartIso : rawSevenDaysAgo;
 
   return {
     todayIso,
@@ -235,8 +398,20 @@ export function getPeriodDateBounds(referenceDate: Date = new Date()) {
 /**
  * Validates if an ISO date string falls into the selected period
  */
-export function checkDateInPeriod(dateIso: string, period: string, referenceDate: Date = new Date()): boolean {
-  if (!dateIso) return true;
+export function checkDateInPeriod(dateIso: string, period: string, referenceDate: Date = getCurrentWibDate()): boolean {
+  if (period === 'ALL') {
+    return true;
+  }
+
+  if (!dateIso) return false;
+
+  const parsedQuarter = parseQuarterPeriod(period);
+  if (parsedQuarter) {
+    const startIso = `${parsedQuarter.year}-${parsedQuarter.meta.startDay}`;
+    const endIso = `${parsedQuarter.year}-${parsedQuarter.meta.endDay}`;
+    return dateIso >= startIso && dateIso <= endIso;
+  }
+
   const bounds = getPeriodDateBounds(referenceDate);
 
   if (period === 'TODAY' || period === 'HARIAN') {
@@ -259,16 +434,8 @@ export function checkDateInPeriod(dateIso: string, period: string, referenceDate
     return dateIso.startsWith(bounds.currentYearMonth);
   }
 
-  if (period === 'THIS_YEAR' || period === 'YEAR_2026') {
-    return dateIso.startsWith('2026');
-  }
-
-  if (period === 'YEAR_2025') {
-    return dateIso.startsWith('2025');
-  }
-
-  if (period === 'ALL') {
-    return true;
+  if (period === 'THIS_YEAR') {
+    return dateIso.startsWith(String(bounds.year));
   }
 
   // Week 1 to 4 of current month
@@ -293,26 +460,26 @@ export function checkDateInPeriod(dateIso: string, period: string, referenceDate
     return day >= 22;
   }
 
-  // Specific Month (e.g. MONTH_2026-10, MONTH_2026-09)
+  // Specific Month (e.g. MONTH_2026-10, MONTH_2027-01)
   if (period.startsWith('MONTH_')) {
     const ym = period.replace('MONTH_', '');
     return dateIso.startsWith(ym);
   }
 
-  // Specific Year (e.g. YEAR_2026)
+  // Specific Year (e.g. YEAR_2026, YEAR_2027)
   if (period.startsWith('YEAR_')) {
     const yr = period.replace('YEAR_', '');
     return dateIso.startsWith(yr);
   }
 
-  return true;
+  return false;
 }
 
 /**
  * Target jumlah hari kalender berjalan dalam periode terpilih untuk menilai
  * Konsistensi Laporan Harian Kepling (15%).
  */
-export function getElapsedCalendarDaysInPeriod(period: string, referenceDate: Date = new Date()): number {
+export function getElapsedCalendarDaysInPeriod(period: string, referenceDate: Date = getCurrentWibDate()): number {
   const now = new Date(referenceDate);
   const year = now.getFullYear();
   const month = now.getMonth();
@@ -323,10 +490,15 @@ export function getElapsedCalendarDaysInPeriod(period: string, referenceDate: Da
 
   if (period === 'THIS_WEEK') {
     const dow = now.getDay();
-    return dow === 0 ? 7 : dow;
+    const weekDaysElapsed = dow === 0 ? 7 : dow;
+    return month === 0 ? Math.min(weekDaysElapsed, dayOfMonth) : weekDaysElapsed;
   }
 
-  if (period === 'LAST_WEEK' || period === '7_DAYS' || period === 'WEEK_1' || period === 'WEEK_2' || period === 'WEEK_3') {
+  if (period === '7_DAYS') {
+    return month === 0 ? Math.min(7, dayOfMonth) : 7;
+  }
+
+  if (period === 'LAST_WEEK' || period === 'WEEK_1' || period === 'WEEK_2' || period === 'WEEK_3') {
     return 7;
   }
 
@@ -353,6 +525,18 @@ export function getElapsedCalendarDaysInPeriod(period: string, referenceDate: Da
     return 30;
   }
 
+  const parsedQuarter = parseQuarterPeriod(period);
+  if (parsedQuarter) {
+    const qStart = new Date(parsedQuarter.year, parsedQuarter.meta.startMonth - 1, 1);
+    const qEnd = new Date(parsedQuarter.year, parsedQuarter.meta.endMonth, 0);
+    const todayStart = new Date(year, month, dayOfMonth);
+    if (todayStart < qStart) return 1;
+    if (todayStart > qEnd) {
+      return Math.max(1, Math.floor((qEnd.getTime() - qStart.getTime()) / 86400000) + 1);
+    }
+    return Math.max(1, Math.floor((todayStart.getTime() - qStart.getTime()) / 86400000) + 1);
+  }
+
   if (period === 'THIS_YEAR' || period.startsWith('YEAR_')) {
     const targetYr = period === 'THIS_YEAR' ? year : parseInt(period.replace('YEAR_', ''), 10);
     if (!isNaN(targetYr)) {
@@ -377,7 +561,7 @@ export function getElapsedCalendarDaysInPeriod(period: string, referenceDate: Da
   return Math.max(1, dayOfMonth);
 }
 
-export const getPeriodLabel = (p: string, referenceDate: Date = new Date()) => {
+export const getPeriodLabel = (p: string, referenceDate: Date = getCurrentWibDate()) => {
   const bounds = getPeriodDateBounds(referenceDate);
   const curMonthName = INDONESIAN_MONTH_NAMES[bounds.month] || 'Bulan Ini';
 
@@ -390,8 +574,7 @@ export const getPeriodLabel = (p: string, referenceDate: Date = new Date()) => {
   if (p === 'WEEK_3') return `Minggu III (15 - 21 ${curMonthName} ${bounds.year})`;
   if (p === 'WEEK_4') return `Minggu IV (22 - Akhir ${curMonthName} ${bounds.year})`;
   if (p === 'THIS_MONTH') return `Bulan Ini (${curMonthName} ${bounds.year})`;
-  if (p === 'THIS_YEAR' || p === 'YEAR_2026') return 'Tahun 2026 (Tahunan)';
-  if (p === 'YEAR_2025') return 'Tahun 2025 (Tahunan)';
+  if (p === 'THIS_YEAR') return `Tahun ${bounds.year} (Tahunan)`;
   if (p === 'ALL') return 'Kumulatif (Semua Waktu)';
   
   if (p.startsWith('MONTH_')) {
@@ -401,9 +584,14 @@ export const getPeriodLabel = (p: string, referenceDate: Date = new Date()) => {
     return `Bulan ${INDONESIAN_MONTH_NAMES[idx] || m} ${y}`;
   }
 
+  const parsedQuarter = parseQuarterPeriod(p);
+  if (parsedQuarter) {
+    return `Triwulan ${parsedQuarter.meta.roman} (${parsedQuarter.meta.monthRangeLabel}) Tahun ${parsedQuarter.year}`;
+  }
+
   if (p.startsWith('YEAR_')) {
     const yr = p.replace('YEAR_', '');
-    return `Tahun ${yr}`;
+    return `Tahun ${yr} (Tahunan)`;
   }
 
   return p;
@@ -424,6 +612,12 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
   kunjunganList = [],
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('THIS_MONTH');
+  const [selectedQuarter, setSelectedQuarter] = useState<QuarterNumber>(() =>
+    getCurrentQuarterNumber(getCurrentWibDate())
+  );
+  const [selectedQuarterYear, setSelectedQuarterYear] = useState<number>(() =>
+    getCurrentWibDate().getFullYear()
+  );
   const [isAksiOpen, setIsAksiOpen] = useState(false);
   const aksiMenuRef = useRef<HTMLDivElement>(null);
 
@@ -671,6 +865,9 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
 
   useEffect(() => {
     let active = true;
+    // Reset instan ke ringkasan tahun terpilih (untuk tahun >= 2027 virtual reset otomatis ke 0%)
+    setSummaryOverview(getCachedPbbOverview(pbbYear));
+
     // 1. Subscribe to summary overview (instant 0ms loading of 24 Lingkungan rankings)
     const unsubSummary = subscribePbbSummary(pbbYear, (ov) => {
       if (active && ov && ov.totalWp > 0) setSummaryOverview(ov);
@@ -682,6 +879,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
 
     if (isKeplingRole) {
       const lk = activeAccount.nomorLingkungan!;
+      setSpptList(getLocalSpptForYear(pbbYear).filter((it) => Number(it.lingkungan) === lk));
       getPbbSpptFromIndexedDb(pbbYear)
         .then((items) => {
           if (active && Array.isArray(items) && items.length > 0) {
@@ -720,8 +918,8 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     }
   };
 
-  // Helper date calculations
-  const now = useMemo(() => new Date(), []);
+  // Helper date calculations (mengikuti zona waktu WIB / Asia/Jakarta)
+  const now = useMemo(() => getCurrentWibDate(), []);
   const bounds = useMemo(() => getPeriodDateBounds(now), [now]);
   const todayIso = bounds.todayIso;
   const currentYearMonth = bounds.currentYearMonth;
@@ -736,8 +934,62 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
 
   // Realisasi PBB berbasis Periode Terpilih (Opsi A: Murni Transaksi Bulan Ini jika memilih Bulan Ini)
   const isCumulativePeriod = period === 'ALL' || period === 'THIS_YEAR' || period.startsWith('YEAR_');
+  const parsedQuarterPeriod = useMemo(() => parseQuarterPeriod(period), [period]);
+  const isQuarterPeriod = parsedQuarterPeriod !== null;
+  const activePeriodYear = useMemo(
+    () => getYearFromPeriod(period, currentWibYear),
+    [period, currentWibYear]
+  );
+  // Baseline Perlinsos & BPJS tahun 2026 hanya berlaku pada arsip/tahunan 2026 atau kumulatif semua waktu,
+  // sehingga tahun 2027, 2028, dst. otomatis mulai dinilai dari 0.
+  const shouldApply2026Baseline =
+    period === 'ALL' || (isCumulativePeriod && activePeriodYear === 2026);
 
-  // SPPT yang lunas pada periode terpilih (berdasarkan tglBayar atau updatedAt)
+  // Sinkronkan tahun PBB otomatis dengan tahun periode aktif (arsip 2026 tetap terjaga, 2027+ mulai dari 0%)
+  useEffect(() => {
+    const syncedYear = activePeriodYear >= 2026 ? activePeriodYear : 2026;
+    setPbbYear((prev) => (prev === syncedYear ? prev : syncedYear));
+  }, [activePeriodYear]);
+
+  const archiveSelectableYears = useMemo(() => {
+    const maxYear = Math.max(2027, currentWibYear);
+    const set = new Set<number>();
+    for (let y = 2026; y <= maxYear; y += 1) {
+      set.add(y);
+    }
+    selectableYears.forEach((y) => {
+      if (y >= 2026) set.add(y);
+    });
+    return Array.from(set).sort((a, b) => b - a);
+  }, [currentWibYear, selectableYears]);
+
+  const quarterSelectableYears = archiveSelectableYears;
+
+  const handleSelectQuarter = (quarter: QuarterNumber, year: number) => {
+    setSelectedQuarter(quarter);
+    setSelectedQuarterYear(year);
+    setPeriod(buildQuarterPeriod(year, quarter));
+    const syncedYear = year >= 2026 ? year : 2026;
+    if (pbbYear !== syncedYear) {
+      setPbbYear(syncedYear);
+    }
+  };
+
+  const handleSelectPeriodValue = (val: string) => {
+    setPeriod(val);
+    const parsedQ = parseQuarterPeriod(val);
+    if (parsedQ) {
+      setSelectedQuarter(parsedQ.meta.quarter);
+      setSelectedQuarterYear(parsedQ.year);
+    }
+    const targetYr = getYearFromPeriod(val, currentWibYear);
+    const syncedYear = targetYr >= 2026 ? targetYr : 2026;
+    if (pbbYear !== syncedYear) {
+      setPbbYear(syncedYear);
+    }
+  };
+
+  // SPPT yang lunas pada periode terpilih (berdasarkan tglBayar atau updatedAt sesuai tahun PBB terpilih)
   const filteredSpptByPeriod = useMemo(() => {
     if (isCumulativePeriod) {
       return spptList;
@@ -746,7 +998,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     return spptList.map((item) => {
       if (getEffectivePbbStatus(item, pbbYear) !== 'Sudah Bayar') return item;
       // Cek apakah tanggal pembayaran jatuh ke dalam periode aktif
-      const dateIso = getEffectivePbbTglBayar(item, pbbYear) || (item.updatedAt ? item.updatedAt.split('T')[0] : '');
+      const dateIso = getEffectivePbbTglBayar(item, pbbYear) || toWibIsoDate(item.updatedAt);
       const isInPeriod = dateIso ? checkDateInPeriod(dateIso, period, now) : false;
       if (isInPeriod) {
         return item;
@@ -833,7 +1085,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
   // 3. Filter Event Attendance by selected period
   const filteredEventAttendanceByPeriod = useMemo(() => {
     return (eventAttendanceList || []).filter((e) => {
-      const dateIso = (e as any).tanggal || (e.createdAt ? e.createdAt.split('T')[0] : '');
+      const dateIso = (e as any).tanggal || toWibIsoDate(e.createdAt);
       return checkDateInPeriod(dateIso, period, now);
     });
   }, [eventAttendanceList, period, now]);
@@ -984,9 +1236,9 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     return getLocalKunjunganList();
   }, [liveKunjunganList, kunjunganList]);
 
-  // Filter Kunjungan Warga berdasarkan Periode Terpilih
+  // Filter Kunjungan Warga berdasarkan Periode Terpilih (ketat sesuai rentang tanggal periode aktif)
   const filteredKunjunganByPeriod = useMemo(() => {
-    if (isCumulativePeriod) {
+    if (period === 'ALL') {
       return effectiveKunjunganList;
     }
     return effectiveKunjunganList.filter((kj: any) => {
@@ -994,10 +1246,10 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
       const dateIso =
         getReportIsoDate(kj) ||
         (kj.tanggal && String(kj.tanggal).match(/^\d{4}-\d{2}-\d{2}$/) ? String(kj.tanggal) : '') ||
-        (kj.createdAt ? String(kj.createdAt).split('T')[0] : '');
+        toWibIsoDate(kj.createdAt);
       return checkDateInPeriod(dateIso, period, now);
     });
-  }, [effectiveKunjunganList, period, isCumulativePeriod, now]);
+  }, [effectiveKunjunganList, period, now]);
 
   // Aggregasi untuk Seluruh 24 Kepling (9 Kriteria Kinerja Terpadu - Total 100%)
   const keplingSummaryList = useMemo(() => {
@@ -1017,6 +1269,8 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
         ? 2
         : isYearlyOrAll
         ? 96
+        : isQuarterPeriod
+        ? 24
         : 8;
 
     return KEPLING_ACCOUNTS.map((k, index) => {
@@ -1036,9 +1290,12 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
         targetConfig?.targetPerlinsos ??
         DEFAULT_PERLINSOS_TARGETS[(k.nomorLingkungan || index + 1) - 1] ??
         300;
+      const monthlyTargetPerlinsos = Math.max(1, Math.round(rawAnnualPerlinsos / 12));
       const targetPerlinsos = isCumulativePeriod
         ? rawAnnualPerlinsos
-        : Math.max(1, Math.round(rawAnnualPerlinsos / 12));
+        : isQuarterPeriod
+        ? monthlyTargetPerlinsos * 3
+        : monthlyTargetPerlinsos;
 
       const lkNum = k.nomorLingkungan || index + 1;
       const lkSummary = periodPbbOverview.lingkunganSummaries.find((s) => s.lingkungan === lkNum);
@@ -1051,18 +1308,31 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
           ? allTimeLkSummary.totalWp
           : targetConfig?.targetPbb || 100;
 
+      const monthlyTargetPbb = Math.max(1, Math.round(rawAnnualTarget / 12));
       const targetPbb = isCumulativePeriod
         ? rawAnnualTarget
-        : Math.max(1, Math.round(rawAnnualTarget / 12));
+        : isQuarterPeriod
+        ? monthlyTargetPbb * 3
+        : monthlyTargetPbb;
 
       const rawAnnualIkd = targetConfig?.targetIkd ?? 50;
-      const targetIkd = isCumulativePeriod ? rawAnnualIkd : Math.max(1, Math.round(rawAnnualIkd / 12));
+      const monthlyTargetIkd = Math.max(1, Math.round(rawAnnualIkd / 12));
+      const targetIkd = isCumulativePeriod
+        ? rawAnnualIkd
+        : isQuarterPeriod
+        ? monthlyTargetIkd * 3
+        : monthlyTargetIkd;
 
       const rawAnnualBpjs =
         targetConfig?.targetBpjs && targetConfig.targetBpjs >= 50 ? targetConfig.targetBpjs : 50;
-      const targetBpjs = isCumulativePeriod ? rawAnnualBpjs : Math.max(1, Math.round(rawAnnualBpjs / 12));
+      const monthlyTargetBpjs = Math.max(1, Math.round(rawAnnualBpjs / 12));
+      const targetBpjs = isCumulativePeriod
+        ? rawAnnualBpjs
+        : isQuarterPeriod
+        ? monthlyTargetBpjs * 3
+        : monthlyTargetBpjs;
 
-      const effective = calculateEffectiveKinerja(reported, targetConfig, index, isCumulativePeriod);
+      const effective = calculateEffectiveKinerja(reported, targetConfig, index, shouldApply2026Baseline);
 
       const uniqueDays = new Set(
         kReports
@@ -1108,11 +1378,10 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
       // 4. BPJS KETENAGAKERJAAN (Bobot 10%)
       const bpjsPercentage = targetBpjs > 0 ? Math.round((effective.bpjs / targetBpjs) * 100) : 0;
 
-      // 5. KUNJUNGAN WARGA (Bobot 10%)
-      const kKunjunganRecords =
-        isCumulativePeriod || mode === 'super_admin'
-          ? effectiveKunjunganList.filter((kj: any) => isKunjunganMatchingKepling(kj, k))
-          : filteredKunjunganByPeriod.filter((kj: any) => isKunjunganMatchingKepling(kj, k));
+      // 5. KUNJUNGAN WARGA (Bobot 10% - disaring ketat sesuai periode aktif)
+      const kKunjunganRecords = filteredKunjunganByPeriod.filter((kj: any) =>
+        isKunjunganMatchingKepling(kj, k)
+      );
       const targetKunjunganHarian = targetPerlinsos;
       const totalKunjungan = kKunjunganRecords.length;
       const kunjunganPercentage =
@@ -1182,7 +1451,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
 
       const apelTotal = filteredApelByPeriod.length;
       const apelPercentage =
-        apelTotal > 0 ? Math.min(100, Math.round((apelScoreSum / apelTotal) * 100)) : 100;
+        apelTotal > 0 ? Math.min(100, Math.round((apelScoreSum / apelTotal) * 100)) : 0;
 
       // 8. KEHADIRAN AGENDA / RAPAT KELURAHAN (Bobot 5%)
       let kehadiranHadir = 0;
@@ -1227,7 +1496,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
           ? Math.min(100, Math.round((kehadiranHadir / kehadiranTotal) * 100))
           : relevantEvents.length > 0
           ? Math.min(100, Math.round((legacyKegiatanHadir / relevantEvents.length) * 100))
-          : 100;
+          : 0;
       const kehadiranPercentage = agendaPercentage;
       const kegiatanPercentage = agendaPercentage;
 
@@ -1237,8 +1506,11 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
         Math.round((hariMelapor / Math.max(1, konsistensiTargetHari)) * 100)
       );
 
-      // 10. PENDAFTARAN UMKM (Otomatis & Real-time dari koleksi `umkm_mangga`, terverifikasi Lurah)
-      const keplingUmkmItems = umkmList.filter((u) => isUmkmRegisteredByKepling(u, k));
+      // 10. PENDAFTARAN UMKM (Otomatis & Real-time dari koleksi `umkm_mangga`, disaring ketat sesuai periode aktif)
+      const keplingUmkmItems = umkmList.filter((u) => {
+        if (!isUmkmRegisteredByKepling(u, k)) return false;
+        return checkDateInPeriod(getUmkmIsoDate(u), period, now);
+      });
       const umkmApprovedCount = keplingUmkmItems.filter(isUmkmApprovedTab).length;
       const umkmPendingCount = keplingUmkmItems.filter(isUmkmPending).length;
       const targetUmkm = 5;
@@ -1350,6 +1622,9 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
   }, [
     period,
     isCumulativePeriod,
+    isQuarterPeriod,
+    shouldApply2026Baseline,
+    now,
     filteredReportsByPeriod,
     reportedStatsMap,
     targetsMap,
@@ -1359,9 +1634,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     filteredEventAttendanceByPeriod,
     filteredCustomEventsByPeriod,
     filteredKunjunganByPeriod,
-    effectiveKunjunganList,
     konsistensiTargetHari,
-    mode,
     periodPbbOverview.lingkunganSummaries,
     pbbOverview.lingkunganSummaries,
     umkmList,
@@ -1556,12 +1829,8 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     const avgApelRate = totalApelHari > 0 ? Math.round(sumApelPct / 24) : 0;
     const avgKonsistensiRate = Math.round(sumKonsistensiPct / 24);
 
-    const allTimeKunjunganCount = effectiveKunjunganList.length;
     const periodKunjunganCount = filteredKunjunganByPeriod.length;
-    const totalKunjungan =
-      isCumulativePeriod || mode === 'super_admin'
-        ? Math.max(totalKunjunganSum, allTimeKunjunganCount)
-        : Math.max(totalKunjunganSum, periodKunjunganCount);
+    const totalKunjungan = Math.max(totalKunjunganSum, periodKunjunganCount);
 
     const activeKeplingCount = keplingSummaryList.filter((k) => k.reportCount > 0).length;
     const kepatuhanRate = Math.round((activeKeplingCount / 24) * 100);
@@ -1615,10 +1884,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     filteredApelByPeriod,
     konsistensiTargetHari,
     keplingSummaryList,
-    effectiveKunjunganList,
     filteredKunjunganByPeriod,
-    isCumulativePeriod,
-    mode,
   ]);
 
   // Rincian Riwayat Kehadiran Agenda Kelurahan milik Kepling aktif
@@ -1668,13 +1934,40 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
     });
   }, [mode, filteredApelByPeriod, activeAccount]);
 
+  const officialPeriodSummaryHeading = `Evaluasi Capaian Kinerja Kepala Lingkungan — Periode ${getPeriodLabel(
+    period,
+    now
+  )}`;
+
   const handlePrint = () => {
-    const todayStr = new Date().toISOString().split('T')[0];
-    printOfficialDocument('lembar-cetak-rekap-capaian', `REKAP_CAPAIAN_KINERJA_KEPLING_${todayStr}`);
+    const todayStr = formatCalendarIsoDate(now);
+    const printTitle = parsedQuarterPeriod
+      ? `EVALUASI_CAPAIAN_KINERJA_KEPLING_TRIWULAN_${parsedQuarterPeriod.meta.roman}_${parsedQuarterPeriod.year}`
+      : `REKAP_CAPAIAN_KINERJA_KEPLING_${todayStr}`;
+    printOfficialDocument('lembar-cetak-rekap-capaian', printTitle);
   };
 
   return (
     <div id="lembar-cetak-rekap-capaian" className="space-y-6">
+      {/* Kop Resmi Khusus Cetak / Ekspor PDF */}
+      <div className="hidden print:block border-b-2 border-slate-900 pb-3 mb-4 text-center space-y-1">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+          Pemerintah Kota Medan · Kecamatan Medan Tuntungan · Kelurahan Mangga
+        </p>
+        <h1 className="text-sm font-black text-slate-950 uppercase tracking-tight">
+          {officialPeriodSummaryHeading}
+        </h1>
+        <p className="text-[10px] text-slate-600">
+          Jl. Tembakau Raya No. 35A, Perumnas Simalingkar, Medan 20141 · Dicetak pada{' '}
+          {new Date().toLocaleDateString('id-ID', {
+            timeZone: 'Asia/Jakarta',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          })}
+        </p>
+      </div>
+
       {/* Compact White Header Card — Clean Light Civic */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
         {/* Row 1: Title + Primary Sub-Period Filter */}
@@ -1685,10 +1978,13 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                 ? `Capaian Kinerja ${activeAccount.lingkungan}`
                 : 'Capaian Kinerja 24 Kepling'}
             </h2>
+            <p className="text-xs font-semibold text-[#059669] mt-0.5 leading-snug print:hidden">
+              {officialPeriodSummaryHeading}
+            </p>
             <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
               {mode === 'kepling'
-                ? 'Akumulasi pencapaian 9 kriteria kinerja terpadu lingkungan Anda.'
-                : 'Monitoring evaluasi 9 kriteria kinerja terpadu seluruh 24 Lingkungan Kelurahan Mangga.'}
+                ? 'Akumulasi pencapaian 10 kriteria kinerja terpadu lingkungan Anda.'
+                : 'Monitoring evaluasi 10 kriteria kinerja terpadu seluruh 24 Lingkungan Kelurahan Mangga.'}
             </p>
           </div>
 
@@ -1696,9 +1992,12 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
             <select
               aria-label="Pilih Periode Capaian"
               value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-              className="h-9 max-w-[170px] sm:max-w-[230px] px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] cursor-pointer truncate"
+              onChange={(e) => handleSelectPeriodValue(e.target.value)}
+              className="h-9 max-w-[170px] sm:max-w-[250px] px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] cursor-pointer truncate"
             >
+              <optgroup label="Harian">
+                <option value="TODAY">Hari Ini</option>
+              </optgroup>
               <optgroup label="Peringkat Per Minggu">
                 <option value="THIS_WEEK">Minggu Ini (Berjalan)</option>
                 <option value="LAST_WEEK">Minggu Lalu</option>
@@ -1724,13 +2023,26 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                   );
                 })}
               </optgroup>
-              <optgroup label="Peringkat Per Tahun">
-                <option value="THIS_YEAR">Tahun {now.getFullYear()} (Tahunan)</option>
-                <option value={`YEAR_${now.getFullYear() - 1}`}>Tahun {now.getFullYear() - 1}</option>
-                <option value="ALL">Kumulatif (Semua Waktu)</option>
+              <optgroup label={`Peringkat Per Triwulan (${selectedQuarterYear})`}>
+                {QUARTER_OPTIONS.map((q) => {
+                  const val = buildQuarterPeriod(selectedQuarterYear, q.quarter);
+                  return (
+                    <option key={val} value={val}>
+                      {q.label} {selectedQuarterYear}
+                    </option>
+                  );
+                })}
               </optgroup>
-              <optgroup label="Harian">
-                <option value="TODAY">Hari Ini</option>
+              <optgroup label="Peringkat Per Tahun">
+                <option value="THIS_YEAR">Tahun {currentWibYear} (Tahunan)</option>
+                {archiveSelectableYears
+                  .filter((yr) => yr !== currentWibYear)
+                  .map((yr) => (
+                    <option key={`YEAR_${yr}`} value={`YEAR_${yr}`}>
+                      Tahun {yr} (Tahunan)
+                    </option>
+                  ))}
+                <option value="ALL">Kumulatif (Semua Waktu)</option>
               </optgroup>
             </select>
           </div>
@@ -1836,48 +2148,12 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
             </div>
           </div>
 
-          {/* Compact Light Segmented Period Buttons */}
-          <div className="grid grid-cols-4 sm:inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setPeriod('THIS_WEEK')}
-              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
-                period === 'THIS_WEEK' || period === 'LAST_WEEK' || period === '7_DAYS' || period.startsWith('WEEK_')
-                  ? 'bg-white text-[#059669] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Minggu</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPeriod('THIS_MONTH')}
-              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
-                period === 'THIS_MONTH' || period.startsWith('MONTH_')
-                  ? 'bg-white text-[#059669] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Bulan</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPeriod('THIS_YEAR')}
-              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
-                period === 'THIS_YEAR' || period.startsWith('YEAR_') || period === 'ALL'
-                  ? 'bg-white text-[#059669] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Tahun</span>
-            </button>
-
+          {/* Compact Light Segmented Period Buttons: Hari Ini, Mingguan, Bulanan, Triwulan, Tahunan */}
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg w-full sm:w-auto overflow-x-auto">
             <button
               type="button"
               onClick={() => setPeriod('TODAY')}
-              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+              className={`flex-1 sm:flex-none px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
                 period === 'TODAY'
                   ? 'bg-white text-[#059669] shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -1885,8 +2161,95 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
             >
               <span>Hari Ini</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setPeriod('THIS_WEEK')}
+              className={`flex-1 sm:flex-none px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                period === 'THIS_WEEK' || period === 'LAST_WEEK' || period === '7_DAYS' || period.startsWith('WEEK_')
+                  ? 'bg-white text-[#059669] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Mingguan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPeriod('THIS_MONTH')}
+              className={`flex-1 sm:flex-none px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                period === 'THIS_MONTH' || period.startsWith('MONTH_')
+                  ? 'bg-white text-[#059669] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Bulanan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectQuarter(selectedQuarter, selectedQuarterYear)}
+              className={`flex-1 sm:flex-none px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                isQuarterPeriod
+                  ? 'bg-white text-[#059669] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Triwulan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPeriod('THIS_YEAR')}
+              className={`flex-1 sm:flex-none px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                period === 'THIS_YEAR' || period.startsWith('YEAR_') || period === 'ALL'
+                  ? 'bg-white text-[#059669] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Tahunan</span>
+            </button>
           </div>
         </div>
+
+        {/* Sub-Periode Pemilih Triwulan & Tahun (Aktif saat tab Triwulan dipilih) */}
+        {isQuarterPeriod && (
+          <div className="mt-3 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:hidden">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+              <Calendar className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+              <span>Filter Triwulan &amp; Tahun:</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Pilih Triwulan"
+                value={selectedQuarter}
+                onChange={(e) =>
+                  handleSelectQuarter(Number(e.target.value) as QuarterNumber, selectedQuarterYear)
+                }
+                className="flex-1 sm:flex-none h-9 px-2.5 bg-emerald-50/60 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-950 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] cursor-pointer"
+              >
+                {QUARTER_OPTIONS.map((q) => (
+                  <option key={q.quarter} value={q.quarter}>
+                    {q.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Pilih Tahun Triwulan"
+                value={selectedQuarterYear}
+                onChange={(e) => handleSelectQuarter(selectedQuarter, Number(e.target.value))}
+                className="h-9 px-2.5 bg-emerald-50/60 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-950 focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669] cursor-pointer tabular-nums"
+              >
+                {quarterSelectableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    Tahun {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ========================================================================= */}
@@ -2066,7 +2429,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
 
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-300 text-amber-950 border border-amber-400 flex items-center gap-1 shadow-2xs">
                         <Calendar className="w-3 h-3 text-amber-950" />
-                        Periode: {getPeriodLabel(period)}
+                        Periode: {getPeriodLabel(period, now)}
                       </span>
                     </div>
 
@@ -2256,22 +2619,31 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
               activeTargetConfig?.targetPerlinsos ??
               DEFAULT_PERLINSOS_TARGETS[(activeAccount.nomorLingkungan || 1) - 1] ??
               300;
+            const monthlyActivePerlinsos = Math.max(1, Math.round(rawActiveAnnualPerlinsos / 12));
             const activeTargetPerlinsos = isCumulativePeriod
               ? rawActiveAnnualPerlinsos
-              : Math.max(1, Math.round(rawActiveAnnualPerlinsos / 12));
+              : isQuarterPeriod
+              ? monthlyActivePerlinsos * 3
+              : monthlyActivePerlinsos;
 
             const rawActiveAnnualIkd = activeTargetConfig?.targetIkd ?? 50;
+            const monthlyActiveIkd = Math.max(1, Math.round(rawActiveAnnualIkd / 12));
             const activeTargetIkd = isCumulativePeriod
               ? rawActiveAnnualIkd
-              : Math.max(1, Math.round(rawActiveAnnualIkd / 12));
+              : isQuarterPeriod
+              ? monthlyActiveIkd * 3
+              : monthlyActiveIkd;
 
             const rawActiveAnnualBpjs =
               activeTargetConfig?.targetBpjs && activeTargetConfig.targetBpjs >= 50
                 ? activeTargetConfig.targetBpjs
                 : 50;
+            const monthlyActiveBpjs = Math.max(1, Math.round(rawActiveAnnualBpjs / 12));
             const activeTargetBpjs = isCumulativePeriod
               ? rawActiveAnnualBpjs
-              : Math.max(1, Math.round(rawActiveAnnualBpjs / 12));
+              : isQuarterPeriod
+              ? monthlyActiveBpjs * 3
+              : monthlyActiveBpjs;
 
             const effectiveMyKinerja = calculateEffectiveKinerja(
               {
@@ -2282,7 +2654,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
               },
               activeTargetConfig,
               (activeAccount.nomorLingkungan || 1) - 1,
-              isCumulativePeriod
+              shouldApply2026Baseline
             );
             const myPerlinsosPct =
               activeTargetPerlinsos > 0
@@ -2326,7 +2698,13 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                         {effectiveMyKinerja.pbb}
                       </span>
                       <span className="text-xs font-bold text-slate-400">
-                        / {myPbbStats ? myPbbStats.totalWp : (activeTargetConfig?.targetPbb || 100)} WP Lunas
+                        / {isQuarterPeriod
+                          ? myPerformanceData?.item?.targetPbb ??
+                            Math.max(1, Math.round((myPbbStats?.totalWp || activeTargetConfig?.targetPbb || 100) / 12)) * 3
+                          : myPbbStats
+                          ? myPbbStats.totalWp
+                          : activeTargetConfig?.targetPbb || 100}{' '}
+                        WP Lunas
                       </span>
                     </div>
 
@@ -3063,7 +3441,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
               <div className="p-8 text-center bg-slate-50 border border-slate-200 rounded-xl text-slate-500 space-y-2">
                 <AlertCircle className="w-8 h-8 mx-auto text-slate-400" />
                 <p className="text-xs font-bold text-slate-700">
-                  Belum ada laporan untuk periode {period === 'TODAY' ? 'Hari Ini' : period === '7_DAYS' ? '7 Hari Terakhir' : 'Bulan Ini'}.
+                  Belum ada laporan untuk periode {getPeriodLabel(period, now)}.
                 </p>
                 <p className="text-[11px] text-slate-400">
                   Silakan buka formulir laporan dan input kinerja harian Anda hari ini.
@@ -3249,7 +3627,7 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                 <div className="text-2xl sm:text-3xl font-black text-emerald-900 mt-1">
                   {periodPbbOverview.totalWpLunas}
                   <span className="text-xs font-semibold text-slate-500 ml-1">
-                    {isCumulativePeriod ? 'WP Lunas' : `WP Lunas ${getPeriodLabel(period)}`}
+                    {isCumulativePeriod ? 'WP Lunas' : `WP Lunas ${getPeriodLabel(period, now)}`}
                   </span>
                 </div>
                 <p className="text-[11px] text-emerald-700 font-semibold mt-1 truncate">
@@ -3526,7 +3904,11 @@ export const DashboardCapaianKepling: React.FC<DashboardCapaianKeplingProps> = (
                     <span className="text-rose-700 font-semibold">
                       Penalti Kedisiplinan: Setiap ketidakhadiran tanpa keterangan mengurangi langsung Poin Capaian Target (-3 Poin per Alpa Apel Pagi &amp; -1,5 Poin per Tidak Hadir Agenda/Kegiatan tanpa keterangan).
                     </span>
-                    {!isCumulativePeriod ? (
+                    {isQuarterPeriod ? (
+                      <span className="text-teal-700 font-semibold block mt-0.5">
+                        📅 Mode Triwulan Aktif ({getPeriodLabel(period, now)}): Menyaring seluruh 10 indikator kinerja (termasuk Pendaftaran UMKM) selama 3 bulan penuh dengan target rutin proporsional 3× target bulanan.
+                      </span>
+                    ) : !isCumulativePeriod ? (
                       <span className="text-emerald-700 font-semibold block mt-0.5">
                         ⚡ Mode Bulanan Aktif: Akumulasi poin direset otomatis dari 0 pada tanggal 1 bulan berjalan (hanya menghitung transaksi & keaktifan bulan ini). Evaluasi total kumulatif setahun penuh dapat dilihat melalui filter "Tahun {now.getFullYear()}".
                       </span>
