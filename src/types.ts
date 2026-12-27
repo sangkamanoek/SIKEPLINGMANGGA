@@ -986,6 +986,8 @@ export type UmkmStatus = 'pending' | 'approved' | 'hidden' | 'rejected';
 
 export type StatusHalalUmkm = 'halal' | 'non_halal' | '';
 
+export type StatusNibUmkm = 'sudah' | 'belum' | '';
+
 export interface UmkmProdukItem {
   id?: string;
   nama: string;
@@ -1029,8 +1031,12 @@ export interface UmkmItem {
   approvedAt?: string;
   isVisible?: boolean;
   hasKtp?: boolean;
+  statusNib?: StatusNibUmkm;
+  setujuSyaratNib?: boolean;
   nomorNib?: string;
   hasDokumenNib?: boolean;
+  tayangAt?: string;
+  batasWaktuNib?: string;
   pinHash?: string;
   createdByUid?: string;
   didaftarkanOleh?: string;

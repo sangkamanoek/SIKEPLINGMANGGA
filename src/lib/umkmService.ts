@@ -31,6 +31,7 @@ import {
 import {
   JenisProdukUmkm,
   StatusHalalUmkm,
+  StatusNibUmkm,
   UmkmItem,
   UmkmKtpPrivatRecord,
   UmkmProdukItem,
@@ -48,6 +49,7 @@ export const MAX_NIB_PHOTO_WIDTH = 1200;
 export const MAX_NIB_PHOTO_QUALITY = 0.78;
 export const MAX_NIB_PHOTO_KB = 150;
 export const MAX_NIB_PDF_KB = 450;
+export const NIB_GRACE_PERIOD_DAYS = 90;
 export const MAX_UMKM_DOC_BYTES = 920 * 1024; // Margin aman di bawah batas 1 MB Firestore
 
 export const JENIS_PRODUK_OPTIONS: JenisProdukUmkm[] = [
@@ -162,6 +164,99 @@ export function normalizeStatusHalal(raw: unknown): StatusHalalUmkm {
   if (val === 'halal') return 'halal';
   if (val === 'non_halal' || val === 'non-halal' || val === 'nonhalal') return 'non_halal';
   return '';
+}
+
+export function normalizeStatusNib(raw: unknown): StatusNibUmkm {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'sudah') return 'sudah';
+  if (val === 'belum') return 'belum';
+  return '';
+}
+
+/**
+ * Hitung ISO timestamp batas waktu pengurusan NIB tepat 90 hari setelah `tayangAtIso`.
+ */
+export function computeBatasWaktuNib(tayangAtIso: string): string {
+  const baseMs = Date.parse(tayangAtIso);
+  const startMs = Number.isFinite(baseMs) ? baseMs : Date.now();
+  return new Date(startMs + NIB_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/**
+ * Cek apakah toko otomatis dibekukan dari `/umkm` karena melewati masa tenggang NIB 90 hari.
+ * Toko lama tanpa `statusNib` / `batasWaktuNib`, toko pending, dan toko `statusNib === "sudah"`
+ * tidak pernah dibekukan.
+ */
+export function isUmkmFrozenByNib(
+  item: Pick<UmkmItem, 'statusNib' | 'batasWaktuNib'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (normalizeStatusNib(item.statusNib) !== 'belum') return false;
+  const deadlineRaw = String(item.batasWaktuNib || '').trim();
+  if (!deadlineRaw) return false;
+  const deadlineMs = Date.parse(deadlineRaw);
+  if (!Number.isFinite(deadlineMs)) return false;
+  return nowMs > deadlineMs;
+}
+
+export interface UmkmNibGraceInfo {
+  state: 'verified' | 'grace' | 'pending_tayang' | 'frozen' | 'legacy';
+  label: string;
+  daysRemaining: number | null;
+}
+
+/**
+ * Informasi status NIB & sisa hari masa tenggang untuk tampilan Dashboard Lurah.
+ */
+export function getUmkmNibGraceInfo(
+  item: Pick<UmkmItem, 'status' | 'statusNib' | 'tayangAt' | 'batasWaktuNib'>,
+  nowMs: number = Date.now()
+): UmkmNibGraceInfo {
+  const statusNib = normalizeStatusNib(item.statusNib);
+  if (statusNib === 'sudah') {
+    return {
+      state: 'verified',
+      label: 'Terverifikasi NIB',
+      daysRemaining: null,
+    };
+  }
+  if (statusNib === 'belum') {
+    const deadlineRaw = String(item.batasWaktuNib || '').trim();
+    if (item.status === 'pending' || !deadlineRaw) {
+      return {
+        state: 'pending_tayang',
+        label: 'Belum NIB (Menunggu Tayang)',
+        daysRemaining: null,
+      };
+    }
+    const deadlineMs = Date.parse(deadlineRaw);
+    if (!Number.isFinite(deadlineMs)) {
+      return {
+        state: 'pending_tayang',
+        label: 'Belum NIB (Menunggu Tayang)',
+        daysRemaining: null,
+      };
+    }
+    const diffMs = deadlineMs - nowMs;
+    if (diffMs <= 0) {
+      return {
+        state: 'frozen',
+        label: 'Dibekukan (Masa Tenggang NIB Habis)',
+        daysRemaining: 0,
+      };
+    }
+    const daysRemaining = Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
+    return {
+      state: 'grace',
+      label: `Belum NIB · Sisa ${daysRemaining} Hari`,
+      daysRemaining,
+    };
+  }
+  return {
+    state: 'legacy',
+    label: '',
+    daysRemaining: null,
+  };
 }
 
 export function toSlug(text: string): string {
@@ -635,8 +730,12 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
     approvedAt: raw.approvedAt ? String(raw.approvedAt) : '',
     isVisible: raw.isVisible !== false,
     hasKtp: raw.hasKtp === true,
+    statusNib: normalizeStatusNib(raw.statusNib),
+    setujuSyaratNib: raw.setujuSyaratNib === true,
     nomorNib: raw.nomorNib ? String(raw.nomorNib).replace(/\D/g, '').slice(0, 13) : '',
     hasDokumenNib: raw.hasDokumenNib === true,
+    tayangAt: raw.tayangAt ? String(raw.tayangAt).trim() : '',
+    batasWaktuNib: raw.batasWaktuNib ? String(raw.batasWaktuNib).trim() : '',
     pinHash: raw.pinHash ? String(raw.pinHash).trim() : '',
     createdByUid: raw.createdByUid ? String(raw.createdByUid).trim() : '',
     didaftarkanOleh: raw.didaftarkanOleh ? String(raw.didaftarkanOleh).trim() : '',
@@ -658,13 +757,15 @@ function normalizeUmkmDoc(docId: string, raw: Record<string, any>): UmkmItem {
 
 /**
  * Apakah UMKM boleh tampil di katalog publik `/umkm`?
- * Hanya status === "approved" ATAU data lama yang belum memiliki field status (dan bukan disembunyikan).
+ * Hanya status === "approved" ATAU data lama yang belum memiliki field status (dan bukan disembunyikan
+ * serta tidak melewati masa tenggang NIB 90 hari bagi pendaftar statusNib === "belum").
  */
 export function isUmkmApprovedForPublic(item: UmkmItem): boolean {
   if (item.status === 'hidden' || item.status === 'pending' || item.status === 'rejected') {
     return false;
   }
   if (item.isVisible === false) return false;
+  if (isUmkmFrozenByNib(item)) return false;
   return true;
 }
 
@@ -870,8 +971,17 @@ function buildSafeUmkmPayload(item: UmkmItem, docIdForField: string): Record<str
     approvedAt: item.approvedAt ? String(item.approvedAt).trim() : '',
     isVisible: resolvedStatus === 'approved' ? item.isVisible !== false : false,
     hasKtp: item.hasKtp === true,
+    statusNib: normalizeStatusNib(item.statusNib),
+    setujuSyaratNib: item.setujuSyaratNib === true,
     nomorNib: item.nomorNib ? String(item.nomorNib).replace(/\D/g, '').slice(0, 13) : '',
     hasDokumenNib: item.hasDokumenNib === true,
+    tayangAt: item.tayangAt ? String(item.tayangAt).trim() : '',
+    batasWaktuNib:
+      normalizeStatusNib(item.statusNib) === 'sudah'
+        ? ''
+        : item.batasWaktuNib
+        ? String(item.batasWaktuNib).trim()
+        : '',
     pinHash: item.pinHash ? String(item.pinHash).trim() : '',
     createdByUid: item.createdByUid ? String(item.createdByUid).trim() : '',
     didaftarkanOleh: item.didaftarkanOleh ? String(item.didaftarkanOleh).trim() : '',
@@ -1479,7 +1589,10 @@ export async function deleteUmkmNibPrivat(tokoId: string): Promise<UmkmMutationR
 export async function updateUmkmStatusServer(
   id: string,
   status: UmkmStatus,
-  approverName?: string
+  approverName?: string,
+  options?: {
+    currentItem?: Pick<UmkmItem, 'statusNib' | 'tayangAt' | 'batasWaktuNib'>;
+  }
 ): Promise<UmkmMutationResult> {
   if (!db) {
     return {
@@ -1511,13 +1624,30 @@ export async function updateUmkmStatusServer(
 
   try {
     const nowIso = new Date().toISOString();
-    const patch = sanitizeFirestorePayload({
+    const patchRaw: Record<string, any> = {
       status,
       isVisible: status === 'approved',
       approvedBy: status === 'approved' ? String(approverName || 'Lurah Kelurahan Mangga').trim() : '',
       approvedAt: status === 'approved' ? nowIso : '',
       updatedAt: nowIso,
-    });
+    };
+
+    if (status === 'approved' && options?.currentItem) {
+      const nibStatus = normalizeStatusNib(options.currentItem.statusNib);
+      if (nibStatus === 'belum') {
+        const effectiveTayangAt = String(options.currentItem.tayangAt || '').trim() || nowIso;
+        const effectiveBatas =
+          String(options.currentItem.batasWaktuNib || '').trim() ||
+          computeBatasWaktuNib(effectiveTayangAt);
+        patchRaw.tayangAt = effectiveTayangAt;
+        patchRaw.batasWaktuNib = effectiveBatas;
+      } else if (nibStatus === 'sudah') {
+        patchRaw.tayangAt = String(options.currentItem.tayangAt || '').trim() || nowIso;
+        patchRaw.batasWaktuNib = '';
+      }
+    }
+
+    const patch = sanitizeFirestorePayload(patchRaw);
     const ref = doc(db, UMKM_COLLECTION, id.trim());
     await updateDoc(ref, patch);
     return { success: true, id: id.trim() };

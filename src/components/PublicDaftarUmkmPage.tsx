@@ -13,6 +13,7 @@ import {
   Upload,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Loader2,
   Store,
   Image as ImageIcon,
@@ -97,6 +98,8 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
   const [fotoKtp, setFotoKtp] = useState('');
   const [fotoKtpSizeKb, setFotoKtpSizeKb] = useState(0);
   const [isCompressingKtp, setIsCompressingKtp] = useState(false);
+  const [statusNib, setStatusNib] = useState<'sudah' | 'belum' | ''>('');
+  const [setujuSyaratNib, setSetujuSyaratNib] = useState(false);
   const [nomorNib, setNomorNib] = useState('');
   const [dokumenNib, setDokumenNib] = useState('');
   const [dokumenNibTipe, setDokumenNibTipe] = useState<'image' | 'pdf' | ''>('');
@@ -289,6 +292,8 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
     setFotoTokoSizeKb(0);
     setFotoKtp('');
     setFotoKtpSizeKb(0);
+    setStatusNib('');
+    setSetujuSyaratNib(false);
     setNomorNib('');
     setDokumenNib('');
     setDokumenNibTipe('');
@@ -317,17 +322,28 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
       setErrorMsg('Foto KTP Pemilik wajib diunggah untuk verifikasi domisili Kelurahan Mangga.');
       return;
     }
-    const cleanNib = nomorNib.replace(/\D/g, '');
-    if (!cleanNib) {
-      setErrorMsg('Nomor Induk Berusaha (NIB) wajib diisi.');
+    if (!statusNib) {
+      setErrorMsg('Mohon pilih status kepemilikan Nomor Induk Berusaha (NIB) terlebih dahulu.');
       return;
     }
-    if (!/^\d{13}$/.test(cleanNib)) {
-      setErrorMsg('Nomor Induk Berusaha (NIB) harus terdiri dari tepat 13 digit angka.');
-      return;
-    }
-    if (!dokumenNib) {
-      setErrorMsg('Foto atau PDF sertifikat NIB wajib diunggah untuk verifikasi legalitas usaha.');
+    const cleanNib = statusNib === 'sudah' ? nomorNib.replace(/\D/g, '') : '';
+    if (statusNib === 'sudah') {
+      if (!cleanNib) {
+        setErrorMsg('Nomor Induk Berusaha (NIB) wajib diisi.');
+        return;
+      }
+      if (!/^\d{13}$/.test(cleanNib)) {
+        setErrorMsg('Nomor Induk Berusaha (NIB) harus terdiri dari tepat 13 digit angka.');
+        return;
+      }
+      if (!dokumenNib) {
+        setErrorMsg('Foto atau PDF sertifikat NIB wajib diunggah untuk verifikasi legalitas usaha.');
+        return;
+      }
+    } else if (!setujuSyaratNib) {
+      setErrorMsg(
+        'Anda wajib mencentang persetujuan untuk mengurus NIB maksimal dalam waktu 3 bulan sejak toko ditayangkan.'
+      );
       return;
     }
     if (!jenisProduk) {
@@ -420,8 +436,12 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
       persetujuanPublikasi: true,
       isVisible: false,
       hasKtp: true,
-      nomorNib: cleanNib,
-      hasDokumenNib: true,
+      statusNib,
+      setujuSyaratNib: statusNib === 'belum' ? true : false,
+      nomorNib: statusNib === 'sudah' ? cleanNib : '',
+      hasDokumenNib: statusNib === 'sudah' ? true : false,
+      tayangAt: '',
+      batasWaktuNib: '',
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -431,22 +451,31 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
 
     if (res.success) {
       const createdTokoId = res.id || generatedId;
-      const ktpRes = await saveUmkmKtpPrivat({
-        tokoId: createdTokoId,
-        namaToko: payload.namaUmkm,
-        namaPemilik: payload.namaPemilik,
-        fotoKtp,
-        dokumenNib,
-        dokumenNibTipe: dokumenNibTipe || 'image',
-        dokumenNibNama,
-      });
+      const ktpRes = await saveUmkmKtpPrivat(
+        statusNib === 'sudah'
+          ? {
+              tokoId: createdTokoId,
+              namaToko: payload.namaUmkm,
+              namaPemilik: payload.namaPemilik,
+              fotoKtp,
+              dokumenNib,
+              dokumenNibTipe: dokumenNibTipe || 'image',
+              dokumenNibNama,
+            }
+          : {
+              tokoId: createdTokoId,
+              namaToko: payload.namaUmkm,
+              namaPemilik: payload.namaPemilik,
+              fotoKtp,
+            }
+      );
       setIsSubmitting(false);
 
       if (!ktpRes.success) {
         const kCode = ktpRes.error?.code || 'firestore-error';
-        const kMsg = ktpRes.error?.message || 'Gagal menyimpan dokumen KTP & NIB verifikasi.';
+        const kMsg = ktpRes.error?.message || 'Gagal menyimpan dokumen verifikasi.';
         setErrorMsg(
-          `Data usaha tersimpan, namun dokumen KTP/NIB gagal disimpan [${kCode}]: ${kMsg}`
+          `Data usaha tersimpan, namun dokumen verifikasi gagal disimpan [${kCode}]: ${kMsg}`
         );
         return;
       }
@@ -708,148 +737,281 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
                 )}
               </div>
 
-              {/* Nomor Induk Berusaha (NIB) & Upload Foto/PDF NIB (Wajib — Privat Verifikasi Lurah) */}
-              <div className="rounded-xl border border-amber-200/90 bg-amber-50/40 p-4 space-y-3">
+              {/* Legalitas Usaha — Status Kepemilikan Nomor Induk Berusaha (NIB) */}
+              <div className="rounded-xl border border-amber-200/90 bg-amber-50/40 p-4 space-y-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-0.5">
                     <span className="block text-sm font-semibold text-slate-800">
-                      Legalitas Usaha — Nomor Induk Berusaha (NIB){' '}
+                      Status Kepemilikan Nomor Induk Berusaha (NIB){' '}
                       <span className="text-rose-600">*</span>
                     </span>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      File sertifikat NIB disimpan terpisah di koleksi privat untuk verifikasi Lurah dan tidak ditampilkan ke publik.
+                      Pilih apakah usaha Anda sudah memiliki NIB resmi dari OSS atau belum memilikinya.
                     </p>
                   </div>
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 shrink-0">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Privat · Verifikasi OSS</span>
+                    <span>Legalitas OSS</span>
                   </span>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Nomor Induk Berusaha (NIB) <span className="text-rose-600">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={13}
-                    value={nomorNib}
-                    onChange={(e) =>
-                      setNomorNib(e.target.value.replace(/\D/g, '').slice(0, 13))
-                    }
-                    placeholder="Contoh: 1234567890123"
-                    required
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 font-mono tracking-wider tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
-                  />
-                  <p className="text-[11px] text-slate-500 tabular-nums">
-                    Masukkan 13 digit angka NIB dari OSS (
-                    <span
-                      className={
-                        nomorNib.length === 13
-                          ? 'font-semibold text-emerald-700'
-                          : 'font-semibold text-slate-700'
-                      }
-                    >
-                      {nomorNib.length}/13 digit
-                    </span>
-                    ).
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Unggah Foto / PDF NIB <span className="text-rose-600">*</span>
-                  </label>
-
-                  {dokumenNib ? (
-                    <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2.5">
-                      {dokumenNibTipe === 'pdf' ? (
-                        <div className="flex items-center gap-3 rounded-lg bg-amber-50/70 border border-amber-200/80 p-3">
-                          <div className="w-11 h-11 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
-                            <FileText className="w-6 h-6" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
-                              {dokumenNibNama || 'Dokumen-NIB.pdf'}
-                            </p>
-                            <p className="text-[11px] text-slate-500 tabular-nums">
-                              Dokumen PDF siap dikirim
-                              {dokumenNibSizeKb > 0 ? ` · ${dokumenNibSizeKb} KB` : ''}
-                            </p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="w-full h-48 rounded-lg bg-slate-100 flex items-center justify-center overflow-hidden">
-                          <img
-                            src={dokumenNib}
-                            alt="Pratinjau Sertifikat NIB"
-                            decoding="async"
-                            className="w-full h-full object-contain"
-                          />
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-[#0F766E] font-medium">
-                          {dokumenNibTipe === 'pdf' ? 'PDF NIB' : 'Foto NIB'} siap dikirim
-                          {dokumenNibSizeKb > 0 ? ` (${dokumenNibSizeKb} KB)` : ''}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>Ganti File</span>
-                            <input
-                              type="file"
-                              accept="image/*,application/pdf,.pdf"
-                              onChange={handleUploadDokumenNib}
-                              className="sr-only"
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDokumenNib('');
-                              setDokumenNibTipe('');
-                              setDokumenNibNama('');
-                              setDokumenNibSizeKb(0);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Hapus</span>
-                          </button>
-                        </div>
-                      </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Status Kepemilikan NIB"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={statusNib === 'sudah'}
+                    onClick={() => {
+                      setStatusNib('sudah');
+                      setSetujuSyaratNib(false);
+                      setErrorMsg('');
+                    }}
+                    className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-2.5 ${
+                      statusNib === 'sudah'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white text-slate-800 border-slate-300 hover:border-emerald-500'
+                    }`}
+                  >
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${
+                        statusNib === 'sudah' ? 'text-white' : 'text-emerald-600'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <span className="block text-xs sm:text-sm font-bold leading-tight">
+                        Sudah Punya NIB
+                      </span>
+                      <span
+                        className={`block text-[11px] leading-snug ${
+                          statusNib === 'sudah' ? 'text-emerald-50' : 'text-slate-500'
+                        }`}
+                      >
+                        Lampirkan nomor &amp; foto/PDF NIB
+                      </span>
                     </div>
-                  ) : (
-                    <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-amber-300 bg-white hover:bg-amber-50/40 px-4 py-5 cursor-pointer transition-colors">
-                      {isCompressingNib ? (
-                        <>
-                          <Loader2 className="w-5 h-5 animate-spin text-[#0F766E]" />
-                          <span className="text-xs font-medium text-[#0F766E]">
-                            Memproses dokumen NIB...
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="w-5 h-5 text-amber-700" />
-                          <span className="text-xs font-semibold text-slate-800">
-                            Pilih Foto / Screenshot atau PDF Sertifikat NIB
-                          </span>
-                          <span className="text-[11px] text-slate-500 text-center">
-                            Foto dikompres otomatis (&lt; 150 KB, teks &amp; QR tetap tajam) · PDF maks. 450 KB
-                          </span>
-                        </>
-                      )}
-                      <input
-                        type="file"
-                        accept="image/*,application/pdf,.pdf"
-                        onChange={handleUploadDokumenNib}
-                        className="sr-only"
-                      />
-                    </label>
-                  )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={statusNib === 'belum'}
+                    onClick={() => {
+                      setStatusNib('belum');
+                      setErrorMsg('');
+                    }}
+                    className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-2.5 ${
+                      statusNib === 'belum'
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                        : 'bg-white text-slate-800 border-slate-300 hover:border-amber-500'
+                    }`}
+                  >
+                    <AlertTriangle
+                      className={`w-4 h-4 shrink-0 ${
+                        statusNib === 'belum' ? 'text-white' : 'text-amber-600'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <span className="block text-xs sm:text-sm font-bold leading-tight">
+                        Belum Punya NIB
+                      </span>
+                      <span
+                        className={`block text-[11px] leading-snug ${
+                          statusNib === 'belum' ? 'text-amber-50' : 'text-slate-500'
+                        }`}
+                      >
+                        Masa tenggang pengurusan 3 bulan
+                      </span>
+                    </div>
+                  </button>
                 </div>
+
+                {/* Opsi 1: Sudah Punya NIB */}
+                {statusNib === 'sudah' && (
+                  <div className="space-y-3 pt-1">
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      File sertifikat NIB disimpan terpisah di koleksi privat khusus verifikasi Lurah dan tidak ditampilkan ke publik.
+                    </p>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-semibold text-slate-800">
+                        Nomor Induk Berusaha (NIB) <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={13}
+                        value={nomorNib}
+                        onChange={(e) =>
+                          setNomorNib(e.target.value.replace(/\D/g, '').slice(0, 13))
+                        }
+                        placeholder="Contoh: 1234567890123"
+                        required
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 font-mono tracking-wider tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+                      />
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        Masukkan 13 digit angka NIB dari OSS (
+                        <span
+                          className={
+                            nomorNib.length === 13
+                              ? 'font-semibold text-emerald-700'
+                              : 'font-semibold text-slate-700'
+                          }
+                        >
+                          {nomorNib.length}/13 digit
+                        </span>
+                        ).
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-semibold text-slate-800">
+                        Unggah Foto / PDF NIB <span className="text-rose-600">*</span>
+                      </label>
+
+                      {dokumenNib ? (
+                        <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2.5">
+                          {dokumenNibTipe === 'pdf' ? (
+                            <div className="flex items-center gap-3 rounded-lg bg-amber-50/70 border border-amber-200/80 p-3">
+                              <div className="w-11 h-11 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                                <FileText className="w-6 h-6" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                                  {dokumenNibNama || 'Dokumen-NIB.pdf'}
+                                </p>
+                                <p className="text-[11px] text-slate-500 tabular-nums">
+                                  Dokumen PDF siap dikirim
+                                  {dokumenNibSizeKb > 0 ? ` · ${dokumenNibSizeKb} KB` : ''}
+                                </p>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="w-full h-48 rounded-lg bg-slate-100 flex items-center justify-center overflow-hidden">
+                              <img
+                                src={dokumenNib}
+                                alt="Pratinjau Sertifikat NIB"
+                                decoding="async"
+                                className="w-full h-full object-contain"
+                              />
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="text-[#0F766E] font-medium">
+                              {dokumenNibTipe === 'pdf' ? 'PDF NIB' : 'Foto NIB'} siap dikirim
+                              {dokumenNibSizeKb > 0 ? ` (${dokumenNibSizeKb} KB)` : ''}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>Ganti File</span>
+                                <input
+                                  type="file"
+                                  accept="image/*,application/pdf,.pdf"
+                                  onChange={handleUploadDokumenNib}
+                                  className="sr-only"
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDokumenNib('');
+                                  setDokumenNibTipe('');
+                                  setDokumenNibNama('');
+                                  setDokumenNibSizeKb(0);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-amber-300 bg-white hover:bg-amber-50/40 px-4 py-5 cursor-pointer transition-colors">
+                          {isCompressingNib ? (
+                            <>
+                              <Loader2 className="w-5 h-5 animate-spin text-[#0F766E]" />
+                              <span className="text-xs font-medium text-[#0F766E]">
+                                Memproses dokumen NIB...
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-5 h-5 text-amber-700" />
+                              <span className="text-xs font-semibold text-slate-800">
+                                Pilih Foto / Screenshot atau PDF Sertifikat NIB
+                              </span>
+                              <span className="text-[11px] text-slate-500 text-center">
+                                Foto dikompres otomatis (&lt; 150 KB, teks &amp; QR tetap tajam) · PDF maks. 450 KB
+                              </span>
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf,.pdf"
+                            onChange={handleUploadDokumenNib}
+                            className="sr-only"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Opsi 2: Belum Punya NIB (Peringatan Masa Tenggang 3 Bulan / 90 Hari) */}
+                {statusNib === 'belum' && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-100/75 p-4 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                      <p className="text-xs sm:text-sm text-amber-950 leading-relaxed font-medium">
+                        Perhatian: Pelaku usaha wajib segera mengurus Nomor Induk Berusaha (NIB)
+                        gratis melalui{' '}
+                        <a
+                          href="https://oss.go.id"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold text-amber-900 underline decoration-amber-700 hover:text-[#0F766E]"
+                        >
+                          oss.go.id
+                        </a>{' '}
+                        atau datang langsung ke Mal Pelayanan Publik Kota Medan. Apabila dalam waktu
+                        3 bulan (90 hari) sejak toko ditayangkan NIB belum diterbitkan dan
+                        dilaporkan, maka toko akan dibekukan dan tidak tampil di Portal UMKM sampai
+                        NIB diterbitkan dan dilaporkan.
+                      </p>
+                    </div>
+
+                    <div>
+                      <a
+                        href="https://oss.go.id"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors shadow-2xs"
+                      >
+                        <span>Urus NIB Gratis di oss.go.id</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    </div>
+
+                    <label className="flex items-start gap-2.5 pt-2 border-t border-amber-300/80 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={setujuSyaratNib}
+                        onChange={(e) => setSetujuSyaratNib(e.target.checked)}
+                        required
+                        className="w-4 h-4 mt-0.5 accent-amber-700 shrink-0"
+                      />
+                      <span className="text-xs sm:text-sm text-amber-950 font-semibold leading-relaxed">
+                        Saya memahami peringatan di atas dan bersedia mengurus NIB maksimal dalam
+                        waktu 3 bulan. <span className="text-rose-600">*</span>
+                      </span>
+                    </label>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-4">

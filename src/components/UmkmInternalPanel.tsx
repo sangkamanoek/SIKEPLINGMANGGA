@@ -39,12 +39,13 @@ import {
   FileText,
   Download,
 } from 'lucide-react';
-import { JenisProdukUmkm, UmkmItem, UserAccount } from '../types';
+import { JenisProdukUmkm, StatusNibUmkm, UmkmItem, UserAccount } from '../types';
 import {
   JENIS_PRODUK_OPTIONS,
   MAX_UMKM_PRODUCTS,
   buildUmkmApprovalWhatsAppUrl,
   compressUmkmPhotoFile,
+  computeBatasWaktuNib,
   deleteUmkmItemServer,
   deleteUmkmKtpPrivat,
   deleteUmkmNibPrivat,
@@ -57,17 +58,20 @@ import {
   getSatuanHargaSuggestions,
   getUmkmCoverPhoto,
   getUmkmDisplayPrice,
+  getUmkmNibGraceInfo,
   getUmkmProducts,
   getUmkmStoreUrl,
   getUmkmTotalProductCount,
   isKulinerCategory,
   isUmkmApprovedTab,
+  isUmkmFrozenByNib,
   isUmkmHidden,
   isUmkmPending,
   isUmkmRegisteredByKepling,
   mergePendingProductsToExistingStore,
   normalizeJenisProdukLabel,
   normalizeStatusHalal,
+  normalizeStatusNib,
   normalizeWaNumber,
   parseStoreLink,
   replaceExistingStoreWithPending,
@@ -129,6 +133,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<UmkmItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; isReject: boolean } | null>(null);
+  const [deleteNibTarget, setDeleteNibTarget] = useState<{ id: string; name: string } | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [busyPinId, setBusyPinId] = useState<string | null>(null);
   const [pinMap, setPinMap] = useState<Record<string, string>>({});
@@ -155,6 +160,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     namaUmkm: string;
     namaPemilik: string;
     nomorNib: string;
+    nibBadgeLabel: string;
+    nibBadgeState: 'verified' | 'grace' | 'pending_tayang' | 'frozen' | 'legacy';
     activeDocTab: 'ktp' | 'nib';
     loading: boolean;
     fotoKtp: string;
@@ -206,6 +213,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   // Form State — Blok 1 Profil Usaha
   const [namaUmkm, setNamaUmkm] = useState('');
   const [namaPemilik, setNamaPemilik] = useState('');
+  const [statusNib, setStatusNib] = useState<StatusNibUmkm>('');
   const [nomorNib, setNomorNib] = useState('');
   const [jenisProduk, setJenisProduk] = useState<JenisProdukUmkm | ''>('');
   const [halalChoice, setHalalChoice] = useState<'halal' | 'non_halal' | 'tanpa_label' | ''>('');
@@ -303,6 +311,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setEditingItem(null);
     setNamaUmkm('');
     setNamaPemilik('');
+    setStatusNib('');
     setNomorNib('');
     setJenisProduk('');
     setHalalChoice('');
@@ -341,6 +350,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setEditingItem(item);
     setNamaUmkm(item.namaUmkm);
     setNamaPemilik(item.namaPemilik);
+    setStatusNib(normalizeStatusNib(item.statusNib));
     setNomorNib(item.nomorNib || '');
     const normalizedCat =
       (normalizeJenisProdukLabel(item.jenisProduk) as JenisProdukUmkm) || JENIS_PRODUK_OPTIONS[0];
@@ -573,6 +583,32 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       return;
     }
 
+    const cleanNib = nomorNib.replace(/\D/g, '').slice(0, 13);
+    const resolvedStatusNib: StatusNibUmkm = isLurah
+      ? statusNib
+      : normalizeStatusNib(editingItem?.statusNib);
+
+    if (isLurah && resolvedStatusNib === 'sudah' && !/^\d{13}$/.test(cleanNib)) {
+      setErrorMsg(
+        'Untuk status Terverifikasi NIB, wajib mengisi Nomor Induk Berusaha (NIB) tepat 13 digit angka.'
+      );
+      return;
+    }
+
+    const resolvedNomorNib = resolvedStatusNib === 'belum' ? '' : cleanNib;
+    const resolvedTayangAt =
+      nextStatus === 'approved'
+        ? editingItem?.tayangAt || editingItem?.approvedAt || nowIso
+        : editingItem?.tayangAt || '';
+    const resolvedBatasWaktuNib =
+      resolvedStatusNib === 'sudah'
+        ? ''
+        : resolvedStatusNib === 'belum'
+        ? nextStatus === 'approved'
+          ? editingItem?.batasWaktuNib || computeBatasWaktuNib(resolvedTayangAt || nowIso)
+          : ''
+        : editingItem?.batasWaktuNib || '';
+
     const item: UmkmItem = {
       id: editingItem
         ? editingItem.id
@@ -614,8 +650,12 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       approvedAt: !editingItem && isLurah ? nowIso : editingItem?.approvedAt || '',
       isVisible: nextVisible,
       hasKtp: editingItem ? editingItem.hasKtp === true : false,
-      nomorNib: nomorNib.replace(/\D/g, '').slice(0, 13),
+      statusNib: resolvedStatusNib,
+      setujuSyaratNib: editingItem ? editingItem.setujuSyaratNib === true : false,
+      nomorNib: resolvedNomorNib,
       hasDokumenNib: editingItem ? editingItem.hasDokumenNib === true : false,
+      tayangAt: resolvedTayangAt,
+      batasWaktuNib: resolvedBatasWaktuNib,
       pinHash: editingItem ? editingItem.pinHash || '' : '',
       createdByUid: editingItem ? editingItem.createdByUid || '' : currentUser.id || '',
       didaftarkanOleh: editingItem ? editingItem.didaftarkanOleh || '' : currentUser.nama || '',
@@ -685,7 +725,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     const res = await updateUmkmStatusServer(
       item.id,
       'approved',
-      currentUser.nama || 'Lurah Kelurahan Mangga'
+      currentUser.nama || 'Lurah Kelurahan Mangga',
+      { currentItem: item }
     );
 
     if (res.success) {
@@ -699,10 +740,14 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       }
       setBusyActionId(null);
       setApprovedBannerItem(item);
+      const graceNote =
+        normalizeStatusNib(item.statusNib) === 'belum'
+          ? ' · Masa tenggang NIB 90 hari dimulai hari ini.'
+          : '';
       onShowToast(
         generatedPin
-          ? `UMKM "${item.namaUmkm}" disetujui & tayang di /umkm (PIN Kelola: ${generatedPin}).`
-          : `UMKM "${item.namaUmkm}" disetujui & langsung tayang di /umkm.`,
+          ? `UMKM "${item.namaUmkm}" disetujui & tayang di /umkm (PIN Kelola: ${generatedPin})${graceNote}`
+          : `UMKM "${item.namaUmkm}" disetujui & langsung tayang di /umkm${graceNote}`,
         'success'
       );
     } else {
@@ -774,7 +819,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     const res = await updateUmkmStatusServer(
       item.id,
       'approved',
-      currentUser.nama || 'Lurah Kelurahan Mangga'
+      currentUser.nama || 'Lurah Kelurahan Mangga',
+      { currentItem: item }
     );
     setBusyActionId(null);
     if (res.success) {
@@ -783,6 +829,22 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       const code = res.error?.code || 'firestore-error';
       const msg = res.error?.message || 'Gagal menayangkan kembali UMKM.';
       onShowToast(`Gagal menayangkan kembali [${code}]: ${msg}`, 'error');
+    }
+  };
+
+  const handleConfirmDeleteNibFile = async () => {
+    if (!deleteNibTarget || !isLurah) return;
+    setBusyActionId(deleteNibTarget.id);
+    const res = await deleteUmkmNibPrivat(deleteNibTarget.id);
+    setBusyActionId(null);
+    if (res.success) {
+      onShowToast(
+        `File NIB usaha "${deleteNibTarget.name}" telah dihapus permanen setelah verifikasi.`,
+        'success'
+      );
+      setDeleteNibTarget(null);
+    } else {
+      onShowToast(res.error?.message || 'Gagal menghapus file NIB.', 'error');
     }
   };
 
@@ -812,11 +874,14 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     initialTab: 'ktp' | 'nib' = 'ktp'
   ) => {
     if (!isLurah) return;
+    const nibInfo = getUmkmNibGraceInfo(item);
     setKtpModal({
       tokoId: item.id,
       namaUmkm: item.namaUmkm,
       namaPemilik: item.namaPemilik,
       nomorNib: item.nomorNib || '',
+      nibBadgeLabel: nibInfo.label,
+      nibBadgeState: nibInfo.state,
       activeDocTab: initialTab,
       loading: true,
       fotoKtp: '',
@@ -1345,6 +1410,8 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                   const priceLabel = getUmkmDisplayPrice(item);
                   const pending = isUmkmPending(item);
                   const hidden = isUmkmHidden(item);
+                  const frozenByNib = isUmkmFrozenByNib(item);
+                  const nibInfo = getUmkmNibGraceInfo(item);
                   const isBusy = busyActionId === item.id;
                   const duplicateMatch =
                     isLurah && pending ? findMatchingApprovedStore(item, approvedItems) : null;
@@ -1472,15 +1539,37 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                           <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           <span>{item.nomorWhatsApp}</span>
                         </span>
-                        {isLurah && item.nomorNib && (
-                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold">
-                            <FileText className="w-3 h-3 text-amber-700 shrink-0" />
-                            <span>
-                              NIB:{' '}
-                              <strong className="font-mono tracking-wider tabular-nums text-slate-900">
-                                {item.nomorNib}
-                              </strong>
-                            </span>
+                        {isLurah && (nibInfo.label || item.nomorNib) && (
+                          <div className="mt-1.5 space-y-1">
+                            {nibInfo.state === 'verified' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                                <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <span>{nibInfo.label}</span>
+                              </span>
+                            )}
+                            {(nibInfo.state === 'grace' || nibInfo.state === 'pending_tayang') && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold">
+                                <Clock className="w-3 h-3 text-amber-700 shrink-0" />
+                                <span>{nibInfo.label}</span>
+                              </span>
+                            )}
+                            {nibInfo.state === 'frozen' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-300 text-rose-800 text-[11px] font-bold">
+                                <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />
+                                <span>{nibInfo.label}</span>
+                              </span>
+                            )}
+                            {item.nomorNib && (
+                              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold">
+                                <FileText className="w-3 h-3 text-emerald-700 shrink-0" />
+                                <span>
+                                  NIB:{' '}
+                                  <strong className="font-mono tracking-wider tabular-nums text-slate-900">
+                                    {item.nomorNib}
+                                  </strong>
+                                </span>
+                              </div>
+                            )}
                           </div>
                         )}
                         {isLurah && (item.hasKtp || item.hasDokumenNib) && (
@@ -1496,14 +1585,27 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                               </button>
                             )}
                             {item.hasDokumenNib && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenKtpModal(item, 'nib')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
-                              >
-                                <FileText className="w-3.5 h-3.5 shrink-0" />
-                                <span>Lihat Foto/PDF NIB</span>
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenKtpModal(item, 'nib')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
+                                >
+                                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Lihat Foto/PDF NIB</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteNibTarget({ id: item.id, name: item.namaUmkm })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
+                                  title="Hapus file foto/PDF NIB dari penyimpanan setelah diverifikasi"
+                                >
+                                  <Trash2 className="w-3 h-3 shrink-0" />
+                                  <span>Hapus File NIB</span>
+                                </button>
+                              </>
                             )}
                           </div>
                         )}
@@ -1546,7 +1648,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                       </td>
 
                       <td className="p-4 align-top">
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           {pending ? (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
                               <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -1556,6 +1658,11 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
                               <EyeOff className="w-3.5 h-3.5 shrink-0" />
                               <span>Disembunyikan</span>
+                            </span>
+                          ) : frozenByNib ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Dibekukan (Masa Tenggang NIB Habis)</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E]">
@@ -1867,36 +1974,161 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Nomor NIB (Opsional di Dashboard Admin agar 10 toko lama tetap dapat diedit tanpa error) */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="block font-semibold text-slate-700">
-                      Nomor Induk Berusaha (NIB){' '}
-                      <span className="font-normal text-slate-400">(Opsional untuk data lama)</span>
-                    </label>
-                    {isLurah && editingItem?.hasDokumenNib && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenKtpModal(editingItem, 'nib')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer"
-                      >
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
-                        <span>Lihat Foto/PDF NIB</span>
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={13}
-                    value={nomorNib}
-                    onChange={(e) =>
-                      setNomorNib(e.target.value.replace(/\D/g, '').slice(0, 13))
-                    }
-                    placeholder="Contoh: 1234567890123 (13 digit angka)"
-                    className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono tracking-wider tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
-                  />
-                </div>
+                {/* Status & Nomor NIB (Khusus Lurah dapat memperbarui status NIB & membuka kembali toko dibekukan) */}
+                {(() => {
+                  const editNibInfo = editingItem ? getUmkmNibGraceInfo(editingItem) : null;
+                  return (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="block font-semibold text-slate-800">
+                            Status &amp; Nomor Induk Berusaha (NIB)
+                          </label>
+                          {isLurah && editNibInfo && editNibInfo.state === 'verified' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                              <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                              <span>{editNibInfo.label}</span>
+                            </span>
+                          )}
+                          {isLurah &&
+                            editNibInfo &&
+                            (editNibInfo.state === 'grace' ||
+                              editNibInfo.state === 'pending_tayang') && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold">
+                                <Clock className="w-3 h-3 text-amber-700 shrink-0" />
+                                <span>{editNibInfo.label}</span>
+                              </span>
+                            )}
+                          {isLurah && editNibInfo && editNibInfo.state === 'frozen' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-300 text-rose-800 text-[11px] font-bold">
+                              <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />
+                              <span>{editNibInfo.label}</span>
+                            </span>
+                          )}
+                        </div>
+                        {isLurah && editingItem?.hasDokumenNib && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenKtpModal(editingItem, 'nib')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <FileText className="w-3.5 h-3.5 shrink-0" />
+                              <span>Lihat Foto/PDF NIB</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteNibTarget({
+                                  id: editingItem.id,
+                                  name: editingItem.namaUmkm,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3 shrink-0" />
+                              <span>Hapus File NIB</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {isLurah && editNibInfo?.state === 'frozen' && (
+                        <p className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 leading-relaxed">
+                          Toko ini sedang dibekukan dari Portal UMKM karena melewati masa tenggang
+                          NIB 90 hari. Pilih <strong>Terverifikasi NIB</strong>, masukkan Nomor NIB
+                          13 digit, lalu simpan agar toko langsung aktif tayang kembali.
+                        </p>
+                      )}
+
+                      {isLurah && (
+                        <div className="space-y-1.5">
+                          <span className="block text-[11px] font-semibold text-slate-600">
+                            Status Verifikasi NIB
+                          </span>
+                          <div
+                            role="radiogroup"
+                            aria-label="Status Verifikasi NIB"
+                            className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                          >
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={statusNib === 'sudah'}
+                              onClick={() => setStatusNib('sudah')}
+                              className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                                statusNib === 'sudah'
+                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-500'
+                              }`}
+                            >
+                              Terverifikasi NIB
+                            </button>
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={statusNib === 'belum'}
+                              onClick={() => setStatusNib('belum')}
+                              className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                                statusNib === 'belum'
+                                  ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:border-amber-500'
+                              }`}
+                            >
+                              Belum Punya NIB
+                            </button>
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={statusNib === ''}
+                              onClick={() => setStatusNib('')}
+                              className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                                statusNib === ''
+                                  ? 'bg-slate-700 text-white border-slate-700 shadow-xs'
+                                  : 'bg-white text-slate-600 border-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              Data Lama / Opsional
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {(!isLurah || statusNib !== 'belum') && (
+                        <div className="space-y-1">
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Nomor Induk Berusaha (NIB){' '}
+                            {isLurah && statusNib === 'sudah' ? (
+                              <span className="text-rose-600">*</span>
+                            ) : (
+                              <span className="font-normal text-slate-400">
+                                (Opsional untuk data lama)
+                              </span>
+                            )}
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={13}
+                            value={nomorNib}
+                            onChange={(e) =>
+                              setNomorNib(e.target.value.replace(/\D/g, '').slice(0, 13))
+                            }
+                            placeholder="Contoh: 1234567890123 (13 digit angka)"
+                            className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono tracking-wider tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                          />
+                          {isLurah && statusNib === 'sudah' && (
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              Wajib 13 digit angka ({nomorNib.length}/13 digit). Menyimpan perubahan
+                              ini akan langsung menampilkan lencana Terverifikasi NIB dan membuka
+                              kembali toko bila sebelumnya dibekukan.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-4">
                   <div>
@@ -2551,6 +2783,53 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
         </div>
       )}
 
+      {/* Modal Konfirmasi Hapus File NIB (Khusus Lurah) */}
+      {deleteNibTarget && isLurah && (
+        <div
+          onClick={() => setDeleteNibTarget(null)}
+          className="fixed inset-0 z-[75] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center"
+          >
+            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
+              <FileText className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-display font-bold text-slate-900 text-base">
+                Hapus File NIB (Sudah Diverifikasi)?
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                File foto/PDF NIB milik <strong>{deleteNibTarget.name}</strong> akan dihapus dari
+                penyimpanan privat untuk menghemat kapasitas. Nomor NIB dan status Terverifikasi NIB
+                tetap tersimpan.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteNibTarget(null)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busyActionId === deleteNibTarget.id}
+                onClick={handleConfirmDeleteNibFile}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+              >
+                {busyActionId === deleteNibTarget.id && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
+                <span>Ya, Hapus File NIB</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal Verifikasi Dokumen Privat KTP & NIB (Khusus Lurah / super_admin) */}
       {isLurah && ktpModal && (
         <div
@@ -2564,12 +2843,29 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
             className="bg-white rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
           >
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-teal-50">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-1.5 text-[#0F766E]">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-1.5 text-[#0F766E] flex-wrap">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <h3 className="font-display font-bold text-slate-900 text-sm sm:text-base truncate">
                     Verifikasi Dokumen Privat — {ktpModal.namaUmkm}
                   </h3>
+                  {ktpModal.nibBadgeLabel && ktpModal.nibBadgeState === 'verified' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                      {ktpModal.nibBadgeLabel}
+                    </span>
+                  )}
+                  {ktpModal.nibBadgeLabel &&
+                    (ktpModal.nibBadgeState === 'grace' ||
+                      ktpModal.nibBadgeState === 'pending_tayang') && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
+                        {ktpModal.nibBadgeLabel}
+                      </span>
+                    )}
+                  {ktpModal.nibBadgeLabel && ktpModal.nibBadgeState === 'frozen' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-bold">
+                      {ktpModal.nibBadgeLabel}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-slate-600 truncate">
                   Pemilik: <span className="font-semibold text-slate-800">{ktpModal.namaPemilik}</span>

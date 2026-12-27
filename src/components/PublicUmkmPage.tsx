@@ -28,6 +28,7 @@ import {
   Truck,
   ShoppingBag,
   Link2,
+  ShieldCheck,
 } from 'lucide-react';
 import { UmkmItem, UmkmProdukItem } from '../types';
 import {
@@ -379,6 +380,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
+      if (!isUmkmApprovedForPublic(item)) return false;
       if (!matchesJenisProdukFilter(item.jenisProduk, selectedJenis, item.kategoriList)) return false;
       if (selectedLingkungan !== 'all' && item.lingkungan !== selectedLingkungan) return false;
       if (
@@ -837,6 +839,15 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                         {item.namaUmkm}
                       </h2>
 
+                      {item.statusNib === 'sudah' && (
+                        <div>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/90 text-[10px] sm:text-[11px] font-semibold">
+                            <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span>Terverifikasi NIB</span>
+                          </span>
+                        </div>
+                      )}
+
                       {displayPrice ? (
                         <p className="text-xs sm:text-sm font-bold text-[#0F766E] tabular-nums truncate">
                           {displayPrice}
@@ -990,6 +1001,12 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                 {isKulinerCategory(activeStore.jenisProduk) && activeStore.statusHalal === 'non_halal' && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-bold shrink-0">
                     Non-Halal
+                  </span>
+                )}
+                {activeStore.statusNib === 'sudah' && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold shrink-0">
+                    <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                    <span>Terverifikasi NIB</span>
                   </span>
                 )}
               </div>
