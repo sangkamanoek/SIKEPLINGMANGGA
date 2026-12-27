@@ -1,10 +1,9 @@
 /**
  * GaleriKegiatanSection.tsx
  * Seksi "Galeri Kegiatan Kelurahan Mangga" pada halaman Beranda publik (`/`).
- * Menggabungkan secara otomatis seluruh dokumentasi berfoto dari 4 sumber koleksi Firestore:
+ * Menggabungkan secara otomatis seluruh dokumentasi berfoto dari 3 sumber koleksi Firestore:
  *  - `kegiatan_kelurahan`    -> Kelurahan (badge Emerald)
  *  - `realisasi_pembangunan` -> Pembangunan (badge Biru)
- *  - `pkk_kegiatan`          -> TP PKK (badge Rose/Pink lembut)
  *  - `pkk_posyandu_reports`  -> Posyandu (badge Teal/Cyan lembut)
  * Menggunakan query satu kali (`getDocs` + `limit(16)` per koleksi) dengan cache memori 3 menit
  * dan timeout 15 detik agar ringan serta tahan sinyal HP lemah.
@@ -54,7 +53,7 @@ import { StoreLinkIcon } from './StoreLinkIcon';
 
 export { formatJudulKegiatan };
 
-type GaleriSource = 'Kelurahan' | 'Pembangunan' | 'TP PKK' | 'Posyandu';
+type GaleriSource = 'Kelurahan' | 'Pembangunan' | 'Posyandu';
 type GaleriFilter = 'Semua' | GaleriSource;
 
 interface GaleriItemNormalized {
@@ -75,7 +74,6 @@ const FILTER_OPTIONS: GaleriFilter[] = [
   'Semua',
   'Kelurahan',
   'Pembangunan',
-  'TP PKK',
   'Posyandu',
 ];
 
@@ -88,7 +86,6 @@ interface PublicGalleryCacheEntry {
   fetchedAt: number;
   kelurahanItems: GaleriItemNormalized[];
   pembangunanItems: GaleriItemNormalized[];
-  pkkItems: GaleriItemNormalized[];
   posyanduItems: GaleriItemNormalized[];
 }
 
@@ -204,8 +201,6 @@ function getSourceBadgeClass(sumber: GaleriSource): string {
       return 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
     case 'Pembangunan':
       return 'bg-blue-50 text-blue-700 border-blue-200/80';
-    case 'TP PKK':
-      return 'bg-rose-50 text-rose-700 border-rose-200/80';
     case 'Posyandu':
       return 'bg-cyan-50 text-cyan-800 border-cyan-200/80';
   }
@@ -217,8 +212,6 @@ function getFilterActiveClass(filter: GaleriFilter): string {
       return 'bg-emerald-600 text-white border-emerald-600 shadow-xs';
     case 'Pembangunan':
       return 'bg-blue-600 text-white border-blue-600 shadow-xs';
-    case 'TP PKK':
-      return 'bg-rose-600 text-white border-rose-600 shadow-xs';
     case 'Posyandu':
       return 'bg-cyan-700 text-white border-cyan-700 shadow-xs';
     default:
@@ -549,49 +542,6 @@ function normalizePembangunanDoc(docId: string, raw: Record<string, any>): Galer
   };
 }
 
-function normalizePkkKegiatanDoc(docId: string, raw: Record<string, any>): GaleriItemNormalized | null {
-  if (containsRapatKeyword(raw.namaKegiatan, raw.judul, raw.kategoriProgram, raw.kategori)) {
-    return null;
-  }
-
-  const rawFotos = Array.isArray(raw.fotoDokumentasi) ? raw.fotoDokumentasi : [];
-  const photos = collectUniquePhotos(rawFotos.map(extractPhotoObjUrl));
-  if (photos.length === 0) return null;
-
-  const { raw: rawDate, timestampMs } = resolveBestDate([
-    raw.tanggal,
-    raw.createdAt,
-    raw.updatedAt,
-  ]);
-
-  const lokasiRaw = String(raw.lokasi || '').trim();
-  const lingLabel = formatLingkunganRoman(raw.lingkunganNomor, raw.lingkunganNama);
-  const lokasiParts: string[] = [];
-  if (lokasiRaw) lokasiParts.push(lokasiRaw);
-  if (lingLabel && !lokasiRaw.toLowerCase().includes(lingLabel.toLowerCase())) {
-    lokasiParts.push(lingLabel);
-  }
-
-  // Privasi publik: tampilkan uraian kegiatan umum saja tanpa nama pelapor/data internal
-  const kategori = String(raw.kategoriProgram || '').trim();
-  const uraian = String(raw.uraianHasil || '').trim();
-  const keterangan = uraian || kategori || 'Dokumentasi kegiatan TP PKK Kelurahan Mangga.';
-
-  return {
-    id: `pkk_${docId}`,
-    sumber: 'TP PKK',
-    badgeLabel: 'TP PKK',
-    judul: formatJudulKegiatan(String(raw.namaKegiatan || kategori || 'Kegiatan TP PKK')),
-    tanggal: formatTanggalRapi(rawDate, timestampMs),
-    timestampMs,
-    createdAtMs: parseDateMs(raw.createdAt || raw.updatedAt),
-    keterangan,
-    lokasi: lokasiParts.join(' · ') || 'Kelurahan Mangga',
-    photos,
-    linkInstagram: '',
-  };
-}
-
 function normalizePosyanduDoc(
   docId: string,
   raw: Record<string, any>,
@@ -680,9 +630,6 @@ export const GaleriKegiatanSection: React.FC = () => {
   const [pembangunanItems, setPembangunanItems] = useState<GaleriItemNormalized[]>(
     () => initialCache?.pembangunanItems ?? []
   );
-  const [pkkItems, setPkkItems] = useState<GaleriItemNormalized[]>(
-    () => initialCache?.pkkItems ?? []
-  );
   const [posyanduItems, setPosyanduItems] = useState<GaleriItemNormalized[]>(
     () => initialCache?.posyanduItems ?? []
   );
@@ -706,14 +653,13 @@ export const GaleriKegiatanSection: React.FC = () => {
     };
   }, []);
 
-  // Pengambilan satu kali (`getDocs` + `limit(16)` per koleksi) dengan cache memori 3 menit & Promise.allSettled
+  // Pengambilan satu kali (`getDocs` + `limit(16)` per koleksi) dari 3 koleksi publik dengan cache memori 3 menit & Promise.allSettled
   const loadGalleryData = useCallback(async (forceRefresh: boolean = false) => {
     if (!forceRefresh) {
       const cached = getFreshGalleryCache();
       if (cached) {
         setKelurahanItems(cached.kelurahanItems);
         setPembangunanItems(cached.pembangunanItems);
-        setPkkItems(cached.pkkItems);
         setPosyanduItems(cached.posyanduItems);
         setLoadError('');
         setIsLoading(false);
@@ -732,10 +678,9 @@ export const GaleriKegiatanSection: React.FC = () => {
       return;
     }
 
-    const [kelRes, pbRes, pkkRes, posRes] = await Promise.allSettled([
+    const [kelRes, pbRes, posRes] = await Promise.allSettled([
       fetchCollectionLatestLimited(KEGIATAN_KELURAHAN_COLLECTION, 'tanggal', 'createdAt'),
       fetchCollectionLatestLimited('realisasi_pembangunan', 'createdAt', 'updatedAt'),
-      fetchCollectionLatestLimited('pkk_kegiatan', 'tanggal', 'createdAt'),
       fetchCollectionLatestLimited('pkk_posyandu_reports', 'tanggal', 'createdAt'),
     ]);
 
@@ -776,18 +721,6 @@ export const GaleriKegiatanSection: React.FC = () => {
       handleErr(pbRes.reason, 'realisasi_pembangunan');
     }
 
-    const nextPkk: GaleriItemNormalized[] = [];
-    if (pkkRes.status === 'fulfilled') {
-      succeededCount += 1;
-      pkkRes.value.forEach((docSnap) => {
-        const item = normalizePkkKegiatanDoc(docSnap.id, docSnap.data() || {});
-        if (item) nextPkk.push(item);
-      });
-    } else {
-      failedCount += 1;
-      handleErr(pkkRes.reason, 'pkk_kegiatan');
-    }
-
     const nextPosyandu: GaleriItemNormalized[] = [];
     if (posRes.status === 'fulfilled') {
       succeededCount += 1;
@@ -808,7 +741,6 @@ export const GaleriKegiatanSection: React.FC = () => {
 
     setKelurahanItems(nextKelurahan);
     setPembangunanItems(nextPembangunan);
-    setPkkItems(nextPkk);
     setPosyanduItems(nextPosyandu);
     setLoadError('');
     setIsLoading(false);
@@ -819,7 +751,6 @@ export const GaleriKegiatanSection: React.FC = () => {
         fetchedAt: Date.now(),
         kelurahanItems: nextKelurahan,
         pembangunanItems: nextPembangunan,
-        pkkItems: nextPkk,
         posyanduItems: nextPosyandu,
       };
     }
@@ -834,10 +765,9 @@ export const GaleriKegiatanSection: React.FC = () => {
       sortGalleryNewestFirst([
         ...kelurahanItems,
         ...pembangunanItems,
-        ...pkkItems,
         ...posyanduItems,
       ]),
-    [kelurahanItems, pembangunanItems, pkkItems, posyanduItems]
+    [kelurahanItems, pembangunanItems, posyanduItems]
   );
 
   const filterCounts = useMemo<Record<GaleriFilter, number>>(
@@ -845,14 +775,12 @@ export const GaleriKegiatanSection: React.FC = () => {
       Semua: allItems.length,
       Kelurahan: kelurahanItems.length,
       Pembangunan: pembangunanItems.length,
-      'TP PKK': pkkItems.length,
       Posyandu: posyanduItems.length,
     }),
     [
       allItems.length,
       kelurahanItems.length,
       pembangunanItems.length,
-      pkkItems.length,
       posyanduItems.length,
     ]
   );
@@ -966,7 +894,7 @@ export const GaleriKegiatanSection: React.FC = () => {
         </a>
       </div>
 
-      {/* 5 Tombol Filter Sumber Ringkas 1 Baris */}
+      {/* 4 Tombol Filter Sumber Ringkas 1 Baris */}
       {!isLoading && allItems.length > 0 && (
         <div
           role="tablist"
@@ -1058,8 +986,8 @@ export const GaleriKegiatanSection: React.FC = () => {
                 Ikuti Dokumentasi Kegiatan Kelurahan Mangga
               </h3>
               <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
-                Dokumentasi kegiatan pelayanan, pembangunan, TP PKK, dan Posyandu Kelurahan Mangga
-                akan ditampilkan di sini. Kunjungi Instagram resmi kami untuk pembaruan harian.
+                Dokumentasi kegiatan pelayanan, pembangunan, dan Posyandu Kelurahan Mangga akan
+                ditampilkan di sini. Kunjungi Instagram resmi kami untuk pembaruan harian.
               </p>
             </div>
           </div>

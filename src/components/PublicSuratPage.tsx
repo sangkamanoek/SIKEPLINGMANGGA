@@ -39,6 +39,27 @@ interface PublicSuratPageProps {
 
 type AttachmentSlotKey = 'kk' | 'ktp' | 'pengantar' | 'pbb' | 'pernyataan';
 
+const PUBLIC_SURAT_ORDER = ['domisili_diri', 'penghasilan', 'domisili_usaha'] as const;
+const PUBLIC_SURAT_EXCLUDED_REGEX = /\bsktm\b|tidak\s+mampu/i;
+
+function filterAndOrderPublicJenisSurat(items: MasterJenisSurat[]): MasterJenisSurat[] {
+  const byId = new Map<string, MasterJenisSurat>();
+  for (const item of items) {
+    if (!item || item.isActive === false) continue;
+    const idStr = String(item.id || '').trim();
+    const namaStr = String(item.nama || '').trim();
+    if (PUBLIC_SURAT_EXCLUDED_REGEX.test(idStr) || PUBLIC_SURAT_EXCLUDED_REGEX.test(namaStr)) {
+      continue;
+    }
+    if ((PUBLIC_SURAT_ORDER as readonly string[]).includes(idStr)) {
+      byId.set(idStr, item);
+    }
+  }
+  return PUBLIC_SURAT_ORDER
+    .map((id) => byId.get(id))
+    .filter((item): item is MasterJenisSurat => Boolean(item));
+}
+
 export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
   onBackToHome,
   onGoToTrack,
@@ -46,7 +67,7 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
 }) => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [jenisSuratList, setJenisSuratList] = useState<MasterJenisSurat[]>(() =>
-    getLocalMasterJenisSurat().filter((j) => j.isActive)
+    filterAndOrderPublicJenisSurat(getLocalMasterJenisSurat())
   );
   const [templateMappings, setTemplateMappings] = useState<
     Record<string, DriveTemplateMapping>
@@ -95,7 +116,11 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
 
   useEffect(() => {
     const unsubJenis = subscribeMasterJenisSurat((items) => {
-      setJenisSuratList(items.filter((j) => j.isActive));
+      const filtered = filterAndOrderPublicJenisSurat(items);
+      setJenisSuratList(filtered);
+      setSelectedJenisId((prev) =>
+        prev && !filtered.some((j) => j.id === prev) ? '' : prev
+      );
     });
     const unsubMap = subscribeDriveTemplateMappings((map) => {
       setTemplateMappings(map);

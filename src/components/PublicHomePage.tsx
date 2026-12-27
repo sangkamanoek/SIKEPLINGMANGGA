@@ -37,7 +37,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
         <div className="max-w-3xl space-y-5">
           <div className="space-y-3">
             <p className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
-              Portal Layanan Publik Resmi • Kelurahan Mangga, Kota Medan
+              Portal Layanan Publik Resmi • Kelurahan Mangga • Kota Medan
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#0F172A] tracking-tight leading-[1.15] [text-wrap:balance]">
               Layanan Digital Kelurahan Mangga
@@ -155,7 +155,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                   Surat Keterangan
                 </h3>
                 <p className="text-xs text-[#64748B] leading-relaxed">
-                  Domisili, Penghasilan, SKTM, Usaha — pengisian mudah dalam 3 langkah cepat.
+                  Domisili Diri, Penghasilan, Domisili Usaha — pengisian mudah dalam 3 langkah cepat.
                 </p>
               </div>
             </div>

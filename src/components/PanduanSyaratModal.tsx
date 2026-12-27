@@ -9,19 +9,40 @@ interface PanduanSyaratModalProps {
   onGoToLayanan?: () => void;
 }
 
+const PUBLIC_SURAT_ORDER = ['domisili_diri', 'penghasilan', 'domisili_usaha'] as const;
+const PUBLIC_SURAT_EXCLUDED_REGEX = /\bsktm\b|tidak\s+mampu/i;
+
+function filterAndOrderPublicJenisSurat(items: MasterJenisSurat[]): MasterJenisSurat[] {
+  const byId = new Map<string, MasterJenisSurat>();
+  for (const item of items) {
+    if (!item || item.isActive === false) continue;
+    const idStr = String(item.id || '').trim();
+    const namaStr = String(item.nama || '').trim();
+    if (PUBLIC_SURAT_EXCLUDED_REGEX.test(idStr) || PUBLIC_SURAT_EXCLUDED_REGEX.test(namaStr)) {
+      continue;
+    }
+    if ((PUBLIC_SURAT_ORDER as readonly string[]).includes(idStr)) {
+      byId.set(idStr, item);
+    }
+  }
+  return PUBLIC_SURAT_ORDER
+    .map((id) => byId.get(id))
+    .filter((item): item is MasterJenisSurat => Boolean(item));
+}
+
 export const PanduanSyaratModal: React.FC<PanduanSyaratModalProps> = ({
   isOpen,
   onClose,
   onGoToLayanan,
 }) => {
   const [jenisList, setJenisList] = useState<MasterJenisSurat[]>(() =>
-    getLocalMasterJenisSurat().filter((j) => j.isActive)
+    filterAndOrderPublicJenisSurat(getLocalMasterJenisSurat())
   );
 
   useEffect(() => {
     if (!isOpen) return;
     const unsub = subscribeMasterJenisSurat((items) => {
-      setJenisList(items.filter((j) => j.isActive));
+      setJenisList(filterAndOrderPublicJenisSurat(items));
     });
     return () => unsub();
   }, [isOpen]);
