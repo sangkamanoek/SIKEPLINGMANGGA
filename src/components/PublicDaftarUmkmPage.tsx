@@ -7,8 +7,10 @@
  * dengan status `pending` menunggu verifikasi Lurah.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
+  LayoutDashboard,
   Trash2,
   Upload,
   CheckCircle2,
@@ -43,6 +45,8 @@ import {
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { toProperCase, toUpperClean } from '../utils/textFormat';
+
+const ACTIVE_ACCOUNT_STORAGE_KEY = 'sikepling_active_account_id';
 
 interface PublicDaftarUmkmPageProps {
   onBackToUmkm: () => void;
@@ -79,6 +83,36 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
   onBackToUmkm,
   onBackToHome,
 }) => {
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY) !== null;
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const syncLoginStatus = () => {
+      try {
+        setIsLoggedIn(localStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY) !== null);
+      } catch {
+        setIsLoggedIn(false);
+      }
+    };
+    window.addEventListener('storage', syncLoginStatus);
+    return () => window.removeEventListener('storage', syncLoginStatus);
+  }, []);
+
+  const handleReturnToDashboard = () => {
+    try {
+      window.history.pushState({}, '', '/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    } catch {
+      window.location.href = '/';
+    }
+    window.scrollTo(0, 0);
+  };
+
   // Blok 1 — Profil Usaha
   const [namaUmkm, setNamaUmkm] = useState('');
   const [namaPemilik, setNamaPemilik] = useState('');
@@ -503,6 +537,37 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
 
   return (
     <div className="pb-12">
+      {/* Header Aksi Atas Halaman Pendaftaran UMKM */}
+      <div className="bg-white/95 border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              onBackToUmkm();
+              window.scrollTo(0, 0);
+            }}
+            className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-[#0F766E] font-semibold text-xs sm:text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>
+              <span className={isLoggedIn ? 'hidden sm:inline' : ''}>Kembali ke </span>
+              Portal UMKM
+            </span>
+          </button>
+
+          {isLoggedIn && (
+            <button
+              type="button"
+              onClick={handleReturnToDashboard}
+              className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
+              <span>Kembali ke Dashboard</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Banner Foto Full-Width dengan Potongan Diagonal */}
       <div className="relative w-full h-[200px] md:h-[260px] bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-900 overflow-hidden">
         {!bannerLoadError ? (
