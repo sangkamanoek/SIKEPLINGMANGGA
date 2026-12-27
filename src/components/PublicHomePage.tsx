@@ -31,11 +31,11 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 sm:pt-4 pb-8 sm:pb-12 space-y-10">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 sm:pt-4 pb-0 space-y-6 sm:space-y-8">
       {/* Compact Hero Section */}
-      <section className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm px-6 pb-6 pt-5 sm:px-10 sm:pb-10 sm:pt-6">
-        <div className="max-w-3xl space-y-5">
-          <div className="space-y-3">
+      <section className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm px-4 py-5 sm:px-8 sm:py-8">
+        <div className="max-w-3xl space-y-3.5 sm:space-y-5">
+          <div className="space-y-2 sm:space-y-3">
             <p className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
               Portal Layanan Publik Resmi • Kelurahan Mangga • Kota Medan
             </p>
@@ -73,7 +73,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
           </form>
 
           {/* Primary CTA Buttons */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-0.5 sm:pt-1">
             <button
               type="button"
               onClick={() => onNavigate('/layanan')}
@@ -124,7 +124,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
       </section>
 
       {/* Grid 4 Uniform Service Cards */}
-      <section aria-labelledby="layanan-utama-heading" className="space-y-4">
+      <section aria-labelledby="layanan-utama-heading" className="space-y-3 sm:space-y-4">
         <div className="flex items-end justify-between gap-4">
           <div>
             <h2
@@ -139,12 +139,12 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
           {/* Card 1: Surat Keterangan */}
           <button
             type="button"
             onClick={() => onNavigate('/layanan')}
-            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-5 flex flex-col justify-between gap-4 transition-all cursor-pointer group"
+            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-4 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-all cursor-pointer group"
           >
             <div className="space-y-3">
               <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-100 text-[#0F766E] flex items-center justify-center shrink-0">
@@ -169,7 +169,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('/pengaduan')}
-            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-5 flex flex-col justify-between gap-4 transition-all cursor-pointer group"
+            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-4 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-all cursor-pointer group"
           >
             <div className="space-y-3">
               <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-100 text-[#0F766E] flex items-center justify-center shrink-0">
@@ -194,7 +194,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('/musrenbang')}
-            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-5 flex flex-col justify-between gap-4 transition-all cursor-pointer group"
+            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-4 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-all cursor-pointer group"
           >
             <div className="space-y-3">
               <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-100 text-[#0F766E] flex items-center justify-center shrink-0">
@@ -219,7 +219,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('/umkm')}
-            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-5 flex flex-col justify-between gap-4 transition-all cursor-pointer group"
+            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-4 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-all cursor-pointer group"
           >
             <div className="space-y-3">
               <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-100 text-[#0F766E] flex items-center justify-center shrink-0">
@@ -244,7 +244,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
           <button
             type="button"
             onClick={onOpenPanduanModal}
-            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-5 flex flex-col justify-between gap-4 transition-all cursor-pointer group"
+            className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-4 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-all cursor-pointer group"
           >
             <div className="space-y-3">
               <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-100 text-[#0F766E] flex items-center justify-center shrink-0">

@@ -1172,7 +1172,7 @@ export const GaleriKegiatanSection: React.FC = () => {
     <section
       ref={sectionRef}
       aria-labelledby="kegiatan-kelurahan-heading"
-      className="space-y-4 scroll-mt-20 pb-16 sm:pb-20"
+      className="space-y-3 sm:space-y-4 scroll-mt-20 pb-6 sm:pb-8"
     >
       {/* Header Seksi */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">

@@ -9,6 +9,7 @@
 
 import React from 'react';
 import { BrandLogo } from './BrandLogo';
+import { FloatingSocialButtons } from './FloatingSocialButtons';
 
 interface UmkmFocusLayoutProps {
   activeTab: 'daftar' | 'portal';
@@ -88,6 +89,9 @@ export const UmkmFocusLayout: React.FC<UmkmFocusLayoutProps> = ({
           <p>Jl. Tembakau Raya No. 35A, Perumnas Simalingkar, Medan 20141</p>
         </div>
       </footer>
+
+      {/* Floating Official Social Buttons (Ikon Bulat Ringkas Tanpa Teks) */}
+      <FloatingSocialButtons />
     </div>
   );
 };

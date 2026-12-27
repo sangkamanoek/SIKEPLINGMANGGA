@@ -4,6 +4,7 @@ import { PublicLayout, PublicRoutePath } from './components/PublicLayout';
 import { PublicHomePage } from './components/PublicHomePage';
 import { UmkmFocusLayout } from './components/UmkmFocusLayout';
 import { ComponentLoader } from './components/ComponentLoader';
+import { FloatingSocialButtons } from './components/FloatingSocialButtons';
 
 // Lazy-loaded Staff Dashboard & Login (warga di Beranda / `/umkm` tidak ikut mengunduh kode Dashboard Petugas)
 const StaffAppShell = React.lazy(() =>
@@ -297,24 +298,27 @@ export default function App() {
 
   if (kelolaTokoSlug) {
     return (
-      <React.Suspense fallback={<ComponentLoader label="Memuat halaman kelola produk toko..." />}>
-        <KelolaTokoPage
-          slugToko={kelolaTokoSlug}
-          onOpenStoreEtalase={(slug) => {
-            const targetPath = slug ? `/umkm/${slug}` : '/umkm';
-            setKelolaTokoSlug('');
-            setPublicRoute('/umkm');
-            setIsUmkmFocusMode(false);
-            setUmkmSlug(slug || '');
-            syncBrowserUrlPath(targetPath, false);
-            window.scrollTo(0, 0);
-          }}
-          onBackToPortal={() => {
-            setKelolaTokoSlug('');
-            navigateUmkmFocusPortal();
-          }}
-        />
-      </React.Suspense>
+      <>
+        <React.Suspense fallback={<ComponentLoader label="Memuat halaman kelola produk toko..." />}>
+          <KelolaTokoPage
+            slugToko={kelolaTokoSlug}
+            onOpenStoreEtalase={(slug) => {
+              const targetPath = slug ? `/umkm/${slug}` : '/umkm';
+              setKelolaTokoSlug('');
+              setPublicRoute('/umkm');
+              setIsUmkmFocusMode(false);
+              setUmkmSlug(slug || '');
+              syncBrowserUrlPath(targetPath, false);
+              window.scrollTo(0, 0);
+            }}
+            onBackToPortal={() => {
+              setKelolaTokoSlug('');
+              navigateUmkmFocusPortal();
+            }}
+          />
+        </React.Suspense>
+        <FloatingSocialButtons />
+      </>
     );
   }
 
@@ -495,21 +499,24 @@ export default function App() {
   }
 
   return (
-    <React.Suspense fallback={<ComponentLoader label="Memuat Dashboard Petugas SI-MANGGA..." />}>
-      <StaffAppShell
-        initialAccount={loggedInAccount}
-        initialToast={loginToast}
-        onLogout={handleLogout}
-        onViewPortal={() => {
-          setIsViewingPublic(true);
-          setPublicRoute('/');
-          setIsUmkmFocusMode(false);
-          setUmkmSlug('');
-          setKelolaTokoSlug('');
-          syncBrowserUrlPath('/?view=publik', false);
-          window.scrollTo(0, 0);
-        }}
-      />
-    </React.Suspense>
+    <>
+      <React.Suspense fallback={<ComponentLoader label="Memuat Dashboard Petugas SI-MANGGA..." />}>
+        <StaffAppShell
+          initialAccount={loggedInAccount}
+          initialToast={loginToast}
+          onLogout={handleLogout}
+          onViewPortal={() => {
+            setIsViewingPublic(true);
+            setPublicRoute('/');
+            setIsUmkmFocusMode(false);
+            setUmkmSlug('');
+            setKelolaTokoSlug('');
+            syncBrowserUrlPath('/?view=publik', false);
+            window.scrollTo(0, 0);
+          }}
+        />
+      </React.Suspense>
+      <FloatingSocialButtons />
+    </>
   );
 }
