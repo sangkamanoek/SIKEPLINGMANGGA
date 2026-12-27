@@ -73,8 +73,14 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
     onNavigate(path);
   };
 
+  const isHome = currentPath === '/';
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans overflow-x-clip">
+    <div
+      className={`${
+        isHome ? '' : 'min-h-screen'
+      } bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans overflow-x-clip`}
+    >
       {/* Sticky 3-Zone Header */}
       <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2 md:pt-0 md:pb-0 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-16 flex items-center justify-between gap-3">
@@ -234,7 +240,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1">{children}</main>
+      <main className={isHome ? '' : 'flex-1'}>{children}</main>
 
       {/* Official Footer */}
       <footer
@@ -288,6 +294,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                   href="https://whatsapp.com/channel/0029Vb7FJuWLI8YZsnZLlh1q"
                   target="_blank"
                   rel="noopener noreferrer"
+                  title="Saluran WA Kelurahan Mangga"
                   className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-full border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100/70 text-emerald-900 text-xs sm:text-sm font-semibold transition-colors cursor-pointer min-w-0"
                 >
                   <svg className="w-4 h-4 fill-[#25D366] shrink-0" viewBox="0 0 24 24">
@@ -299,6 +306,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                   href="https://www.instagram.com/kelurahanmangga/"
                   target="_blank"
                   rel="noopener noreferrer"
+                  title="Instagram @kelurahanmangga"
                   className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-full border border-pink-200 bg-pink-50/50 hover:bg-pink-100/70 text-pink-900 text-xs sm:text-sm font-semibold transition-colors cursor-pointer min-w-0"
                 >
                   <svg className="w-4 h-4 fill-pink-600 shrink-0" viewBox="0 0 24 24">
