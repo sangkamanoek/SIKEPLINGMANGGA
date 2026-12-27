@@ -144,21 +144,25 @@ export const AgendaKelurahanBanner: React.FC<AgendaKelurahanBannerProps> = ({
 
   return (
     <>
-      <div className="bg-white text-slate-900 rounded-2xl p-4 shadow-xs border border-slate-200/80 border-l-4 border-l-[#059669] animate-fade-in">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3.5">
+      <div className="bg-white text-slate-900 rounded-2xl p-3.5 sm:p-4 shadow-xs border border-slate-200/80 border-l-4 border-l-[#059669] animate-fade-in overflow-hidden">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           <div className="flex items-start gap-3 flex-1 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#059669] border border-emerald-200 flex items-center justify-center shrink-0">
               <Calendar className="w-5 h-5" />
             </div>
 
-            <div className="space-y-0.5 min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 break-words">
                   Agenda Resmi Kelurahan
                 </span>
-                <span className="text-slate-300">•</span>
-                <span className="text-xs font-semibold text-slate-600 flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-slate-400" /> {currentAgenda.tanggalKegiatan} {currentAgenda.jamKegiatan ? `• ${currentAgenda.jamKegiatan}` : ''}
+                <span className="text-slate-300 hidden sm:inline">•</span>
+                <span className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 break-words">
+                  <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span>
+                    {currentAgenda.tanggalKegiatan}
+                    {currentAgenda.jamKegiatan ? ` • ${currentAgenda.jamKegiatan}` : ''}
+                  </span>
                 </span>
                 {isFinished && (
                   <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold px-2 py-0.5 rounded-full">
@@ -167,72 +171,81 @@ export const AgendaKelurahanBanner: React.FC<AgendaKelurahanBannerProps> = ({
                 )}
               </div>
 
-              <h4 className="font-bold text-sm sm:text-base text-slate-900 tracking-tight truncate">
+              <h4 className="font-bold text-sm sm:text-base text-slate-900 tracking-tight break-words leading-snug line-clamp-2">
                 {currentAgenda.namaKegiatan}
               </h4>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span className="flex items-center gap-1 truncate max-w-xs">
-                  <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" /> {currentAgenda.lokasi}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 break-words">
+                <span className="inline-flex items-start gap-1 break-words min-w-0">
+                  <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                  <span className="break-words">{currentAgenda.lokasi}</span>
                 </span>
-                <span className="text-slate-300">•</span>
-                <span className="text-emerald-700 font-semibold truncate max-w-xs">
+                <span className="text-slate-300 hidden sm:inline">•</span>
+                <span className="text-emerald-700 font-semibold break-words min-w-0">
                   PJ: {currentAgenda.penanggungJawab || currentAgenda.createdByName || 'Kelurahan Mangga'}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end md:self-center shrink-0 flex-wrap">
-            {visibleAgendas.length > 1 && (
-              <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 px-1.5 py-1 rounded-lg text-slate-700">
-                <button
-                  type="button"
-                  onClick={() => setCurrentIndex((prev) => (prev - 1 + visibleAgendas.length) % visibleAgendas.length)}
-                  className="w-6 h-6 bg-white hover:bg-slate-50 border border-slate-200 rounded font-bold flex items-center justify-center text-xs cursor-pointer"
-                >
-                  ‹
-                </button>
-                <span className="text-xs font-bold px-1 font-mono tabular-nums">
-                  {(currentIndex % visibleAgendas.length) + 1} / {visibleAgendas.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCurrentIndex((prev) => (prev + 1) % visibleAgendas.length)}
-                  className="w-6 h-6 bg-white hover:bg-slate-50 border border-slate-200 rounded font-bold flex items-center justify-center text-xs cursor-pointer"
-                >
-                  ›
-                </button>
-              </div>
-            )}
+          <div className="flex items-center justify-between md:justify-end gap-2 w-full md:w-auto pt-2.5 md:pt-0 border-t border-slate-100 md:border-t-0 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 md:flex-none">
+              {visibleAgendas.length > 1 && (
+                <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 px-1 py-1 rounded-lg text-slate-700 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIndex((prev) => (prev - 1 + visibleAgendas.length) % visibleAgendas.length)}
+                    className="w-6 h-6 bg-white hover:bg-slate-50 border border-slate-200 rounded font-bold flex items-center justify-center text-xs cursor-pointer"
+                    aria-label="Agenda sebelumnya"
+                  >
+                    ‹
+                  </button>
+                  <span className="text-[11px] font-bold px-1 font-mono tabular-nums">
+                    {(currentIndex % visibleAgendas.length) + 1}/{visibleAgendas.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIndex((prev) => (prev + 1) % visibleAgendas.length)}
+                    className="w-6 h-6 bg-white hover:bg-slate-50 border border-slate-200 rounded font-bold flex items-center justify-center text-xs cursor-pointer"
+                    aria-label="Agenda berikutnya"
+                  >
+                    ›
+                  </button>
+                </div>
+              )}
 
-            <button
-              type="button"
-              onClick={() => setSelectedDetailAgenda(currentAgenda)}
-              className="h-9 px-3.5 bg-[#059669] hover:bg-[#047857] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1"
-            >
-              <span>Baca Detail Agenda</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDetailAgenda(currentAgenda)}
+                className="flex-1 md:flex-none h-9 px-3 sm:px-3.5 bg-[#059669] hover:bg-[#047857] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 min-w-0"
+              >
+                <span className="truncate">Baca Detail Agenda</span>
+                <ChevronRight className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('open-notif-sound-modal'))}
-              title="Pengaturan Bunyi & Getar HP"
-              className="h-9 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <Volume2 className="w-4 h-4 text-slate-500" />
-              <span className="hidden sm:inline">Bunyi &amp; Getar HP</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('open-notif-sound-modal'))}
+                title="Pengaturan Bunyi & Getar HP"
+                aria-label="Pengaturan Bunyi & Getar HP"
+                className="h-9 w-9 sm:w-auto sm:px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <Volume2 className="w-4 h-4 text-slate-500 shrink-0" />
+                <span className="hidden sm:inline">Bunyi &amp; Getar HP</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setDismissedIds((prev) => [...prev, currentAgenda.id])}
-              className="p-2 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-              title="Tutup Banner"
-            >
-              <X className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setDismissedIds((prev) => [...prev, currentAgenda.id])}
+                className="h-9 w-9 inline-flex items-center justify-center hover:bg-slate-100 border border-slate-200 md:border-transparent rounded-lg text-slate-400 hover:text-slate-700 transition-colors cursor-pointer shrink-0"
+                title="Tutup Banner"
+                aria-label="Tutup Banner"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

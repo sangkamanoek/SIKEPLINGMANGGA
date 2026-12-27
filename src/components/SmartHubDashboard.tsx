@@ -43,12 +43,13 @@ import {
   ChevronDown,
   DownloadCloud,
   MessageSquareWarning,
+  MapPin,
 } from 'lucide-react';
 import { saveReportToFirestore } from '../lib/firestoreService';
 import { fetchAllReports } from '../lib/reportsApi';
 import { optimizeAndCleanBrowserMemory } from '../lib/safeStorage';
 import { pullAllDataFromFirestore } from '../lib/globalSyncService';
-import { UserAccount, LaporanHarianItem, AbsensiApelHarian, isPkkRole } from '../types';
+import { UserAccount, LaporanHarianItem, AbsensiApelHarian, JadwalPoskoItem, isPkkRole } from '../types';
 import { canAccountAccessTab } from '../lib/rolePermissions';
 import { RealtimeSyncStatusPanel } from './RealtimeSyncStatusPanel';
 import { FirestoreIndexModal } from './FirestoreIndexModal';
@@ -85,7 +86,12 @@ import {
 } from '../lib/formatter';
 import { getLocalKunjunganList, subscribeKunjunganWarga } from '../lib/kunjunganService';
 import { getLocalAgendaList, subscribeAgendaFromFirestore } from '../lib/agendaService';
-import { getLocalJadwalPoskoList } from '../lib/jadwalPoskoService';
+import {
+  getLocalJadwalPoskoList,
+  subscribeJadwalPoskoFromFirestore,
+  isKeplingAssignedToPosko,
+  findAssignedPetugasForKepling,
+} from '../lib/jadwalPoskoService';
 import {
   getCachedPembangunanSummary,
   getLocalPembangunanList,
@@ -330,34 +336,69 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
   });
 
   const [menuDataTick, setMenuDataTick] = useState(0);
+  const [jadwalPoskoList, setJadwalPoskoList] = useState<JadwalPoskoItem[]>(() =>
+    getLocalJadwalPoskoList()
+  );
 
-  // Reactive live subscriptions & window events for secondary Firestore collections (agenda, kunjungan, pembangunan, musrenbang)
+  // Reactive live subscriptions & window events for secondary Firestore collections (agenda, kunjungan, pembangunan, musrenbang, jadwal posko)
   useEffect(() => {
     const bump = () => setMenuDataTick((t) => t + 1);
     const unsubAgenda = subscribeAgendaFromFirestore(() => bump());
     const unsubKunjungan = subscribeKunjunganWarga(() => bump());
     const unsubPembangunan = subscribePembangunanSummary(() => bump());
     const unsubMusrenbangLock = subscribeMusrenbangLockStatus((st) => setMusrenbangLock(st));
+    const unsubPosko = canAccountAccessTab(activeAccount.role, 'jadwal_posko')
+      ? subscribeJadwalPoskoFromFirestore((items) => {
+          setJadwalPoskoList(items);
+          bump();
+        })
+      : () => {};
 
     if (canAccountAccessTab(activeAccount.role, 'musrenbang_2027')) {
       fetchMusrenbangLockStatus().then((st) => setMusrenbangLock(st)).catch(() => {});
       fetchAllMusrenbangItems().then((items) => setMusrenbangCount(items.length)).catch(() => {});
     }
 
+    const handlePoskoUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<JadwalPoskoItem[]>).detail;
+      if (Array.isArray(detail)) {
+        setJadwalPoskoList(detail);
+      } else {
+        setJadwalPoskoList(getLocalJadwalPoskoList());
+      }
+      bump();
+    };
+
     window.addEventListener('agenda-data-updated', bump);
     window.addEventListener('kunjungan-data-updated', bump);
     window.addEventListener('pembangunan-data-updated', bump);
+    window.addEventListener('jadwal-posko-updated', handlePoskoUpdated);
 
     return () => {
       unsubAgenda();
       unsubKunjungan();
       unsubPembangunan();
       unsubMusrenbangLock();
+      unsubPosko();
       window.removeEventListener('agenda-data-updated', bump);
       window.removeEventListener('kunjungan-data-updated', bump);
       window.removeEventListener('pembangunan-data-updated', bump);
+      window.removeEventListener('jadwal-posko-updated', handlePoskoUpdated);
     };
   }, [activeAccount.role]);
+
+  // Daftar tugas posko hari ini atau mendatang untuk akun Kepling (belum selesai)
+  const keplingUpcomingPoskos = useMemo(() => {
+    if (!isKepling) return [];
+    const todayIso = getTodayLocalIso();
+    return jadwalPoskoList
+      .filter((p) => {
+        if (!p || p.status === 'SELESAI') return false;
+        if (!p.tanggal || p.tanggal < todayIso) return false;
+        return isKeplingAssignedToPosko(p, activeAccount);
+      })
+      .sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  }, [jadwalPoskoList, isKepling, activeAccount]);
 
   // Subscribe to real-time PBB updates (Firestore, API buffer, LocalStorage, BroadcastChannel)
   useEffect(() => {
@@ -602,16 +643,9 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           return { num: count, label: `${count} Agenda` };
         }
         case 'jadwal_posko': {
-          const allPosko = getLocalJadwalPoskoList();
+          const allPosko = jadwalPoskoList.length > 0 ? jadwalPoskoList : getLocalJadwalPoskoList();
           const count = isKepling
-            ? allPosko.filter((p) =>
-                p.petugasKepling?.some(
-                  (k) =>
-                    (activeAccount.id && k.keplingId === activeAccount.id) ||
-                    (activeAccount.nomorLingkungan &&
-                      Number(k.nomorLingkungan) === Number(activeAccount.nomorLingkungan))
-                )
-              ).length
+            ? allPosko.filter((p) => isKeplingAssignedToPosko(p, activeAccount)).length
             : allPosko.length;
           return {
             num: count,
@@ -710,6 +744,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
     reports,
     pbbSummary,
     spptList,
+    jadwalPoskoList,
     isKepling,
     isAdmin,
     activeAccount,
@@ -1697,6 +1732,99 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           onOpenAgenda={() => onNavigate('agenda')}
         />
       )}
+
+      {/* Kartu Pengingat Ringkas Jadwal Posko & Piket untuk Akun Kepling (Hari Ini / Mendatang) */}
+      {isKepling && keplingUpcomingPoskos.length > 0 && (() => {
+        const todayIso = getTodayLocalIso();
+        const nextPosko = keplingUpcomingPoskos[0];
+        const isToday = nextPosko.tanggal === todayIso;
+        const myEntry = findAssignedPetugasForKepling(nextPosko, activeAccount);
+        const alreadyPresent = myEntry?.statusKehadiran === 'Hadir';
+        const extraCount = keplingUpcomingPoskos.length - 1;
+        const formattedDate = (() => {
+          const [y, m, d] = (nextPosko.tanggal || '').split('-').map(Number);
+          if (!y || !m || !d) return nextPosko.tanggal;
+          return new Date(y, m - 1, d).toLocaleDateString('id-ID', {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          });
+        })();
+
+        return (
+          <div className="bg-white text-slate-900 rounded-2xl p-3.5 sm:p-4 shadow-xs border border-amber-200/90 border-l-4 border-l-amber-500 overflow-hidden animate-fade-in">
+            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 flex-1 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      ✓ Tugas Anda
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                        isToday
+                          ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                          : 'bg-slate-100 text-slate-700 border border-slate-200'
+                      }`}
+                    >
+                      {isToday ? 'Jadwal Hari Ini' : 'Jadwal Mendatang'}
+                    </span>
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                        alreadyPresent
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-rose-50 text-rose-700 border border-rose-200'
+                      }`}
+                    >
+                      {alreadyPresent ? 'Sudah Absen' : 'Belum Absen'}
+                    </span>
+                    {extraCount > 0 && (
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        +{extraCount} jadwal lainnya
+                      </span>
+                    )}
+                  </div>
+
+                  <h4 className="font-bold text-sm sm:text-base text-slate-900 tracking-tight break-words leading-snug line-clamp-2">
+                    {nextPosko.namaPosko}
+                  </h4>
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 break-words">
+                    <span className="inline-flex items-center gap-1 font-semibold text-slate-700 break-words">
+                      <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>
+                        {formattedDate}
+                        {nextPosko.waktuMulai ? ` • ${nextPosko.waktuMulai}` : ''}
+                      </span>
+                    </span>
+                    <span className="text-slate-300 hidden sm:inline">•</span>
+                    <span className="inline-flex items-start gap-1 break-words min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                      <span className="break-words">{nextPosko.lokasiPosko}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 w-full md:w-auto pt-2.5 md:pt-0 border-t border-slate-100 md:border-t-0 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('jadwal_posko')}
+                  className="w-full md:w-auto h-9 px-3.5 bg-[#059669] hover:bg-[#047857] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <span>{alreadyPresent ? 'Lihat Jadwal Posko' : 'Buka & Absen Posko'}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 4 KARTU KPI RINGKASAN EKSEKUTIF LURAH (SUPER ADMIN) — 2x2 ABOVE THE FOLD */}
       {isAdmin && (

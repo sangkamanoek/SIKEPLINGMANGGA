@@ -16,7 +16,11 @@ import {
   triggerDeviceVibration,
 } from '../lib/soundVibrationService';
 import { safeGetLocalStorage, safeSetLocalStorage } from '../lib/safeStorage';
-import { subscribeJadwalPoskoFromFirestore, getLocalJadwalPoskoList } from '../lib/jadwalPoskoService';
+import {
+  subscribeJadwalPoskoFromFirestore,
+  getLocalJadwalPoskoList,
+  findAssignedPetugasForKepling,
+} from '../lib/jadwalPoskoService';
 import { JadwalPoskoItem, PermohonanSurat, AduanWarga } from '../types';
 import {
   subscribePermohonanSurat,
@@ -256,17 +260,14 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
         safeGetLocalStorage<string[]>(`${ALERTED_POSKO_PREFIX}${uid}`, [])
       );
 
-      // Cari posko aktif hari ini di mana Kepling ditugaskan & belum absen
+      // Cari posko aktif di mana Kepling ditugaskan & belum absen
       const myActivePosko = items.find((p) => {
         if (!p || p.status === 'SELESAI') return false;
         if (alertedPosko.has(p.id)) return false;
 
-        const isAssigned = p.petugasKepling?.some(
-          (k) =>
-            (k.keplingId === uid || k.nomorLingkungan === noLing) &&
-            k.statusKehadiran === 'Belum Hadir'
-        );
-        return isAssigned;
+        const userCtx = currentUserRef.current || { id: uid, nomorLingkungan: noLing };
+        const myEntry = findAssignedPetugasForKepling(p, userCtx);
+        return Boolean(myEntry && myEntry.statusKehadiran === 'Belum Hadir');
       });
 
       if (myActivePosko) {

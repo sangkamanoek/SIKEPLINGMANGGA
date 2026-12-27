@@ -609,8 +609,13 @@ export interface MasterPoskoItem {
 
 export interface KeplingPetugasPosko {
   keplingId: string;
+  id?: string;
+  username?: string;
   nomorLingkungan: number;
+  lingkungan?: string;
   namaKepling: string;
+  nama?: string;
+  name?: string;
   telepon?: string;
   statusKehadiran: 'Hadir' | 'Belum Hadir' | 'Izin' | 'Sakit' | 'Tidak Hadir';
   jamHadir?: string; // e.g. "21:10 WIB"
@@ -633,6 +638,7 @@ export interface JadwalPoskoItem {
   penanggungJawab: string; // cth: "Kasi Trantibum" / "Lurah Mangga"
   status: StatusPosko; // 'TERJADWAL' | 'BERLANGSUNG' | 'SELESAI'
   petugasKepling: KeplingPetugasPosko[];
+  petugas?: Array<string | Record<string, any>>;
   createdById: string;
   createdByName: string;
   createdByRole: string;

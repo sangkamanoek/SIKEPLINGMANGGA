@@ -45,7 +45,7 @@ import {
   TargetsCapaianMap,
   MasterPoskoItem,
 } from '../types';
-import { KEPLING_DATA_RESMI } from '../data/keplingList';
+import { KEPLING_ACCOUNTS, KEPLING_DATA_RESMI, getEffectiveProfile } from '../data/keplingList';
 import {
   getLocalJadwalPoskoList,
   fetchJadwalPoskoFromFirestore,
@@ -59,7 +59,13 @@ import {
   subscribeMasterPoskoFromFirestore,
   addMasterPoskoItem,
   toggleMasterPoskoAktif,
+  isKeplingAssignedToPosko as checkKeplingAssignedToPosko,
+  findAssignedPetugasForKepling,
+  isPetugasEntryMatchingKepling,
+  buildKeplingPetugasPayload,
+  parseLingkunganNumber,
 } from '../lib/jadwalPoskoService';
+import { getTodayLocalIso } from '../lib/formatter';
 import { fileToCompressedBase64 } from '../utils/imageCompressor';
 import { KopSuratResmi } from './KopSuratResmi';
 import { printOfficialDocument, downloadPdfDocument } from '../utils/printHelper';
@@ -351,22 +357,23 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
     }
   };
 
-  // Deteksi penugasan aktif untuk Kepling yang sedang login
+  // Deteksi penugasan aktif untuk Kepling yang sedang login (hari ini atau mendatang yang belum absen)
   const myAssignedPoskoToday = useMemo(() => {
     if (!isKepling) return null;
-    const today = new Date().toISOString().split('T')[0];
-    const noLing = currentUser.nomorLingkungan;
-    const uid = currentUser.id;
+    const today = getTodayLocalIso();
+
+    const todayPending = poskoList.find((p) => {
+      if (p.status === 'SELESAI' || p.tanggal !== today) return false;
+      const myEntry = findAssignedPetugasForKepling(p, currentUser);
+      return Boolean(myEntry && myEntry.statusKehadiran === 'Belum Hadir');
+    });
+    if (todayPending) return todayPending;
 
     return (
       poskoList.find((p) => {
-        if (p.status === 'SELESAI') return false;
-        const isAssigned = p.petugasKepling?.some(
-          (k) =>
-            (k.keplingId === uid || k.nomorLingkungan === noLing) &&
-            k.statusKehadiran === 'Belum Hadir'
-        );
-        return isAssigned && p.tanggal === today;
+        if (p.status === 'SELESAI' || p.tanggal < today) return false;
+        const myEntry = findAssignedPetugasForKepling(p, currentUser);
+        return Boolean(myEntry && myEntry.statusKehadiran === 'Belum Hadir');
       }) || null
     );
   }, [poskoList, isKepling, currentUser]);
@@ -377,7 +384,7 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
       notify('Akses Dibatasi: Jadwal Posko hanya dibuat oleh Akun Kasi Trantib dan Akun Lurah.', 'error');
       return;
     }
-    const today = new Date().toISOString().split('T')[0];
+    const today = getTodayLocalIso();
     setEditingItem(null);
     setFormJenis(presetJenis);
 
@@ -522,7 +529,21 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
     setFormArahan(item.arahanTugas || '');
     setFormPenanggungJawab(item.penanggungJawab);
     setFormStatus(item.status);
-    setSelectedKeplingIds(item.petugasKepling?.map((k) => k.keplingId) || []);
+    const resolvedIds = Array.from(
+      new Set(
+        (item.petugasKepling || [])
+          .map((k) => {
+            const no =
+              parseLingkunganNumber(k.nomorLingkungan) ??
+              parseLingkunganNumber(k.lingkungan) ??
+              parseLingkunganNumber(k.keplingId) ??
+              parseLingkunganNumber(k.id);
+            return no ? `kepling_${no}` : k.keplingId;
+          })
+          .filter(Boolean)
+      )
+    );
+    setSelectedKeplingIds(resolvedIds);
     setIsModalOpen(true);
   };
 
@@ -552,25 +573,17 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
 
     setIsSaving(true);
     try {
-      // Petugas Kepling list
+      // Petugas Kepling list dengan identitas akun Kepling lengkap (ID, username, nama efektif, lingkungan)
       const petugasKepling: KeplingPetugasPosko[] = selectedKeplingIds.map((id) => {
-        const no = parseInt(id.replace('kepling_', ''), 10);
-        const dataMaster = KEPLING_DATA_RESMI.find((k) => k.nomor === no);
+        const no = parseLingkunganNumber(id) || 0;
+        const acc = KEPLING_ACCOUNTS.find((a) => a.id === id || a.nomorLingkungan === no);
 
-        // Pertahankan status yang sudah ada jika mengedit
-        const existingPetugas = editingItem?.petugasKepling?.find((k) => k.keplingId === id);
+        // Pertahankan status yang sudah ada jika mengedit (toleran terhadap data lama)
+        const existingPetugas = editingItem?.petugasKepling?.find((k) =>
+          acc ? isPetugasEntryMatchingKepling(k, acc) : k.keplingId === id
+        );
 
-        return {
-          keplingId: id,
-          nomorLingkungan: no,
-          namaKepling: dataMaster?.namaKepling || `Kepling Lingkungan ${no}`,
-          telepon: dataMaster?.telepon || '',
-          statusKehadiran: existingPetugas?.statusKehadiran || 'Belum Hadir',
-          jamHadir: existingPetugas?.jamHadir,
-          fotoKehadiranUrl: existingPetugas?.fotoKehadiranUrl,
-          waktuUploadFoto: existingPetugas?.waktuUploadFoto,
-          catatanSituasi: existingPetugas?.catatanSituasi,
-        };
+        return buildKeplingPetugasPayload(id, existingPetugas);
       });
 
       const now = new Date().toISOString();
@@ -794,11 +807,7 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
 
   // Open Kepling Presence Upload Modal
   const handleOpenUploadKehadiran = (posko: JadwalPoskoItem) => {
-    const noLing = currentUser.nomorLingkungan;
-    const uid = currentUser.id;
-    const myData = posko.petugasKepling?.find(
-      (k) => k.keplingId === uid || k.nomorLingkungan === noLing
-    );
+    const myData = findAssignedPetugasForKepling(posko, currentUser);
 
     const now = new Date();
 
@@ -886,17 +895,13 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
 
     setIsSubmittingKehadiran(true);
     try {
-      const keplingId = currentUser.id.startsWith('kepling_')
-        ? currentUser.id
-        : `kepling_${currentUser.nomorLingkungan}`;
-
       // Jam Kehadiran selalu otomatis mengikuti jam HP Kepling (tidak dapat dimanipulasi manual)
       const finalJamHadir =
         uploadStatusKehadiran === 'Hadir' && fotoCapturedAt
           ? fotoCapturedAt
           : formatDeviceClock(new Date());
 
-      await updateKeplingPoskoKehadiran(poskoForUpload.id, keplingId, {
+      await updateKeplingPoskoKehadiran(poskoForUpload.id, currentUser, {
         statusKehadiran: uploadStatusKehadiran,
         jamHadir: finalJamHadir,
         fotoKehadiranUrl: uploadFotoBase64,
@@ -961,21 +966,13 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
     }
   };
 
-  // Untuk akun Kepling: hanya tampilkan jadwal posko yang menugaskan akun bersangkutan saja
+  // Untuk akun Kepling: tampilkan semua jadwal posko (rutin maupun posko baru) yang menugaskan akun bersangkutan
   const isKeplingAssignedToPosko = useCallback(
     (posko: JadwalPoskoItem): boolean => {
       if (!isKepling) return true;
-      const uid = currentUser.id;
-      const noLing = currentUser.nomorLingkungan;
-      return Boolean(
-        posko.petugasKepling?.some(
-          (k) =>
-            (uid && k.keplingId === uid) ||
-            (noLing && Number(k.nomorLingkungan) === Number(noLing))
-        )
-      );
+      return checkKeplingAssignedToPosko(posko, currentUser);
     },
-    [isKepling, currentUser.id, currentUser.nomorLingkungan]
+    [isKepling, currentUser]
   );
 
   const visiblePoskoList = useMemo(() => {
@@ -1476,19 +1473,10 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
             const totalHadir =
               posko.petugasKepling?.filter((k) => k.statusKehadiran === 'Hadir').length || 0;
 
-            const isCurrentUserAssigned = isKepling && posko.petugasKepling?.some(
-              (k) =>
-                k.keplingId === currentUser.id ||
-                k.nomorLingkungan === currentUser.nomorLingkungan
-            );
-
-            const myKehadiran = isCurrentUserAssigned
-              ? posko.petugasKepling.find(
-                  (k) =>
-                    k.keplingId === currentUser.id ||
-                    k.nomorLingkungan === currentUser.nomorLingkungan
-                )
+            const myKehadiran = isKepling
+              ? findAssignedPetugasForKepling(posko, currentUser)
               : null;
+            const isCurrentUserAssigned = Boolean(myKehadiran);
 
             return (
               <div
@@ -1600,8 +1588,8 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                         </span>
 
                         {isCurrentUserAssigned && (
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300">
-                            👉 Anda Ditugaskan
+                          <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            ✓ Tugas Anda
                           </span>
                         )}
                       </div>
@@ -1723,9 +1711,7 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                       {posko.petugasKepling?.map((petugas) => {
                         const isMe =
-                          isKepling &&
-                          (petugas.keplingId === currentUser.id ||
-                            petugas.nomorLingkungan === currentUser.nomorLingkungan);
+                          isKepling && isPetugasEntryMatchingKepling(petugas, currentUser);
                         const isHadir = petugas.statusKehadiran === 'Hadir';
 
                         return (
@@ -2421,8 +2407,10 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                 </div>
 
                 <div className="max-h-52 overflow-y-auto border border-slate-200 rounded-xl p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-slate-50/50">
-                  {KEPLING_DATA_RESMI.map((k) => {
-                    const id = `kepling_${k.nomor}`;
+                  {KEPLING_ACCOUNTS.map((acc) => {
+                    const effective = getEffectiveProfile(acc);
+                    const no = acc.nomorLingkungan || 0;
+                    const id = acc.id;
                     const checked = selectedKeplingIds.includes(id);
                     const evalInfo =
                       formJenis === 'piket_loket_pelayanan' ? evaluasiByKeplingId.get(id) : undefined;
@@ -2444,9 +2432,9 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                             className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 shrink-0"
                           />
                           <span className="w-6 h-6 rounded-md bg-slate-200 text-slate-800 font-black text-[10px] flex items-center justify-center shrink-0">
-                            {k.nomor}
+                            {no}
                           </span>
-                          <span className="truncate">{k.namaKepling}</span>
+                          <span className="truncate">{effective.nama}</span>
                         </div>
                         {evalInfo && (
                           <div className="flex items-center gap-1 shrink-0">

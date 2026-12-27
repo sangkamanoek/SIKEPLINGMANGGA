@@ -22,7 +22,13 @@ import {
   deleteReportFromIndexedDB,
   saveSingleReportToIndexedDB,
 } from './indexedDbStorage';
-import { JadwalPoskoItem, KeplingPetugasPosko, LaporanHarianItem, MasterPoskoItem } from '../types';
+import {
+  JadwalPoskoItem,
+  KeplingPetugasPosko,
+  LaporanHarianItem,
+  MasterPoskoItem,
+  UserAccount,
+} from '../types';
 import {
   KEPLING_ACCOUNTS,
   KEPLING_DATA_RESMI,
@@ -220,21 +226,464 @@ export const getInitialSampleJadwalPosko = (): JadwalPoskoItem[] => {
   return [itemTrantibum, itemBanjir, itemSampah];
 };
 
+const ROMAN_TO_NUMBER_MAP: Record<string, number> = ROMAN_NUMERALS.reduce(
+  (acc, roman, idx) => {
+    acc[roman.toUpperCase()] = idx + 1;
+    return acc;
+  },
+  {} as Record<string, number>
+);
+
+/**
+ * Normalisasi angka lingkungan dari angka Arab (1..24), string ("Lingkungan 1", "Lk. 4", "kepling_9"),
+ * maupun angka Romawi ("Lingkungan I", "LK XXIV", "IV").
+ */
+export const parseLingkunganNumber = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const n = Math.trunc(value);
+    return n >= 1 && n <= 24 ? n : null;
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  // 1. Angka murni ("1", "09", "24")
+  if (/^\d{1,2}$/.test(trimmed)) {
+    const n = parseInt(trimmed, 10);
+    return n >= 1 && n <= 24 ? n : null;
+  }
+
+  // 2. Pola id/username kepling ("kepling_1", "kepling1", "kepling_iv")
+  const keplingNumMatch = trimmed.match(/^kepling[_\s-]*(\d{1,2})$/i);
+  if (keplingNumMatch) {
+    const n = parseInt(keplingNumMatch[1], 10);
+    return n >= 1 && n <= 24 ? n : null;
+  }
+  const keplingRomanMatch = trimmed.match(/^kepling[_\s-]*([ivx]+)$/i);
+  if (keplingRomanMatch) {
+    const n = ROMAN_TO_NUMBER_MAP[keplingRomanMatch[1].toUpperCase()];
+    if (n) return n;
+  }
+
+  // 3. Pola teks "Lingkungan 12", "Lingk. 12", "Lk. 12", "(LK 12)"
+  const labeledNumMatch = trimmed.match(/(?:lingkungan|lingk\.?|lk\.?)\s*[:#-]?\s*(\d{1,2})\b/i);
+  if (labeledNumMatch) {
+    const n = parseInt(labeledNumMatch[1], 10);
+    return n >= 1 && n <= 24 ? n : null;
+  }
+
+  // 4. Pola teks Romawi "Lingkungan IV", "Lingk. XXIV", "Lk I", "(LK IX)"
+  const labeledRomanMatch = trimmed.match(/(?:lingkungan|lingk\.?|lk\.?)\s*[:#-]?\s*([ivx]+)\b/i);
+  if (labeledRomanMatch) {
+    const n = ROMAN_TO_NUMBER_MAP[labeledRomanMatch[1].toUpperCase()];
+    if (n) return n;
+  }
+
+  // 5. Angka Romawi tunggal ("I".."XXIV")
+  const upperExact = trimmed.toUpperCase();
+  if (ROMAN_TO_NUMBER_MAP[upperExact]) {
+    return ROMAN_TO_NUMBER_MAP[upperExact];
+  }
+
+  // 6. Token Romawi dalam tanda kurung "(IV)"
+  const parenRomanMatch = trimmed.match(/\(([ivx]+)\)/i);
+  if (parenRomanMatch) {
+    const n = ROMAN_TO_NUMBER_MAP[parenRomanMatch[1].toUpperCase()];
+    if (n) return n;
+  }
+
+  return null;
+};
+
+/**
+ * Normalisasi nama petugas/Kepling agar pencocokan toleran terhadap huruf besar/kecil,
+ * spasi ganda, tanda baca, dan akhiran kurung seperti "(LK I)" atau "(Lingkungan 1)".
+ */
+export const normalizeKeplingName = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(?:lingkungan|lingk\.?|lk\.?)\s*(?:\d{1,2}|[ivx]+)\b/gi, ' ')
+    .replace(/[.,;:/\\|_-]+/g, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+const extractKeplingUserSignals = (currentUser: Partial<UserAccount> | null | undefined) => {
+  const idSet = new Set<string>();
+  const nameSet = new Set<string>();
+
+  if (!currentUser) {
+    return { idSet, nameSet, nomorLingkungan: null as number | null };
+  }
+
+  const rawId = typeof currentUser.id === 'string' ? currentUser.id.trim().toLowerCase() : '';
+  const rawUsername =
+    typeof (currentUser as any).username === 'string'
+      ? String((currentUser as any).username).trim().toLowerCase()
+      : '';
+
+  if (rawId) idSet.add(rawId);
+  if (rawUsername) idSet.add(rawUsername);
+  if (Array.isArray(currentUser.aliases)) {
+    currentUser.aliases.forEach((a) => {
+      if (typeof a === 'string' && a.trim()) idSet.add(a.trim().toLowerCase());
+    });
+  }
+
+  const nomorLingkungan =
+    parseLingkunganNumber(currentUser.nomorLingkungan) ??
+    parseLingkunganNumber(currentUser.lingkungan) ??
+    parseLingkunganNumber(currentUser.id) ??
+    parseLingkunganNumber((currentUser as any).username);
+
+  if (nomorLingkungan) {
+    const roman = ROMAN_NUMERALS[nomorLingkungan - 1];
+    idSet.add(`kepling_${nomorLingkungan}`);
+    idSet.add(`kepling${nomorLingkungan}`);
+    if (roman) {
+      idSet.add(`kepling_${roman.toLowerCase()}`);
+    }
+  }
+
+  const pushName = (val: unknown) => {
+    const norm = normalizeKeplingName(val);
+    if (norm) nameSet.add(norm);
+  };
+
+  pushName(currentUser.nama);
+  pushName(currentUser.namaLengkap);
+  pushName((currentUser as any).name);
+
+  // Sertakan nama efektif/resmi Kepling pada nomor lingkungan tersebut agar tetap cocok meski ada pembaruan nama
+  if (nomorLingkungan) {
+    const acc = KEPLING_ACCOUNTS.find((a) => a.nomorLingkungan === nomorLingkungan);
+    if (acc) {
+      const effective = getEffectiveProfile(acc);
+      pushName(effective.nama);
+      pushName(acc.nama);
+    }
+    const resmi = KEPLING_DATA_RESMI.find((k) => k.nomor === nomorLingkungan);
+    if (resmi) {
+      pushName(resmi.namaKepling);
+    }
+  }
+
+  return { idSet, nameSet, nomorLingkungan };
+};
+
+/**
+ * Cek apakah satu entri petugas (bisa berupa string nama/lingkungan atau objek KeplingPetugasPosko/legacy)
+ * merujuk pada akun Kepling yang sedang login.
+ */
+export const isPetugasEntryMatchingKepling = (
+  entry: unknown,
+  currentUser: Partial<UserAccount> | null | undefined
+): boolean => {
+  if (!entry || !currentUser) return false;
+
+  const { idSet, nameSet, nomorLingkungan } = extractKeplingUserSignals(currentUser);
+
+  if (typeof entry === 'string') {
+    const raw = entry.trim();
+    if (!raw) return false;
+    const lower = raw.toLowerCase();
+    if (idSet.has(lower)) return true;
+
+    const entryLing = parseLingkunganNumber(raw);
+    if (nomorLingkungan && entryLing && entryLing === nomorLingkungan) return true;
+
+    const entryNormName = normalizeKeplingName(raw);
+    if (entryNormName) {
+      for (const targetName of nameSet) {
+        if (
+          entryNormName === targetName ||
+          (entryNormName.length >= 5 && targetName.length >= 5 &&
+            (entryNormName.includes(targetName) || targetName.includes(entryNormName)))
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  if (typeof entry === 'object') {
+    const obj = entry as Record<string, any>;
+
+    // a. Cocokkan ID / keplingId / username jika ada
+    const entryIds = [obj.keplingId, obj.id, obj.username]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim().toLowerCase());
+    if (entryIds.some((eid) => idSet.has(eid))) {
+      return true;
+    }
+
+    // b. Cocokkan nama (namaKepling / nama / name) setelah normalisasi
+    const entryNames = [obj.namaKepling, obj.nama, obj.name]
+      .map((v) => normalizeKeplingName(v))
+      .filter(Boolean);
+    for (const en of entryNames) {
+      for (const targetName of nameSet) {
+        if (
+          en === targetName ||
+          (en.length >= 5 && targetName.length >= 5 &&
+            (en.includes(targetName) || targetName.includes(en)))
+        ) {
+          return true;
+        }
+      }
+    }
+
+    // c. Cocokkan nomorLingkungan / lingkungan (angka Arab & Romawi)
+    const entryLing =
+      parseLingkunganNumber(obj.nomorLingkungan) ??
+      parseLingkunganNumber(obj.lingkungan) ??
+      parseLingkunganNumber(obj.keplingId) ??
+      parseLingkunganNumber(obj.id) ??
+      parseLingkunganNumber(obj.username) ??
+      parseLingkunganNumber(obj.namaKepling) ??
+      parseLingkunganNumber(obj.nama) ??
+      parseLingkunganNumber(obj.name);
+
+    if (nomorLingkungan && entryLing && entryLing === nomorLingkungan) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Bangun objek petugas posko lengkap dari akun resmi Kepling (terhubung ke user_accounts/profil aktif)
+ * tanpa nilai undefined.
+ */
+export const buildKeplingPetugasPayload = (
+  keplingIdOrNomor: string | number,
+  existingPetugas?: Partial<KeplingPetugasPosko> | null
+): KeplingPetugasPosko => {
+  const no =
+    parseLingkunganNumber(keplingIdOrNomor) ??
+    parseLingkunganNumber(existingPetugas?.nomorLingkungan) ??
+    parseLingkunganNumber(existingPetugas?.lingkungan) ??
+    parseLingkunganNumber(existingPetugas?.keplingId) ??
+    0;
+
+  const acc = no > 0 ? KEPLING_ACCOUNTS.find((a) => a.nomorLingkungan === no) : undefined;
+  const effective = acc ? getEffectiveProfile(acc) : undefined;
+  const dataMaster = no > 0 ? KEPLING_DATA_RESMI.find((k) => k.nomor === no) : undefined;
+  const roman = no > 0 ? ROMAN_NUMERALS[no - 1] : '';
+
+  const resolvedId =
+    acc?.id ||
+    (no > 0 ? `kepling_${no}` : String(keplingIdOrNomor || existingPetugas?.keplingId || 'kepling_0'));
+  const resolvedNama =
+    effective?.nama ||
+    dataMaster?.namaKepling ||
+    existingPetugas?.namaKepling ||
+    existingPetugas?.nama ||
+    existingPetugas?.name ||
+    (no > 0 ? `Kepling Lingkungan ${no}` : 'Petugas Kepling');
+  const resolvedLingkungan =
+    acc?.lingkungan ||
+    (roman ? `Lingkungan ${roman}` : existingPetugas?.lingkungan || (no > 0 ? `Lingkungan ${no}` : ''));
+  const resolvedTelepon =
+    effective?.telepon || dataMaster?.telepon || existingPetugas?.telepon || '';
+
+  const payload: KeplingPetugasPosko = {
+    keplingId: resolvedId,
+    id: resolvedId,
+    username: resolvedId,
+    nomorLingkungan: no,
+    lingkungan: resolvedLingkungan,
+    namaKepling: resolvedNama,
+    nama: resolvedNama,
+    telepon: resolvedTelepon,
+    statusKehadiran: existingPetugas?.statusKehadiran || 'Belum Hadir',
+  };
+
+  if (existingPetugas?.jamHadir) payload.jamHadir = existingPetugas.jamHadir;
+  if (existingPetugas?.fotoKehadiranUrl) payload.fotoKehadiranUrl = existingPetugas.fotoKehadiranUrl;
+  if (existingPetugas?.waktuUploadFoto) payload.waktuUploadFoto = existingPetugas.waktuUploadFoto;
+  if (existingPetugas?.catatanSituasi !== undefined && existingPetugas.catatanSituasi !== '') {
+    payload.catatanSituasi = existingPetugas.catatanSituasi;
+  }
+  if (existingPetugas?.verifikasiAdminStatus) {
+    payload.verifikasiAdminStatus = existingPetugas.verifikasiAdminStatus;
+  }
+  if (existingPetugas?.diverifikasiAdminOleh) {
+    payload.diverifikasiAdminOleh = existingPetugas.diverifikasiAdminOleh;
+  }
+  if (existingPetugas?.diverifikasiAdminAt) {
+    payload.diverifikasiAdminAt = existingPetugas.diverifikasiAdminAt;
+  }
+
+  return payload;
+};
+
+const normalizePetugasEntryForRead = (
+  raw: unknown,
+  fallbackIndex: number
+): KeplingPetugasPosko | null => {
+  if (!raw) return null;
+
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const lingFromText = parseLingkunganNumber(trimmed);
+    const normName = normalizeKeplingName(trimmed);
+    let matchedAcc = lingFromText
+      ? KEPLING_ACCOUNTS.find((a) => a.nomorLingkungan === lingFromText)
+      : undefined;
+
+    if (!matchedAcc && normName) {
+      matchedAcc = KEPLING_ACCOUNTS.find((a) => {
+        const effName = normalizeKeplingName(getEffectiveProfile(a).nama);
+        const baseName = normalizeKeplingName(a.nama);
+        return (
+          effName === normName ||
+          baseName === normName ||
+          (normName.length >= 5 && (effName.includes(normName) || normName.includes(effName)))
+        );
+      });
+    }
+
+    if (matchedAcc) {
+      return buildKeplingPetugasPayload(matchedAcc.id);
+    }
+
+    const no = lingFromText || 0;
+    const roman = no > 0 ? ROMAN_NUMERALS[no - 1] : '';
+    return {
+      keplingId: no > 0 ? `kepling_${no}` : `petugas_${fallbackIndex + 1}`,
+      id: no > 0 ? `kepling_${no}` : `petugas_${fallbackIndex + 1}`,
+      nomorLingkungan: no,
+      lingkungan: roman ? `Lingkungan ${roman}` : '',
+      namaKepling: trimmed,
+      nama: trimmed,
+      statusKehadiran: 'Belum Hadir',
+    };
+  }
+
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, any>;
+    const no =
+      parseLingkunganNumber(obj.nomorLingkungan) ??
+      parseLingkunganNumber(obj.lingkungan) ??
+      parseLingkunganNumber(obj.keplingId) ??
+      parseLingkunganNumber(obj.id) ??
+      parseLingkunganNumber(obj.username) ??
+      parseLingkunganNumber(obj.namaKepling) ??
+      parseLingkunganNumber(obj.nama) ??
+      parseLingkunganNumber(obj.name) ??
+      0;
+    const roman = no > 0 ? ROMAN_NUMERALS[no - 1] : '';
+    const resolvedId =
+      (typeof obj.keplingId === 'string' && obj.keplingId.trim()) ||
+      (typeof obj.id === 'string' && obj.id.trim()) ||
+      (typeof obj.username === 'string' && obj.username.trim()) ||
+      (no > 0 ? `kepling_${no}` : `petugas_${fallbackIndex + 1}`);
+    const resolvedNama =
+      (typeof obj.namaKepling === 'string' && obj.namaKepling.trim()) ||
+      (typeof obj.nama === 'string' && obj.nama.trim()) ||
+      (typeof obj.name === 'string' && obj.name.trim()) ||
+      (no > 0 ? KEPLING_DATA_RESMI.find((k) => k.nomor === no)?.namaKepling : '') ||
+      `Kepling Lingkungan ${no || fallbackIndex + 1}`;
+    const validStatuses = ['Hadir', 'Belum Hadir', 'Izin', 'Sakit', 'Tidak Hadir'];
+    const statusKehadiran = validStatuses.includes(obj.statusKehadiran)
+      ? obj.statusKehadiran
+      : 'Belum Hadir';
+
+    return {
+      ...(obj as KeplingPetugasPosko),
+      keplingId: resolvedId,
+      id: (typeof obj.id === 'string' && obj.id.trim()) || resolvedId,
+      username: (typeof obj.username === 'string' && obj.username.trim()) || resolvedId,
+      nomorLingkungan: no,
+      lingkungan:
+        (typeof obj.lingkungan === 'string' && obj.lingkungan.trim()) ||
+        (roman ? `Lingkungan ${roman}` : ''),
+      namaKepling: resolvedNama,
+      nama: (typeof obj.nama === 'string' && obj.nama.trim()) || resolvedNama,
+      statusKehadiran,
+    };
+  }
+
+  return null;
+};
+
+/**
+ * Temukan entri petugas yang sesuai dengan akun Kepling pada jadwal posko (mendukung format baru & lama).
+ */
+export const findAssignedPetugasForKepling = (
+  jadwal: JadwalPoskoItem | null | undefined,
+  currentUser: Partial<UserAccount> | null | undefined
+): KeplingPetugasPosko | null => {
+  if (!jadwal || !currentUser) return null;
+
+  if (Array.isArray(jadwal.petugasKepling)) {
+    const matched = jadwal.petugasKepling.find((entry) =>
+      isPetugasEntryMatchingKepling(entry, currentUser)
+    );
+    if (matched) return matched;
+  }
+
+  if (Array.isArray(jadwal.petugas)) {
+    const idx = jadwal.petugas.findIndex((entry) =>
+      isPetugasEntryMatchingKepling(entry, currentUser)
+    );
+    if (idx >= 0) {
+      return normalizePetugasEntryForRead(jadwal.petugas[idx], idx);
+    }
+  }
+
+  return null;
+};
+
+/**
+ * Helper bersama: cek apakah akun Kepling ditugaskan pada jadwal posko tertentu.
+ */
+export const isKeplingAssignedToPosko = (
+  jadwal: JadwalPoskoItem | null | undefined,
+  currentUser: Partial<UserAccount> | null | undefined
+): boolean => {
+  return Boolean(findAssignedPetugasForKepling(jadwal, currentUser));
+};
+
 const normalizeOfficialPoskoLocations = (items: JadwalPoskoItem[]): JadwalPoskoItem[] => {
   return items.map((item) => {
+    let next = item;
+
     if (
-      item.jenisPosko === 'posko_trantibum' &&
-      item.lokasiPosko === 'Kantor Kelurahan Mangga & Patroli Mobile Wilayah'
+      next.jenisPosko === 'posko_trantibum' &&
+      next.lokasiPosko === 'Kantor Kelurahan Mangga & Patroli Mobile Wilayah'
     ) {
-      return { ...item, lokasiPosko: 'Kantor Lurah' };
-    }
-    if (
-      item.jenisPosko === 'posko_banjir' &&
-      item.lokasiPosko === 'Pos Pantau Siaga Banjir & Titik Rawan Genangan Air Kelurahan Mangga'
+      next = { ...next, lokasiPosko: 'Kantor Lurah' };
+    } else if (
+      next.jenisPosko === 'posko_banjir' &&
+      next.lokasiPosko === 'Pos Pantau Siaga Banjir & Titik Rawan Genangan Air Kelurahan Mangga'
     ) {
-      return { ...item, lokasiPosko: 'Taman Segitiga Lk. 9' };
+      next = { ...next, lokasiPosko: 'Taman Segitiga Lk. 9' };
     }
-    return item;
+
+    // Normalisasi baca in-memory untuk dokumen lama / variasi struktur petugas tanpa mengubah Firestore
+    const rawPetugasSource =
+      Array.isArray(next.petugasKepling) && next.petugasKepling.length > 0
+        ? next.petugasKepling
+        : Array.isArray((next as any).petugas)
+        ? (next as any).petugas
+        : [];
+
+    const normalizedPetugas = rawPetugasSource
+      .map((entry: unknown, idx: number) => normalizePetugasEntryForRead(entry, idx))
+      .filter((p: KeplingPetugasPosko | null): p is KeplingPetugasPosko => Boolean(p));
+
+    if (normalizedPetugas !== next.petugasKepling) {
+      next = { ...next, petugasKepling: normalizedPetugas };
+    }
+
+    return next;
   });
 };
 
@@ -652,7 +1101,7 @@ export const isKeplingPoskoDutyScored = (
  */
 export const updateKeplingPoskoKehadiran = async (
   poskoId: string,
-  keplingId: string,
+  keplingIdOrUser: string | Partial<UserAccount>,
   payload: {
     statusKehadiran: 'Hadir' | 'Belum Hadir' | 'Izin' | 'Sakit' | 'Tidak Hadir';
     jamHadir?: string;
@@ -669,10 +1118,18 @@ export const updateKeplingPoskoKehadiran = async (
   const now = new Date().toISOString();
   const deviceWibTime = formatDeviceClockWib(new Date());
 
+  const targetUser: Partial<UserAccount> =
+    typeof keplingIdOrUser === 'string'
+      ? {
+          id: keplingIdOrUser,
+          nomorLingkungan: parseLingkunganNumber(keplingIdOrUser) || undefined,
+        }
+      : keplingIdOrUser;
+
   let updatedTargetPetugas: KeplingPetugasPosko | undefined;
 
-  const updatedPetugas = posko.petugasKepling.map((k) => {
-    if (k.keplingId === keplingId || String(k.nomorLingkungan) === keplingId.replace('kepling_', '')) {
+  const updatedPetugas = (posko.petugasKepling || []).map((k) => {
+    if (isPetugasEntryMatchingKepling(k, targetUser)) {
       const nextVerifStatus =
         payload.verifikasiAdminStatus === null
           ? undefined
