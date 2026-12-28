@@ -362,6 +362,65 @@ export const syncAbsensiAgendaHadirToLaporanHarian = async (
   };
 };
 
+const EMPTY_AGENDA_MEDIA_OR_GPS_KEYS = new Set([
+  'foto',
+  'fotoUrl',
+  'fotoSelfie',
+  'fotoAbsen',
+  'fotoAbsensi',
+  'fotoKehadiran',
+  'fotoKehadiranUrl',
+  'fotoApel',
+  'fotoKegiatan',
+  'dokumentasiFoto',
+  'photo',
+  'photoUrl',
+  'selfie',
+  'selfieUrl',
+  'buktiFoto',
+  'lampiranFoto',
+  'gps',
+  'lokasiGps',
+  'koordinat',
+  'lat',
+  'lng',
+  'latitude',
+  'longitude',
+  'accuracy',
+]);
+
+const sanitizeAgendaAbsensiPayload = <T>(input: T): T => {
+  if (input === null || input === undefined) return input;
+  if (Array.isArray(input)) {
+    return input
+      .filter((item) => item !== undefined)
+      .map((item) =>
+        typeof item === 'object' && item !== null ? sanitizeAgendaAbsensiPayload(item) : item
+      ) as unknown as T;
+  }
+  if (typeof input !== 'object') return input;
+
+  const result: Record<string, any> = {};
+  for (const [key, rawVal] of Object.entries(input as Record<string, any>)) {
+    if (rawVal === undefined) continue;
+    if (EMPTY_AGENDA_MEDIA_OR_GPS_KEYS.has(key)) {
+      if (
+        rawVal === null ||
+        (typeof rawVal === 'string' && rawVal.trim() === '') ||
+        (Array.isArray(rawVal) && rawVal.length === 0)
+      ) {
+        continue;
+      }
+    }
+    if (rawVal !== null && typeof rawVal === 'object') {
+      result[key] = sanitizeAgendaAbsensiPayload(rawVal);
+    } else {
+      result[key] = rawVal;
+    }
+  }
+  return result as T;
+};
+
 export const saveAbsensiAgendaRecord = async (
   record: AbsensiAgendaKepling
 ): Promise<{
@@ -374,17 +433,40 @@ export const saveAbsensiAgendaRecord = async (
 }> => {
   const current = getLocalAbsensiAgendaList();
   const nowIso = new Date().toISOString();
-  const targetId = record.id || `abs_${record.agendaId}`;
+  const cleanAgendaId = String(record.agendaId || '').trim().slice(0, 100);
+  const targetId = String(record.id || `abs_${cleanAgendaId}`).trim().slice(0, 120);
   const previousRecord = current.find((x) => x.id === targetId);
 
-  const payload: AbsensiAgendaKepling = {
-    ...record,
+  const sanitizedEntries: Record<string, AbsensiKeplingEntry> = {};
+  Object.entries(record.entries || {}).forEach(([kId, entry]) => {
+    if (!entry) return;
+    sanitizedEntries[kId] = sanitizeAgendaAbsensiPayload({
+      keplingId: entry.keplingId || kId,
+      nomorLingkungan: Number(entry.nomorLingkungan || 0),
+      namaKepling: String(entry.namaKepling || '').trim(),
+      jabatan: String(entry.jabatan || '').trim(),
+      status: entry.status || 'Hadir',
+      catatan: typeof entry.catatan === 'string' ? entry.catatan : '',
+    });
+  });
+
+  const payload: AbsensiAgendaKepling = sanitizeAgendaAbsensiPayload({
     id: targetId,
-    namaKegiatan: String(record.namaKegiatan || '').slice(0, 300),
-    tanggalKegiatan: String(record.tanggalKegiatan || '').slice(0, 20),
-    createdAt: record.createdAt || nowIso,
+    agendaId: cleanAgendaId,
+    namaKegiatan: String(record.namaKegiatan || 'Agenda Kelurahan').trim().slice(0, 300) || 'Agenda Kelurahan',
+    tanggalKegiatan: String(record.tanggalKegiatan || '').trim().slice(0, 20),
+    jamKegiatan: typeof record.jamKegiatan === 'string' ? record.jamKegiatan.trim() : '',
+    lokasi: typeof record.lokasi === 'string' ? record.lokasi.trim() : '',
+    entries: sanitizedEntries,
+    diinputOlehNama: String(record.diinputOlehNama || '').trim() || 'Admin Kelurahan',
+    diinputOlehRole: String(record.diinputOlehRole || '').trim() || 'super_admin',
+    createdAt: previousRecord?.createdAt || record.createdAt || nowIso,
     updatedAt: nowIso,
-  };
+  });
+
+  const cleaned = cleanFirestoreData(payload);
+  // Tulis ke Firestore terlebih dahulu agar error asli Firestore langsung tertangkap di UI
+  const res = await resilientSetDoc(ABSENSI_COLLECTION, payload.id, cleaned, { merge: true });
 
   const exists = Boolean(previousRecord);
   const updated = exists
@@ -396,18 +478,14 @@ export const saveAbsensiAgendaRecord = async (
     window.dispatchEvent(new CustomEvent('absensi-agenda-updated'));
   }
 
-  const cleaned = cleanFirestoreData(payload);
-  const [res, syncStats] = await Promise.all([
-    resilientSetDoc(ABSENSI_COLLECTION, payload.id, cleaned, { merge: true }),
-    syncAbsensiAgendaHadirToLaporanHarian(payload, previousRecord).catch(() => ({
-      syncedHadir: 0,
-      syncedIzin: 0,
-      syncedTidakHadir: 0,
-      syncedSakit: 0,
-      totalSynced: 0,
-      removedNonHadir: 0,
-    })),
-  ]);
+  const syncStats = await syncAbsensiAgendaHadirToLaporanHarian(payload, previousRecord).catch(() => ({
+    syncedHadir: 0,
+    syncedIzin: 0,
+    syncedTidakHadir: 0,
+    syncedSakit: 0,
+    totalSynced: 0,
+    removedNonHadir: 0,
+  }));
 
   return {
     ok: res.synced || res.queued,

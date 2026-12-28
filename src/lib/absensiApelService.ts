@@ -1,4 +1,13 @@
-import { collection, getDocs, getDocsFromServer, query, onSnapshot } from 'firebase/firestore';
+import {
+  collection,
+  deleteField,
+  doc,
+  getDocs,
+  getDocsFromServer,
+  onSnapshot,
+  query,
+  updateDoc,
+} from 'firebase/firestore';
 
 import {
   db,
@@ -411,6 +420,79 @@ export const syncAbsensiApelToLaporanHarian = async (
   };
 };
 
+const EMPTY_MEDIA_OR_GPS_KEYS = new Set([
+  'foto',
+  'fotoUrl',
+  'fotoSelfie',
+  'fotoAbsen',
+  'fotoAbsensi',
+  'fotoKehadiran',
+  'fotoKehadiranUrl',
+  'fotoApel',
+  'fotoKegiatan',
+  'dokumentasiFoto',
+  'photo',
+  'photoUrl',
+  'selfie',
+  'selfieUrl',
+  'buktiFoto',
+  'lampiranFoto',
+  'gps',
+  'lokasiGps',
+  'koordinat',
+  'lat',
+  'lng',
+  'latitude',
+  'longitude',
+  'accuracy',
+]);
+
+/**
+ * Bersihkan payload absensi secara rekursif:
+ * - Hapus seluruh key bernilai `undefined`
+ * - Hapus key foto / GPS yang bernilai `undefined`, `null`, string kosong, atau array kosong
+ * agar simpan absensi langsung oleh Lurah tanpa foto selalu valid di Firestore.
+ */
+export const sanitizeAbsensiFirestorePayload = <T>(input: T): T => {
+  if (input === null || input === undefined) return input;
+  if (Array.isArray(input)) {
+    return input
+      .filter((item) => item !== undefined)
+      .map((item) => (typeof item === 'object' && item !== null ? sanitizeAbsensiFirestorePayload(item) : item)) as unknown as T;
+  }
+  if (typeof input !== 'object') return input;
+
+  const result: Record<string, any> = {};
+  for (const [key, rawVal] of Object.entries(input as Record<string, any>)) {
+    if (rawVal === undefined) continue;
+    if (EMPTY_MEDIA_OR_GPS_KEYS.has(key)) {
+      if (
+        rawVal === null ||
+        (typeof rawVal === 'string' && rawVal.trim() === '') ||
+        (Array.isArray(rawVal) && rawVal.length === 0)
+      ) {
+        continue;
+      }
+    }
+    if (rawVal !== null && typeof rawVal === 'object') {
+      result[key] = sanitizeAbsensiFirestorePayload(rawVal);
+    } else {
+      result[key] = rawVal;
+    }
+  }
+  return result as T;
+};
+
+export const formatFirestoreErrorDetail = (err: any, fallback: string): string => {
+  const code = typeof err?.code === 'string' && err.code.trim() ? err.code.trim() : '';
+  const rawMessage =
+    typeof err?.message === 'string' && err.message.trim() ? err.message.trim() : fallback;
+  if (code && !rawMessage.includes(code)) {
+    return `[${code}] ${rawMessage}`;
+  }
+  return rawMessage || fallback;
+};
+
 export const saveAbsensiApelRecord = async (
   record: AbsensiApelHarian
 ): Promise<{
@@ -424,23 +506,43 @@ export const saveAbsensiApelRecord = async (
 }> => {
   const current = getLocalAbsensiApelList();
   const nowIso = new Date().toISOString();
-  const targetId = record.id || `apel_${record.tanggal}`;
-  const existing = current.find((x) => x.id === targetId || x.tanggal === record.tanggal);
+  const cleanTanggal = String(record.tanggal || '').trim().slice(0, 20);
+  const targetId = String(record.id || `apel_${cleanTanggal}`).trim().slice(0, 120);
+  const existing = current.find((x) => x.id === targetId || x.tanggal === cleanTanggal);
 
-  const payload: AbsensiApelHarian = {
-    ...record,
+  const sanitizedEntries: Record<string, AbsensiApelEntry> = {};
+  Object.entries(record.entries || {}).forEach(([kId, entry]) => {
+    if (!entry) return;
+    sanitizedEntries[kId] = sanitizeAbsensiFirestorePayload({
+      keplingId: entry.keplingId || kId,
+      nomorLingkungan: Number(entry.nomorLingkungan || 0),
+      namaKepling: String(entry.namaKepling || '').trim(),
+      jabatan: String(entry.jabatan || '').trim(),
+      status: entry.status || 'Hadir',
+      jamHadir: typeof entry.jamHadir === 'string' ? entry.jamHadir : '',
+      catatan: typeof entry.catatan === 'string' ? entry.catatan : '',
+    });
+  });
+
+  const payload: AbsensiApelHarian = sanitizeAbsensiFirestorePayload({
     id: targetId,
-    tanggal: String(record.tanggal || '').slice(0, 20),
-    waktuApel: record.waktuApel || '07.30 - 08.00 WIB',
-    lokasi: record.lokasi || 'Halaman Kantor Lurah Mangga',
+    tanggal: cleanTanggal,
+    waktuApel: (record.waktuApel || '').trim() || '07.30 - 08.00 WIB',
+    lokasi: (record.lokasi || '').trim() || 'Halaman Kantor Lurah Mangga',
+    entries: sanitizedEntries,
+    diinputOlehNama: String(record.diinputOlehNama || '').trim() || 'Admin Kelurahan',
+    diinputOlehRole: String(record.diinputOlehRole || '').trim() || 'super_admin',
     createdAt: existing?.createdAt || record.createdAt || nowIso,
     updatedAt: nowIso,
-  };
+  });
+
+  const cleaned = cleanFirestoreData(payload);
+  // Tulis ke Firestore terlebih dahulu agar error asli dari Firestore langsung tertangkap di catch UI
+  const res = await resilientSetDoc(APEL_PAGI_COLLECTION, payload.id, cleaned, { merge: true });
 
   const updated = existing
     ? current.map((x) => (x.id === payload.id ? payload : x))
     : [payload, ...current];
-
   updated.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
   memoryAbsensiApelList = updated;
 
@@ -448,22 +550,226 @@ export const saveAbsensiApelRecord = async (
     window.dispatchEvent(new CustomEvent('absensi-apel-updated'));
   }
 
-  const cleaned = cleanFirestoreData(payload);
-  const [res, syncStats] = await Promise.all([
-    resilientSetDoc(APEL_PAGI_COLLECTION, payload.id, cleaned, { merge: true }),
-    syncAbsensiApelToLaporanHarian(payload).catch(() => ({
-      syncedHadir: 0,
-      syncedTerlambat: 0,
-      syncedIzin: 0,
-      syncedSakit: 0,
-      syncedAlpa: 0,
-      totalSynced: 0,
-    })),
-  ]);
+  const syncStats = await syncAbsensiApelToLaporanHarian(payload).catch(() => ({
+    syncedHadir: 0,
+    syncedTerlambat: 0,
+    syncedIzin: 0,
+    syncedSakit: 0,
+    syncedAlpa: 0,
+    totalSynced: 0,
+  }));
 
   return {
     ok: res.synced || res.queued,
     ...syncStats,
+  };
+};
+
+// =========================================================================
+// PEMBERSIHAN FOTO ABSENSI LAMA (KHUSUS LURAH / SUPER_ADMIN)
+// Hanya menghapus field foto via updateDoc + deleteField(); dokumen riwayat & skor utuh 100%
+// =========================================================================
+
+const PHOTO_FIELD_EXACT_LOWER = new Set([
+  'foto',
+  'fotourl',
+  'fotoselfie',
+  'fotoabsen',
+  'fotoabsensi',
+  'fotokehadiran',
+  'fotokehadiranurl',
+  'fotoapel',
+  'fotokegiatan',
+  'dokumentasifoto',
+  'photo',
+  'photourl',
+  'selfie',
+  'selfieurl',
+  'image',
+  'imageurl',
+  'buktifoto',
+  'lampiranfoto',
+]);
+
+const isPhotoFieldName = (key: string): boolean => {
+  const lower = key.trim().toLowerCase();
+  if (!lower) return false;
+  if (lower.startsWith('jumlah') || lower.startsWith('total') || lower.startsWith('count')) {
+    return false;
+  }
+  if (PHOTO_FIELD_EXACT_LOWER.has(lower)) return true;
+  return (
+    lower.includes('foto') ||
+    lower.includes('selfie') ||
+    lower.includes('photo')
+  );
+};
+
+const hasActualPhotoValue = (val: unknown): boolean => {
+  if (val === null || val === undefined) return false;
+  if (typeof val === 'string') return val.trim().length > 0;
+  if (Array.isArray(val)) return val.length > 0;
+  if (typeof val === 'object') return Object.keys(val as Record<string, unknown>).length > 0;
+  return false;
+};
+
+export interface OldAttendancePhotoDocTarget {
+  collectionName: 'absensi_apel_pagi' | 'absensi_agenda_kepling';
+  docId: string;
+  fieldPathsToDelete: string[];
+  photoCountInDoc: number;
+  detectedFieldNames: string[];
+  needsIdBackfill: boolean;
+}
+
+export interface OldAttendancePhotoScanResult {
+  targets: OldAttendancePhotoDocTarget[];
+  totalDocsScanned: number;
+  apelDocsWithPhoto: number;
+  agendaDocsWithPhoto: number;
+  totalPhotoFields: number;
+  uniqueFieldNames: string[];
+}
+
+export const scanOldAbsensiPhotos = async (): Promise<OldAttendancePhotoScanResult> => {
+  if (!db) {
+    throw Object.assign(new Error('Koneksi Cloud Firestore belum tersedia.'), {
+      code: 'firestore-unavailable',
+    });
+  }
+
+  const collectionsToScan: Array<'absensi_apel_pagi' | 'absensi_agenda_kepling'> = [
+    APEL_PAGI_COLLECTION,
+    'absensi_agenda_kepling',
+  ];
+
+  const targets: OldAttendancePhotoDocTarget[] = [];
+  let totalDocsScanned = 0;
+  let apelDocsWithPhoto = 0;
+  let agendaDocsWithPhoto = 0;
+  let totalPhotoFields = 0;
+  const fieldNameSet = new Set<string>();
+
+  for (const colName of collectionsToScan) {
+    const snap = await getDocs(collection(db, colName));
+    snap.forEach((docSnap) => {
+      totalDocsScanned += 1;
+      const data = (docSnap.data() || {}) as Record<string, any>;
+      const fieldPaths: string[] = [];
+      const docFieldNames = new Set<string>();
+      let photoCountInDoc = 0;
+
+      // 1. Cek field foto tingkat atas dokumen
+      Object.entries(data).forEach(([key, val]) => {
+        if (isPhotoFieldName(key) && hasActualPhotoValue(val)) {
+          fieldPaths.push(key);
+          docFieldNames.add(key);
+          fieldNameSet.add(key);
+          photoCountInDoc += Array.isArray(val) ? Math.max(1, val.length) : 1;
+        }
+      });
+
+      // 2. Cek field foto di dalam map `entries.{keplingId}` (jika ada)
+      if (data.entries && typeof data.entries === 'object' && !Array.isArray(data.entries)) {
+        Object.entries(data.entries as Record<string, any>).forEach(([entryKey, entryVal]) => {
+          if (!entryVal || typeof entryVal !== 'object' || Array.isArray(entryVal)) return;
+          // Hindari key yang mengandung titik agar dot-notation Firestore aman
+          if (entryKey.includes('.')) return;
+          Object.entries(entryVal as Record<string, any>).forEach(([subKey, subVal]) => {
+            if (isPhotoFieldName(subKey) && hasActualPhotoValue(subVal)) {
+              fieldPaths.push(`entries.${entryKey}.${subKey}`);
+              docFieldNames.add(`entries.*.${subKey}`);
+              fieldNameSet.add(subKey);
+              photoCountInDoc += Array.isArray(subVal) ? Math.max(1, subVal.length) : 1;
+            }
+          });
+        });
+      }
+
+      if (fieldPaths.length > 0) {
+        targets.push({
+          collectionName: colName,
+          docId: docSnap.id,
+          fieldPathsToDelete: fieldPaths,
+          photoCountInDoc,
+          detectedFieldNames: Array.from(docFieldNames),
+          needsIdBackfill: typeof data.id !== 'string' || data.id.trim().length === 0,
+        });
+        totalPhotoFields += photoCountInDoc;
+        if (colName === APEL_PAGI_COLLECTION) apelDocsWithPhoto += 1;
+        else agendaDocsWithPhoto += 1;
+      }
+    });
+  }
+
+  return {
+    targets,
+    totalDocsScanned,
+    apelDocsWithPhoto,
+    agendaDocsWithPhoto,
+    totalPhotoFields,
+    uniqueFieldNames: Array.from(fieldNameSet),
+  };
+};
+
+export interface CleanOldAbsensiPhotosResult {
+  totalTargets: number;
+  cleanedDocs: number;
+  cleanedPhotoFields: number;
+  failedDocs: Array<{ collectionName: string; docId: string; error: string }>;
+}
+
+/**
+ * Hapus HANYA field foto pada dokumen yang dipilih secara bertahap (sequential)
+ * menggunakan updateDoc + deleteField(). Dokumen kehadiran, nama, tanggal, status, dan skor tetap utuh 100%.
+ */
+export const cleanOldAbsensiPhotos = async (
+  targets: OldAttendancePhotoDocTarget[],
+  onProgress?: (current: number, total: number, currentTarget: OldAttendancePhotoDocTarget) => void
+): Promise<CleanOldAbsensiPhotosResult> => {
+  if (!db) {
+    throw Object.assign(new Error('Koneksi Cloud Firestore belum tersedia.'), {
+      code: 'firestore-unavailable',
+    });
+  }
+
+  let cleanedDocs = 0;
+  let cleanedPhotoFields = 0;
+  const failedDocs: Array<{ collectionName: string; docId: string; error: string }> = [];
+  const total = targets.length;
+
+  for (let i = 0; i < total; i++) {
+    const target = targets[i];
+    if (onProgress) {
+      onProgress(i + 1, total, target);
+    }
+
+    try {
+      const updatePayload: Record<string, any> = {};
+      target.fieldPathsToDelete.forEach((path) => {
+        updatePayload[path] = deleteField();
+      });
+      if (target.needsIdBackfill) {
+        updatePayload.id = target.docId;
+      }
+
+      await updateDoc(doc(db, target.collectionName, target.docId), updatePayload);
+      cleanedDocs += 1;
+      cleanedPhotoFields += target.photoCountInDoc;
+    } catch (err: any) {
+      failedDocs.push({
+        collectionName: target.collectionName,
+        docId: target.docId,
+        error: formatFirestoreErrorDetail(err, 'Gagal menghapus field foto pada dokumen absensi.'),
+      });
+    }
+  }
+
+  return {
+    totalTargets: total,
+    cleanedDocs,
+    cleanedPhotoFields,
+    failedDocs,
   };
 };
 

@@ -1,16 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
+  CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   FileSpreadsheet,
   FileText,
+  ImageOff,
+  Loader2,
   Lock,
   MapPin,
   Printer,
   RefreshCw,
   Save,
   Search,
+  ShieldCheck,
   Sun,
   UserCheck,
   Users,
@@ -47,13 +53,18 @@ import {
   toIsoDate,
 } from '../lib/absensiAgendaService';
 import {
+  CleanOldAbsensiPhotosResult,
+  OldAttendancePhotoScanResult,
   STATUS_APEL_OPTIONS,
   buildMergedApelEntries,
+  cleanOldAbsensiPhotos,
   exportAbsensiApelToExcel,
   fetchAbsensiApelFromFirestore,
+  formatFirestoreErrorDetail,
   getApelStatusScore,
   getLocalAbsensiApelList,
   saveAbsensiApelRecord,
+  scanOldAbsensiPhotos,
   subscribeAbsensiApelFromFirestore,
 } from '../lib/absensiApelService';
 import { KopSuratResmi } from './KopSuratResmi';
@@ -116,6 +127,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
   onShowToast,
   onGoToAgendaTab,
 }) => {
+  const isSuperAdmin = currentUser?.role === 'super_admin';
   const canAccessAgendaAbsensi =
     currentUser?.role === 'super_admin' || currentUser?.role === 'sekretaris';
   const canAccessApelAbsensi =
@@ -159,6 +171,24 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
   const [searchKepling, setSearchKepling] = useState<string>('');
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [saveErrorDetail, setSaveErrorDetail] = useState<string | null>(null);
+
+  // Header Aksi dropdown & Pembersihan Foto Absen Lama (Khusus Lurah / super_admin)
+  const [isActionsMenuOpen, setIsActionsMenuOpen] = useState<boolean>(false);
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const [photoCleanupStep, setPhotoCleanupStep] = useState<
+    'idle' | 'scanning' | 'confirm' | 'cleaning' | 'done' | 'error'
+  >('idle');
+  const [photoScanResult, setPhotoScanResult] =
+    useState<OldAttendancePhotoScanResult | null>(null);
+  const [photoCleanupProgress, setPhotoCleanupProgress] = useState<{
+    current: number;
+    total: number;
+    currentLabel: string;
+  } | null>(null);
+  const [photoCleanupResult, setPhotoCleanupResult] =
+    useState<CleanOldAbsensiPhotosResult | null>(null);
+  const [photoCleanupError, setPhotoCleanupError] = useState<string | null>(null);
 
   // Preview & Cetak PDF Modal State
   const [isPdfPreviewOpen, setIsPdfPreviewOpen] = useState<boolean>(false);
@@ -172,6 +202,27 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
   const notify = (msg: string, type: 'success' | 'error' | 'info' = 'info') => {
     if (onShowToast) onShowToast(msg, type);
   };
+
+  useEffect(() => {
+    if (!isActionsMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        actionsMenuRef.current &&
+        !actionsMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsActionsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsActionsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isActionsMenuOpen]);
 
   useEffect(() => {
     if (!canAccessAgendaAbsensi && absensiModule === 'agenda') {
@@ -603,6 +654,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
       return;
     }
     setIsSavingApel(true);
+    setSaveErrorDetail(null);
     try {
       const nowIso = new Date().toISOString();
       const record: AbsensiApelHarian = {
@@ -623,8 +675,14 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
         `Absensi Apel Pagi (${formatHariTanggalIndonesia(apelDate)}) disimpan & tercatat ke Laporan Harian! Hadir (${saveResult.syncedHadir}), Telat (${saveResult.syncedTerlambat}), Izin (${saveResult.syncedIzin}), Sakit (${saveResult.syncedSakit}), Alpa (${saveResult.syncedAlpa}).`,
         'success'
       );
-    } catch {
-      notify('Gagal menyimpan absensi Apel Pagi ke Firestore.', 'error');
+    } catch (err: any) {
+      console.error('[AbsensiApel] Gagal menyimpan absensi Apel Pagi:', err);
+      const detail = formatFirestoreErrorDetail(
+        err,
+        'Gagal menyimpan absensi Apel Pagi ke Firestore.'
+      );
+      setSaveErrorDetail(`Gagal menyimpan Absensi Apel Pagi: ${detail}`);
+      notify(`Gagal menyimpan absensi Apel Pagi: ${detail}`, 'error');
     } finally {
       setIsSavingApel(false);
     }
@@ -678,6 +736,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     }
 
     setIsSaving(true);
+    setSaveErrorDetail(null);
     try {
       const nowIso = new Date().toISOString();
       const record: AbsensiAgendaKepling = {
@@ -703,8 +762,14 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
         }.`,
         'success'
       );
-    } catch {
-      notify('Gagal menyimpan daftar hadir ke Cloud Firestore.', 'error');
+    } catch (err: any) {
+      console.error('[AbsensiAgenda] Gagal menyimpan daftar hadir agenda:', err);
+      const detail = formatFirestoreErrorDetail(
+        err,
+        'Gagal menyimpan daftar hadir ke Cloud Firestore.'
+      );
+      setSaveErrorDetail(`Gagal menyimpan Daftar Hadir Agenda: ${detail}`);
+      notify(`Gagal menyimpan daftar hadir: ${detail}`, 'error');
     } finally {
       setIsSaving(false);
     }
@@ -712,6 +777,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
 
   const handleSyncAll = async () => {
     setIsSyncing(true);
+    setSaveErrorDetail(null);
     try {
       const tasks: Promise<any>[] = [fetchAbsensiApelFromFirestore().then(setApelList)];
       if (canAccessAgendaAbsensi) {
@@ -720,11 +786,112 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
       }
       await Promise.all(tasks);
       notify('Data Apel Pagi & Absensi Kepala Lingkungan berhasil disinkronkan!', 'success');
-    } catch {
-      notify('Gagal menyinkronkan data dari Firestore.', 'error');
+    } catch (err: any) {
+      console.error('[Absensi] Gagal sinkronisasi data Firestore:', err);
+      const detail = formatFirestoreErrorDetail(
+        err,
+        'Gagal menyinkronkan data dari Firestore.'
+      );
+      setSaveErrorDetail(`Gagal menyinkronkan data: ${detail}`);
+      notify(`Gagal menyinkronkan data: ${detail}`, 'error');
     } finally {
       setIsSyncing(false);
     }
+  };
+
+  const handleStartScanOldPhotos = async () => {
+    if (!isSuperAdmin) return;
+    setIsActionsMenuOpen(false);
+    setPhotoScanResult(null);
+    setPhotoCleanupProgress(null);
+    setPhotoCleanupResult(null);
+    setPhotoCleanupError(null);
+    setPhotoCleanupStep('scanning');
+
+    try {
+      const result = await scanOldAbsensiPhotos();
+      setPhotoScanResult(result);
+      setPhotoCleanupStep('confirm');
+    } catch (err: any) {
+      console.error('[Absensi] Gagal memindai foto absen lama:', err);
+      const detail = formatFirestoreErrorDetail(
+        err,
+        'Gagal memindai data foto absensi lama di Firestore.'
+      );
+      setPhotoCleanupError(detail);
+      setPhotoCleanupStep('error');
+      notify(`Gagal memindai foto absen lama: ${detail}`, 'error');
+    }
+  };
+
+  const handleConfirmCleanOldPhotos = async () => {
+    if (!isSuperAdmin || !photoScanResult || photoScanResult.targets.length === 0) return;
+
+    setPhotoCleanupStep('cleaning');
+    setPhotoCleanupError(null);
+    setPhotoCleanupProgress({
+      current: 0,
+      total: photoScanResult.targets.length,
+      currentLabel: 'Menyiapkan pembersihan...',
+    });
+
+    try {
+      const result = await cleanOldAbsensiPhotos(
+        photoScanResult.targets,
+        (current, total, target) => {
+          setPhotoCleanupProgress({
+            current,
+            total,
+            currentLabel: `${target.collectionName} / ${target.docId}`,
+          });
+        }
+      );
+
+      setPhotoCleanupResult(result);
+      setPhotoCleanupStep('done');
+
+      // Muat ulang daftar lokal dari Firestore setelah pembersihan
+      try {
+        const [freshApel, freshAgenda] = await Promise.all([
+          fetchAbsensiApelFromFirestore(),
+          fetchAbsensiAgendaFromFirestore(),
+        ]);
+        setApelList(freshApel);
+        setAbsensiList(freshAgenda);
+      } catch {
+        // Abaikan error refresh pasca-cleanup; hasil cleanup tetap akurat
+      }
+
+      if (result.failedDocs.length === 0) {
+        notify(
+          `Selesai! ${result.cleanedPhotoFields} foto absen lama berhasil dihapus.`,
+          'success'
+        );
+      } else {
+        notify(
+          `Selesai dengan catatan: ${result.cleanedPhotoFields} foto berhasil dihapus, ${result.failedDocs.length} dokumen gagal diperbarui.`,
+          'error'
+        );
+      }
+    } catch (err: any) {
+      console.error('[Absensi] Gagal membersihkan foto absen lama:', err);
+      const detail = formatFirestoreErrorDetail(
+        err,
+        'Gagal menghapus foto absensi lama di Firestore.'
+      );
+      setPhotoCleanupError(detail);
+      setPhotoCleanupStep('error');
+      notify(`Gagal membersihkan foto absen lama: ${detail}`, 'error');
+    }
+  };
+
+  const handleClosePhotoCleanupModal = () => {
+    if (photoCleanupStep === 'scanning' || photoCleanupStep === 'cleaning') return;
+    setPhotoCleanupStep('idle');
+    setPhotoScanResult(null);
+    setPhotoCleanupProgress(null);
+    setPhotoCleanupResult(null);
+    setPhotoCleanupError(null);
   };
 
   const handleOpenAgendaForEdit = (agenda: AgendaKelurahanItem) => {
@@ -930,11 +1097,11 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
             <button
               type="button"
               onClick={() => setIsPdfPreviewOpen(true)}
-              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-colors shadow-md cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-colors shadow-md cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-4 h-4 shrink-0" />
               <span>
@@ -942,27 +1109,106 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-300 shrink-0" />
-              <span>Ekspor Excel</span>
-            </button>
+            <div className="relative" ref={actionsMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsActionsMenuOpen((prev) => !prev)}
+                aria-expanded={isActionsMenuOpen}
+                aria-haspopup="menu"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>Aksi</span>
+                <ChevronDown
+                  className={`w-4 h-4 shrink-0 transition-transform ${
+                    isActionsMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
 
-            <button
-              type="button"
-              onClick={handleSyncAll}
-              disabled={isSyncing}
-              title="Sinkronkan Data Apel Pagi, Agenda & Absensi dengan Firestore"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`w-4 h-4 shrink-0 ${isSyncing ? 'animate-spin text-emerald-400' : ''}`} />
-              <span className="sm:hidden">Sinkron</span>
-            </button>
+              {isActionsMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-64 rounded-xl bg-white text-slate-800 shadow-xl border border-slate-200 py-1.5 z-40"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      handleExportExcel();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Ekspor Excel (.xlsx)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={isSyncing}
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      handleSyncAll();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 text-sky-600 shrink-0 ${
+                        isSyncing ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan Data Firestore'}</span>
+                  </button>
+
+                  {isSuperAdmin && (
+                    <>
+                      <div className="my-1.5 border-t border-slate-100" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleStartScanOldPhotos}
+                        className="w-full flex items-start gap-2.5 px-3.5 py-2.5 text-left text-xs font-bold text-amber-800 hover:bg-amber-50 transition-colors cursor-pointer"
+                      >
+                        <ImageOff className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span className="leading-snug">
+                          <span className="block">Bersihkan Foto Absen Lama</span>
+                          <span className="block text-[10px] font-medium text-slate-500 mt-0.5">
+                            Khusus Lurah • Riwayat & skor tetap aman
+                          </span>
+                        </span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
+
+        {saveErrorDetail && (
+          <div className="rounded-xl border border-rose-400/50 bg-rose-950/70 px-3.5 py-2.5 text-rose-100 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-xs font-black text-rose-200">
+                  Detail Error Firestore
+                </p>
+                <p className="text-xs font-mono text-rose-100 break-words mt-0.5">
+                  {saveErrorDetail}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSaveErrorDetail(null)}
+              aria-label="Tutup pesan error"
+              className="p-1 rounded-lg hover:bg-rose-800/60 text-rose-200 shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Module Switcher Tabs (Apel Pagi vs Agenda Kelurahan) */}
         <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800">
@@ -2704,6 +2950,308 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL PEMBERSIHAN FOTO ABSEN LAMA (KHUSUS LURAH / SUPER_ADMIN)    */}
+      {/* ================================================================= */}
+      {isSuperAdmin && photoCleanupStep !== 'idle' && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={handleClosePhotoCleanupModal}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header Modal */}
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center shrink-0">
+                  <ImageOff className="w-5 h-5 text-amber-300" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black tracking-tight">
+                    Bersihkan Foto Absen Lama
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    Hapus field foto saja • Riwayat kehadiran & skor tetap utuh 100%
+                  </p>
+                </div>
+              </div>
+              {photoCleanupStep !== 'scanning' && photoCleanupStep !== 'cleaning' && (
+                <button
+                  type="button"
+                  onClick={handleClosePhotoCleanupModal}
+                  aria-label="Tutup modal"
+                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Body Modal */}
+            <div className="p-5 space-y-4">
+              {photoCleanupStep === 'scanning' && (
+                <div className="py-6 flex flex-col items-center text-center gap-3">
+                  <Loader2 className="w-9 h-9 text-amber-600 animate-spin" />
+                  <div>
+                    <p className="text-sm font-bold text-slate-800">
+                      Memindai data absensi di Firestore...
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Memeriksa koleksi{' '}
+                      <span className="font-mono text-slate-700">absensi_apel_pagi</span> dan{' '}
+                      <span className="font-mono text-slate-700">absensi_agenda_kepling</span>.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {photoCleanupStep === 'confirm' && photoScanResult && (
+                <>
+                  {photoScanResult.targets.length === 0 ? (
+                    <div className="space-y-4">
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex items-start gap-3">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="text-xs text-emerald-900 space-y-1">
+                          <p className="font-black text-sm">
+                            Tidak ditemukan foto absen lama.
+                          </p>
+                          <p>
+                            Dari {photoScanResult.totalDocsScanned} dokumen yang dipindai,
+                            seluruh data absensi Apel Pagi dan Agenda Kepling sudah bersih
+                            dari file foto.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={handleClosePhotoCleanupModal}
+                          className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Tutup
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3">
+                        <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                        <p className="text-xs sm:text-sm font-bold text-amber-950 leading-relaxed">
+                          Ditemukan {photoScanResult.targets.length} data absen berisi foto.
+                          Hanya file foto yang akan dihapus; riwayat kehadiran & skor Kepling
+                          tetap aman. Lanjutkan?
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2 text-xs text-slate-700">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">Total dokumen dipindai</span>
+                          <span className="font-bold text-slate-900">
+                            {photoScanResult.totalDocsScanned} dokumen
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">Absensi Apel Pagi berisi foto</span>
+                          <span className="font-bold text-slate-900">
+                            {photoScanResult.apelDocsWithPhoto} dokumen
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">Absensi Agenda berisi foto</span>
+                          <span className="font-bold text-slate-900">
+                            {photoScanResult.agendaDocsWithPhoto} dokumen
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+                          <span className="text-slate-500">Total field foto terdeteksi</span>
+                          <span className="font-black text-amber-700">
+                            {photoScanResult.totalPhotoFields} foto
+                          </span>
+                        </div>
+                        {photoScanResult.uniqueFieldNames.length > 0 && (
+                          <div className="pt-1 text-[11px] text-slate-500">
+                            Field dihapus:{' '}
+                            <span className="font-mono text-slate-700">
+                              {photoScanResult.uniqueFieldNames.join(', ')}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 flex items-center gap-2 text-[11px] font-semibold text-emerald-800">
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          Menggunakan updateDoc + deleteField(): nama, tanggal, status hadir,
+                          dan skor capaian Kepling tidak akan berubah.
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleClosePhotoCleanupModal}
+                          className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleConfirmCleanOldPhotos}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-sm cursor-pointer"
+                        >
+                          <ImageOff className="w-4 h-4" />
+                          <span>Lanjutkan Hapus Foto</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {photoCleanupStep === 'cleaning' && photoCleanupProgress && (
+                <div className="py-4 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-black text-slate-900">
+                      <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0" />
+                      <span>
+                        Menghapus {photoCleanupProgress.current}/{photoCleanupProgress.total}...
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-slate-600">
+                      {photoCleanupProgress.total > 0
+                        ? Math.round(
+                            (photoCleanupProgress.current / photoCleanupProgress.total) * 100
+                          )
+                        : 0}
+                      %
+                    </span>
+                  </div>
+
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-amber-500 transition-all duration-200 rounded-full"
+                      style={{
+                        width: `${
+                          photoCleanupProgress.total > 0
+                            ? Math.min(
+                                100,
+                                Math.round(
+                                  (photoCleanupProgress.current / photoCleanupProgress.total) *
+                                    100
+                                )
+                              )
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+
+                  <p className="text-[11px] font-mono text-slate-500 truncate">
+                    Memproses: {photoCleanupProgress.currentLabel}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Mohon tunggu dan jangan tutup halaman sampai pembersihan selesai.
+                  </p>
+                </div>
+              )}
+
+              {photoCleanupStep === 'done' && photoCleanupResult && (
+                <div className="space-y-4">
+                  <div
+                    className={`rounded-xl border p-4 flex items-start gap-3 ${
+                      photoCleanupResult.failedDocs.length === 0
+                        ? 'border-emerald-200 bg-emerald-50'
+                        : 'border-amber-200 bg-amber-50'
+                    }`}
+                  >
+                    <CheckCircle2
+                      className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        photoCleanupResult.failedDocs.length === 0
+                          ? 'text-emerald-600'
+                          : 'text-amber-600'
+                      }`}
+                    />
+                    <div className="space-y-1">
+                      <p className="text-sm font-black text-slate-900">
+                        Selesai! {photoCleanupResult.cleanedPhotoFields} foto absen lama
+                        berhasil dihapus.
+                      </p>
+                      <p className="text-xs text-slate-700">
+                        {photoCleanupResult.cleanedDocs} dari {photoCleanupResult.totalTargets}{' '}
+                        dokumen absensi berhasil dibersihkan. Seluruh riwayat kehadiran dan
+                        skor Kepling tetap aman 100%.
+                      </p>
+                    </div>
+                  </div>
+
+                  {photoCleanupResult.failedDocs.length > 0 && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 space-y-1.5">
+                      <p className="text-xs font-black text-rose-800">
+                        {photoCleanupResult.failedDocs.length} dokumen gagal diperbarui:
+                      </p>
+                      <div className="max-h-36 overflow-y-auto space-y-1">
+                        {photoCleanupResult.failedDocs.map((f, idx) => (
+                          <p
+                            key={`${f.collectionName}_${f.docId}_${idx}`}
+                            className="text-[11px] font-mono text-rose-700 break-words"
+                          >
+                            • {f.collectionName}/{f.docId}: {f.error}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleClosePhotoCleanupModal}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                    >
+                      Selesai
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {photoCleanupStep === 'error' && (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 flex items-start gap-3">
+                    <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-sm font-black text-rose-900">
+                        Proses pembersihan tidak dapat dilanjutkan
+                      </p>
+                      <p className="text-xs font-mono text-rose-800 break-words">
+                        {photoCleanupError || 'Terjadi kesalahan saat menghubungi Firestore.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={handleClosePhotoCleanupModal}
+                      className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleStartScanOldPhotos}
+                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Coba Pindai Ulang
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
