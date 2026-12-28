@@ -1,13 +1,13 @@
 /**
  * api/public-galeri.js
  * Vercel Serverless Function untuk daftar publik Galeri Kegiatan Kelurahan Mangga.
- * Mengambil maksimal 12 dokumen terbaru per koleksi dari 3 koleksi Firestore:
- *   - kegiatan_kelurahan
- *   - realisasi_pembangunan
- *   - pkk_posyandu_reports
+ * Mengambil dokumen terbaru dari 3 koleksi Firestore:
+ *   - kegiatan_kelurahan (maks. 12 item)
+ *   - realisasi_pembangunan (limit 50 item, maks. 2 foto bagian Selesai)
+ *   - pkk_posyandu_reports (maks. 12 item)
  * Menggunakan REST API Firestore (Project ID & Database ID sama dengan api/umkm-og.js),
  * menyaring kata "rapat", dan hanya mengirim metadata + 1 foto sampul pertama (`coverFoto`)
- * serta `jumlahFoto` agar payload tetap sangat ringan (< 2 MB) dan cepat dari Edge Cache Vercel.
+ * serta `jumlahFoto` agar payload tetap ringan dan jauh di bawah batas 4.5 MB Vercel.
  */
 
 const PROJECT_ID = 'gen-lang-client-0584022510';
@@ -15,10 +15,33 @@ const DATABASE_ID = 'ai-studio-remixlaporankegi-ffd5ab59-6cbc-4b0f-aaed-d527ab34
 const DOCUMENTS_BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
 
 const MAX_ITEMS_PER_COLLECTION = 12;
+const MAX_PEMBANGUNAN_ITEMS = 50;
 const FIRESTORE_FETCH_LIMIT = 24;
-const FIRESTORE_TIMEOUT_MS = 8000;
+const PEMBANGUNAN_FETCH_LIMIT = 50;
+const FIRESTORE_TIMEOUT_MS = 8500;
 const MAX_KEGIATAN_PHOTOS = 6;
-const MAX_RESPONSE_BYTES = 1850000; // Margin aman < 2 MB (jauh di bawah batas 4.5 MB Vercel)
+const MAX_PUBLIC_PEMBANGUNAN_PHOTOS = 2;
+const MAX_RESPONSE_BYTES = 2600000; // Margin aman < 2.6 MB (jauh di bawah batas 4.5 MB Vercel)
+
+// Hanya tarik field metadata + foto Selesai (+ fallback 1 foto Proses/Sebelum) agar query 50 proyek cepat & ringan
+const PEMBANGUNAN_SELECT_FIELDS = [
+  'namaProyek',
+  'jenisPembangunan',
+  'kategori',
+  'statusRealisasi',
+  'lingkunganNomor',
+  'lokasiDetail',
+  'volumeRealisasi',
+  'keterangan',
+  'tanggalSelesai',
+  'tanggalMulai',
+  'createdAt',
+  'updatedAt',
+  'fotoSesudahList',
+  'fotoSesudahUrl',
+  'fotoProsesUrl',
+  'fotoSebelumUrl',
+];
 
 const PUBLIC_EXCLUDE_RAPAT_REGEX = /\brapat\b/i;
 
@@ -95,11 +118,16 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = FIRESTORE_TIMEOUT
   }
 }
 
-async function runCollectionQuery(collectionName, orderField, limitCount) {
+async function runCollectionQuery(collectionName, orderField, limitCount, selectFields) {
   const structuredQuery = {
     from: [{ collectionId: collectionName }],
     limit: limitCount,
   };
+  if (Array.isArray(selectFields) && selectFields.length > 0) {
+    structuredQuery.select = {
+      fields: selectFields.map((fieldPath) => ({ fieldPath })),
+    };
+  }
   if (orderField) {
     structuredQuery.orderBy = [
       {
@@ -127,10 +155,21 @@ async function runCollectionQuery(collectionName, orderField, limitCount) {
   return rows.map((row) => parseFirestoreDoc(row && row.document)).filter(Boolean);
 }
 
-async function fetchLatestDocs(collectionName, primaryOrderField, fallbackOrderField) {
+async function fetchLatestDocs(
+  collectionName,
+  primaryOrderField,
+  fallbackOrderField,
+  fetchLimit = FIRESTORE_FETCH_LIMIT,
+  selectFields = null
+) {
   // 1. Primary: runQuery ordered by primaryOrderField DESC
   try {
-    const primaryDocs = await runCollectionQuery(collectionName, primaryOrderField, FIRESTORE_FETCH_LIMIT);
+    const primaryDocs = await runCollectionQuery(
+      collectionName,
+      primaryOrderField,
+      fetchLimit,
+      selectFields
+    );
     if (primaryDocs.length > 0) return primaryDocs;
   } catch {
     // Lanjut ke fallback order field
@@ -139,7 +178,12 @@ async function fetchLatestDocs(collectionName, primaryOrderField, fallbackOrderF
   // 2. Fallback: runQuery ordered by fallbackOrderField DESC
   if (fallbackOrderField && fallbackOrderField !== primaryOrderField) {
     try {
-      const secondaryDocs = await runCollectionQuery(collectionName, fallbackOrderField, FIRESTORE_FETCH_LIMIT);
+      const secondaryDocs = await runCollectionQuery(
+        collectionName,
+        fallbackOrderField,
+        fetchLimit,
+        selectFields
+      );
       if (secondaryDocs.length > 0) return secondaryDocs;
     } catch {
       // Lanjut ke unordered runQuery
@@ -148,15 +192,19 @@ async function fetchLatestDocs(collectionName, primaryOrderField, fallbackOrderF
 
   // 3. Fallback: unordered runQuery
   try {
-    const unorderedDocs = await runCollectionQuery(collectionName, '', FIRESTORE_FETCH_LIMIT);
+    const unorderedDocs = await runCollectionQuery(collectionName, '', fetchLimit, selectFields);
     if (unorderedDocs.length > 0) return unorderedDocs;
   } catch {
     // Lanjut ke GET list fallback
   }
 
-  // 4. Fallback terakhir: GET koleksi langsung
+  // 4. Fallback terakhir: GET koleksi langsung (dengan field mask bila tersedia)
+  const maskParams =
+    Array.isArray(selectFields) && selectFields.length > 0
+      ? `&${selectFields.map((f) => `mask.fieldPaths=${encodeURIComponent(f)}`).join('&')}`
+      : '';
   const resp = await fetchWithTimeout(
-    `${DOCUMENTS_BASE_URL}/${encodeURIComponent(collectionName)}?pageSize=${FIRESTORE_FETCH_LIMIT}`,
+    `${DOCUMENTS_BASE_URL}/${encodeURIComponent(collectionName)}?pageSize=${fetchLimit}${maskParams}`,
     { headers: { Accept: 'application/json' } }
   );
   if (!resp.ok) {
@@ -370,19 +418,41 @@ function normalizeKelurahanDoc(raw) {
   };
 }
 
+function extractPublicPembangunanPhotos(raw) {
+  // 1. Prioritas utama galeri publik: maksimal 2 foto dari bagian Selesai (Sesudah)
+  const sesudahCandidates = [];
+  if (Array.isArray(raw.fotoSesudahList)) {
+    sesudahCandidates.push(...raw.fotoSesudahList.map(extractPhotoObjUrl));
+  }
+  sesudahCandidates.push(extractPhotoObjUrl(raw.fotoSesudahUrl));
+
+  const sesudahPhotos = collectUniquePhotos(sesudahCandidates).slice(
+    0,
+    MAX_PUBLIC_PEMBANGUNAN_PHOTOS
+  );
+  if (sesudahPhotos.length > 0) {
+    return sesudahPhotos;
+  }
+
+  // 2. Fallback aman jika proyek belum memiliki foto Selesai: maks. 2 foto Proses / Sebelum
+  const fallbackCandidates = [];
+  if (Array.isArray(raw.fotoProsesList)) {
+    fallbackCandidates.push(...raw.fotoProsesList.map(extractPhotoObjUrl));
+  }
+  fallbackCandidates.push(extractPhotoObjUrl(raw.fotoProsesUrl));
+  if (Array.isArray(raw.fotoSebelumList)) {
+    fallbackCandidates.push(...raw.fotoSebelumList.map(extractPhotoObjUrl));
+  }
+  fallbackCandidates.push(extractPhotoObjUrl(raw.fotoSebelumUrl));
+
+  return collectUniquePhotos(fallbackCandidates).slice(0, MAX_PUBLIC_PEMBANGUNAN_PHOTOS);
+}
+
 function normalizePembangunanDoc(raw) {
   const docId = raw.docId;
   if (containsRapatKeyword(raw.namaProyek, raw.jenisPembangunan, raw.kategori)) return null;
 
-  const candidates = [];
-  if (Array.isArray(raw.fotoSesudahList)) candidates.push(...raw.fotoSesudahList);
-  candidates.push(raw.fotoSesudahUrl);
-  if (Array.isArray(raw.fotoProsesList)) candidates.push(...raw.fotoProsesList);
-  candidates.push(raw.fotoProsesUrl);
-  if (Array.isArray(raw.fotoSebelumList)) candidates.push(...raw.fotoSebelumList);
-  candidates.push(raw.fotoSebelumUrl);
-
-  const photos = collectUniquePhotos(candidates);
+  const photos = extractPublicPembangunanPhotos(raw);
   if (photos.length === 0) return null;
 
   const { raw: rawDate, timestampMs } = resolveBestDate([
@@ -546,9 +616,15 @@ export default async function handler(req, res) {
   }
 
   const [kelRes, pbRes, posRes] = await Promise.allSettled([
-    fetchLatestDocs('kegiatan_kelurahan', 'tanggal', 'createdAt'),
-    fetchLatestDocs('realisasi_pembangunan', 'createdAt', 'updatedAt'),
-    fetchLatestDocs('pkk_posyandu_reports', 'tanggal', 'createdAt'),
+    fetchLatestDocs('kegiatan_kelurahan', 'tanggal', 'createdAt', FIRESTORE_FETCH_LIMIT),
+    fetchLatestDocs(
+      'realisasi_pembangunan',
+      'createdAt',
+      'updatedAt',
+      PEMBANGUNAN_FETCH_LIMIT,
+      PEMBANGUNAN_SELECT_FIELDS
+    ),
+    fetchLatestDocs('pkk_posyandu_reports', 'tanggal', 'createdAt', FIRESTORE_FETCH_LIMIT),
   ]);
 
   let succeededCount = 0;
@@ -564,7 +640,7 @@ export default async function handler(req, res) {
   if (pbRes.status === 'fulfilled') {
     succeededCount += 1;
     const normalized = pbRes.value.map(normalizePembangunanDoc).filter(Boolean);
-    pembangunanItems.push(...sortNewestFirst(normalized).slice(0, MAX_ITEMS_PER_COLLECTION));
+    pembangunanItems.push(...sortNewestFirst(normalized).slice(0, MAX_PEMBANGUNAN_ITEMS));
   }
 
   const posyanduItems = [];
@@ -596,9 +672,9 @@ export default async function handler(req, res) {
     ok: true,
     generatedAt: new Date().toISOString(),
     counts: {
-      kelurahan: kelurahanItems.length,
-      pembangunan: pembangunanItems.length,
-      posyandu: posyanduItems.length,
+      kelurahan: safeItems.filter((it) => it.sumber === 'Kelurahan').length,
+      pembangunan: safeItems.filter((it) => it.sumber === 'Pembangunan').length,
+      posyandu: safeItems.filter((it) => it.sumber === 'Posyandu').length,
       total: safeItems.length,
     },
     items: safeItems,

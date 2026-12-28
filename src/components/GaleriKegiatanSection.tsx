@@ -3,10 +3,10 @@
  * Seksi "Galeri Kegiatan Kelurahan Mangga" pada halaman Beranda publik (`/`).
  * Menggabungkan secara otomatis seluruh dokumentasi berfoto dari 3 sumber koleksi Firestore:
  *  - `kegiatan_kelurahan`    -> Kelurahan (badge Emerald)
- *  - `realisasi_pembangunan` -> Pembangunan (badge Biru)
+ *  - `realisasi_pembangunan` -> Pembangunan (badge Biru, limit 50 proyek, maks. 2 foto Selesai)
  *  - `pkk_posyandu_reports`  -> Posyandu (badge Teal/Cyan lembut)
- * Menggunakan query satu kali (`getDocs` + `limit(16)` per koleksi) dengan cache memori 3 menit
- * dan timeout 15 detik agar ringan serta tahan sinyal HP lemah.
+ * Menggunakan query satu kali (`getDocs` dengan `limit(16)` untuk Kelurahan/Posyandu dan `limit(50)`
+ * untuk Pembangunan) dengan cache memori 3 menit dan timeout 15 detik agar ringan serta tahan sinyal HP lemah.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -106,6 +106,8 @@ const FILTER_OPTIONS: GaleriFilter[] = [
 
 const ITEMS_PER_PAGE = 8;
 const PUBLIC_GALLERY_FETCH_LIMIT = 16;
+const PUBLIC_PEMBANGUNAN_FETCH_LIMIT = 50;
+const MAX_PUBLIC_PEMBANGUNAN_PHOTOS = 2;
 const PUBLIC_GALLERY_CACHE_TTL_MS = 3 * 60 * 1000;
 const PUBLIC_GALLERY_TIMEOUT_MS = 15000;
 const PUBLIC_GALLERY_EDGE_TIMEOUT_MS = 8000;
@@ -196,13 +198,14 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Ambil maks. `limit(16)` dokumen terbaru dari 1 koleksi tanpa `where` + `orderBy` lintas field
+ * Ambil maks. `limit(fetchLimit)` dokumen terbaru dari 1 koleksi tanpa `where` + `orderBy` lintas field
  * agar tidak membutuhkan composite index, lengkap dengan fallback aman bila field tanggal kosong.
  */
 async function fetchCollectionLatestLimited(
   collectionName: string,
   primaryOrderField: string,
-  fallbackOrderField?: string
+  fallbackOrderField?: string,
+  fetchLimit: number = PUBLIC_GALLERY_FETCH_LIMIT
 ): Promise<QuerySnapshot<DocumentData>> {
   if (!db) {
     throw Object.assign(new Error('Koneksi Firestore belum tersedia.'), {
@@ -215,7 +218,7 @@ async function fetchCollectionLatestLimited(
   const runFetch = async (): Promise<QuerySnapshot<DocumentData>> => {
     try {
       const primarySnap = await getDocs(
-        query(colRef, orderBy(primaryOrderField, 'desc'), limit(PUBLIC_GALLERY_FETCH_LIMIT))
+        query(colRef, orderBy(primaryOrderField, 'desc'), limit(fetchLimit))
       );
       if (!primarySnap.empty) return primarySnap;
     } catch (err) {
@@ -225,7 +228,7 @@ async function fetchCollectionLatestLimited(
     if (fallbackOrderField && fallbackOrderField !== primaryOrderField) {
       try {
         const secondarySnap = await getDocs(
-          query(colRef, orderBy(fallbackOrderField, 'desc'), limit(PUBLIC_GALLERY_FETCH_LIMIT))
+          query(colRef, orderBy(fallbackOrderField, 'desc'), limit(fetchLimit))
         );
         if (!secondarySnap.empty) return secondarySnap;
       } catch (err) {
@@ -233,7 +236,7 @@ async function fetchCollectionLatestLimited(
       }
     }
 
-    return getDocs(query(colRef, limit(PUBLIC_GALLERY_FETCH_LIMIT)));
+    return getDocs(query(colRef, limit(fetchLimit)));
   };
 
   return withTimeout(runFetch(), PUBLIC_GALLERY_TIMEOUT_MS);
@@ -554,18 +557,40 @@ function normalizeKelurahanDoc(docId: string, raw: Record<string, any>): GaleriI
   };
 }
 
+function extractPublicPembangunanPhotos(raw: Record<string, any>): string[] {
+  // 1. Prioritas utama galeri publik: maksimal 2 foto dari bagian Selesai (Sesudah)
+  const sesudahCandidates: unknown[] = [];
+  if (Array.isArray(raw.fotoSesudahList)) {
+    sesudahCandidates.push(...raw.fotoSesudahList.map(extractPhotoObjUrl));
+  }
+  sesudahCandidates.push(extractPhotoObjUrl(raw.fotoSesudahUrl));
+
+  const sesudahPhotos = collectUniquePhotos(sesudahCandidates).slice(
+    0,
+    MAX_PUBLIC_PEMBANGUNAN_PHOTOS
+  );
+  if (sesudahPhotos.length > 0) {
+    return sesudahPhotos;
+  }
+
+  // 2. Fallback aman jika proyek belum memiliki foto Selesai: maks. 2 foto Proses / Sebelum
+  const fallbackCandidates: unknown[] = [];
+  if (Array.isArray(raw.fotoProsesList)) {
+    fallbackCandidates.push(...raw.fotoProsesList.map(extractPhotoObjUrl));
+  }
+  fallbackCandidates.push(extractPhotoObjUrl(raw.fotoProsesUrl));
+  if (Array.isArray(raw.fotoSebelumList)) {
+    fallbackCandidates.push(...raw.fotoSebelumList.map(extractPhotoObjUrl));
+  }
+  fallbackCandidates.push(extractPhotoObjUrl(raw.fotoSebelumUrl));
+
+  return collectUniquePhotos(fallbackCandidates).slice(0, MAX_PUBLIC_PEMBANGUNAN_PHOTOS);
+}
+
 function normalizePembangunanDoc(docId: string, raw: Record<string, any>): GaleriItemNormalized | null {
   if (containsRapatKeyword(raw.namaProyek, raw.jenisPembangunan, raw.kategori)) return null;
 
-  const candidates: unknown[] = [];
-  if (Array.isArray(raw.fotoSesudahList)) candidates.push(...raw.fotoSesudahList);
-  candidates.push(raw.fotoSesudahUrl);
-  if (Array.isArray(raw.fotoProsesList)) candidates.push(...raw.fotoProsesList);
-  candidates.push(raw.fotoProsesUrl);
-  if (Array.isArray(raw.fotoSebelumList)) candidates.push(...raw.fotoSebelumList);
-  candidates.push(raw.fotoSebelumUrl);
-
-  const photos = collectUniquePhotos(candidates);
+  const photos = extractPublicPembangunanPhotos(raw);
   if (photos.length === 0) return null;
 
   const { raw: rawDate, timestampMs } = resolveBestDate([
@@ -708,12 +733,20 @@ function normalizeEdgeApiItem(raw: PublicGaleriApiItem): GaleriItemNormalized | 
 
   const coverFoto = isValidPhotoUrl(raw.coverFoto) ? raw.coverFoto.trim() : '';
   const cachedFullPhotos = fullPhotosMemoryCache.get(id);
-  const initialPhotos = cachedFullPhotos && cachedFullPhotos.length > 0
+  const rawInitialPhotos = cachedFullPhotos && cachedFullPhotos.length > 0
     ? cachedFullPhotos
     : coverFoto
     ? [coverFoto]
     : [];
-  const jumlahFoto = Math.max(Number(raw.jumlahFoto) || 0, initialPhotos.length);
+  const initialPhotos =
+    sumber === 'Pembangunan'
+      ? rawInitialPhotos.slice(0, MAX_PUBLIC_PEMBANGUNAN_PHOTOS)
+      : rawInitialPhotos;
+  const rawJumlahFoto = Math.max(Number(raw.jumlahFoto) || 0, initialPhotos.length);
+  const jumlahFoto =
+    sumber === 'Pembangunan'
+      ? Math.min(MAX_PUBLIC_PEMBANGUNAN_PHOTOS, rawJumlahFoto)
+      : rawJumlahFoto;
   const fullPhotosLoaded =
     Boolean(cachedFullPhotos && cachedFullPhotos.length > 0) ||
     jumlahFoto <= initialPhotos.length;
@@ -865,9 +898,24 @@ export const GaleriKegiatanSection: React.FC = () => {
     }
 
     const [kelRes, pbRes, posRes] = await Promise.allSettled([
-      fetchCollectionLatestLimited(KEGIATAN_KELURAHAN_COLLECTION, 'tanggal', 'createdAt'),
-      fetchCollectionLatestLimited('realisasi_pembangunan', 'createdAt', 'updatedAt'),
-      fetchCollectionLatestLimited('pkk_posyandu_reports', 'tanggal', 'createdAt'),
+      fetchCollectionLatestLimited(
+        KEGIATAN_KELURAHAN_COLLECTION,
+        'tanggal',
+        'createdAt',
+        PUBLIC_GALLERY_FETCH_LIMIT
+      ),
+      fetchCollectionLatestLimited(
+        'realisasi_pembangunan',
+        'createdAt',
+        'updatedAt',
+        PUBLIC_PEMBANGUNAN_FETCH_LIMIT
+      ),
+      fetchCollectionLatestLimited(
+        'pkk_posyandu_reports',
+        'tanggal',
+        'createdAt',
+        PUBLIC_GALLERY_FETCH_LIMIT
+      ),
     ]);
 
     if (!isMountedRef.current || reqId !== requestIdRef.current) return;
@@ -1017,16 +1065,20 @@ export const GaleriKegiatanSection: React.FC = () => {
 
   const applyLoadedFullPhotos = useCallback(
     (targetItem: GaleriItemNormalized, fullPhotos: string[]) => {
-      if (fullPhotos.length === 0) return;
-      fullPhotosMemoryCache.set(targetItem.id, fullPhotos);
+      const cappedPhotos =
+        targetItem.sumber === 'Pembangunan'
+          ? fullPhotos.slice(0, MAX_PUBLIC_PEMBANGUNAN_PHOTOS)
+          : fullPhotos;
+      if (cappedPhotos.length === 0) return;
+      fullPhotosMemoryCache.set(targetItem.id, cappedPhotos);
 
       const patchList = (list: GaleriItemNormalized[]) =>
         list.map((entry) =>
           entry.id === targetItem.id
             ? {
                 ...entry,
-                photos: fullPhotos,
-                jumlahFoto: fullPhotos.length,
+                photos: cappedPhotos,
+                jumlahFoto: cappedPhotos.length,
                 fullPhotosLoaded: true,
               }
             : entry
@@ -1063,16 +1115,70 @@ export const GaleriKegiatanSection: React.FC = () => {
           prev && prev.id === targetItem.id
             ? {
                 ...prev,
-                photos: fullPhotos,
-                jumlahFoto: fullPhotos.length,
+                photos: cappedPhotos,
+                jumlahFoto: cappedPhotos.length,
                 fullPhotosLoaded: true,
               }
             : prev
+        );
+        setActivePhotoIndex((prevIdx) =>
+          prevIdx >= cappedPhotos.length ? 0 : prevIdx
         );
       }
     },
     []
   );
+
+  // Lazy-load foto sampul (maks. 2 foto Selesai untuk Pembangunan) untuk kartu di halaman aktif
+  // jika coverFoto sempat dipangkas oleh anggaran payload Edge API /api/public-galeri
+  const coverHydratingIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!db || isFirestoreQuotaCooldownActive()) return;
+    const missingCoverItems = paginatedItems.filter(
+      (item) =>
+        item.photos.length === 0 &&
+        item.jumlahFoto > 0 &&
+        !item.fullPhotosLoaded &&
+        !coverHydratingIdsRef.current.has(item.id)
+    );
+    if (missingCoverItems.length === 0) return;
+
+    missingCoverItems.forEach((item) => {
+      coverHydratingIdsRef.current.add(item.id);
+      const cached = fullPhotosMemoryCache.get(item.id);
+      if (cached && cached.length > 0) {
+        applyLoadedFullPhotos(item, cached);
+        coverHydratingIdsRef.current.delete(item.id);
+        return;
+      }
+
+      withTimeout(getDoc(doc(db, item.collectionName, item.docId)), 10000)
+        .then((snap) => {
+          if (!isMountedRef.current || !snap.exists()) return;
+          const rawData = snap.data() || {};
+          let normalized: GaleriItemNormalized | null = null;
+          if (item.collectionName === 'kegiatan_kelurahan') {
+            normalized = normalizeKelurahanDoc(snap.id, rawData);
+          } else if (item.collectionName === 'realisasi_pembangunan') {
+            normalized = normalizePembangunanDoc(snap.id, rawData);
+          } else {
+            normalized = normalizePosyanduDoc(snap.id, rawData, 'posyandu');
+          }
+          if (normalized && normalized.photos.length > 0) {
+            applyLoadedFullPhotos(item, normalized.photos);
+          }
+        })
+        .catch((err) => {
+          if (isQuotaExhaustedError(err)) {
+            markFirestoreQuotaExhausted(err);
+          }
+        })
+        .finally(() => {
+          coverHydratingIdsRef.current.delete(item.id);
+        });
+    });
+  }, [paginatedItems, applyLoadedFullPhotos]);
 
   const closeLightbox = () => {
     activeLightboxIdRef.current = null;
@@ -1516,7 +1622,12 @@ export const GaleriKegiatanSection: React.FC = () => {
             {/* Area Scroll Isi Modal */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
               {/* Foto Besar Aktif + Tombol Navigasi Panah */}
-              {lightboxPhotos.length > 0 && (
+              {lightboxPhotos.length === 0 && isLoadingFullPhotos ? (
+                <div className="bg-slate-900/95 h-56 sm:h-72 flex flex-col items-center justify-center gap-2 text-slate-300">
+                  <RefreshCw className="w-6 h-6 animate-spin text-teal-400" />
+                  <span className="text-xs font-medium">Memuat foto dokumentasi...</span>
+                </div>
+              ) : lightboxPhotos.length > 0 ? (
                 <div className="bg-slate-900/95">
                   <div className="relative flex items-center justify-center bg-slate-900/95 p-2 sm:p-3">
                     <img
@@ -1580,7 +1691,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
 
               {/* Detail Judul, Tanggal, Lokasi, Keterangan Utuh & Tautan Instagram */}
               <div className="p-4 sm:p-6 space-y-3 bg-white">
