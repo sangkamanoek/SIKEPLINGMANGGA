@@ -14,6 +14,8 @@ import {
   ShieldCheck,
   User,
   Paperclip,
+  MessageCircle,
+  ExternalLink,
 } from 'lucide-react';
 import { DriveTemplateMapping, MasterJenisSurat, PermohonanSurat } from '../types';
 import {
@@ -30,6 +32,7 @@ import {
   processCitizenAttachment,
   toRomanLingkungan,
 } from '../lib/civicFormatters';
+import { KONTAK_WA_KEPLING } from '../constants/kontakKepling';
 
 interface PublicSuratPageProps {
   onBackToHome: () => void;
@@ -162,8 +165,20 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
       setFormError('Harap pilih jenis surat yang ingin diajukan.');
       return false;
     }
-    if (!nomorPengantar.trim() || !tujuanPermohonan.trim()) {
-      setFormError('Nomor surat pengantar Kepling dan tujuan permohonan wajib diisi.');
+    if (!nomorLingkungan) {
+      setFormError('Harap pilih Wilayah Lingkungan terlebih dahulu.');
+      return false;
+    }
+    if (!namaPemohon.trim()) {
+      setFormError('Nama Lengkap Sesuai KTP wajib diisi.');
+      return false;
+    }
+    if (!alamatKtp.trim()) {
+      setFormError('Alamat Lengkap Sesuai KTP wajib diisi.');
+      return false;
+    }
+    if (!tujuanPermohonan.trim()) {
+      setFormError('Tujuan / keperluan permohonan surat wajib diisi.');
       return false;
     }
     if (selectedJenisId === 'domisili_usaha' && (!jenisUsaha.trim() || !alamatUsaha.trim())) {
@@ -189,6 +204,12 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
         }
       }
     }
+    if (!nomorPengantar.trim()) {
+      setFormError(
+        'Nomor surat pengantar Kepling wajib diisi. Jika belum memiliki, silakan hubungi Kepala Lingkungan melalui tombol WhatsApp di bawah.'
+      );
+      return false;
+    }
     return true;
   };
 
@@ -200,17 +221,15 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
       return false;
     }
     if (
-      !namaPemohon.trim() ||
       !tempatLahir.trim() ||
       !tanggalLahir ||
       !jenisKelamin ||
       !agama ||
       !pekerjaan.trim() ||
-      !noWhatsapp.trim() ||
-      !nomorLingkungan ||
-      !alamatKtp.trim()
+      !kewarganegaraan.trim() ||
+      !noWhatsapp.trim()
     ) {
-      setFormError('Harap lengkapi seluruh data diri pemohon sebelum melanjutkan.');
+      setFormError('Harap lengkapi seluruh data pelengkap pemohon sebelum melanjutkan.');
       return false;
     }
     return true;
@@ -573,9 +592,10 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* STEP 1: PILIH JENIS SURAT & DETAIL */}
+          {/* STEP 1: PILIH JENIS SURAT, IDENTITAS RINGKAS & PENGANTAR KEPLING */}
           {step === 1 && (
             <div className="space-y-4">
+              {/* 1) Jenis Surat Keterangan * */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-700 block">
                   Jenis Surat Keterangan <span className="text-[#DC2626]">*</span>
@@ -605,37 +625,69 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">
-                    Nomor Surat Pengantar Kepling <span className="text-[#DC2626]">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={nomorPengantar}
-                    onChange={(e) => setNomorPengantar(e.target.value)}
-                    placeholder="Nomor dari surat pengantar Kepling"
-                    required
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
-                  />
-                </div>
+              {/* 2) Wilayah Lingkungan * */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 block">
+                  Wilayah Lingkungan <span className="text-[#DC2626]">*</span>
+                </label>
+                <select
+                  value={nomorLingkungan}
+                  onChange={(e) => setNomorLingkungan(e.target.value)}
+                  required
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 cursor-pointer"
+                >
+                  <option value="">-- Pilih Lingkungan --</option>
+                  {ROMAN_LINGKUNGAN_OPTIONS.map((opt) => (
+                    <option key={opt.nomor} value={String(opt.nomor)}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">
-                    Tanggal Surat Pengantar (DD/MM/YYYY)
-                  </label>
-                  <input
-                    type="date"
-                    value={tanggalSuratPengantar}
-                    onChange={(e) => setTanggalSuratPengantar(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
-                  />
-                  {tanggalSuratPengantar && (
-                    <p className="text-[11px] text-[#64748B]">
-                      Format tampil: {formatDateDDMMYYYY(tanggalSuratPengantar)}
-                    </p>
-                  )}
-                </div>
+              {/* 3) Nama Lengkap Sesuai KTP * */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 block">
+                  Nama Lengkap Sesuai KTP <span className="text-[#DC2626]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={namaPemohon}
+                  onChange={(e) => setNamaPemohon(e.target.value)}
+                  placeholder="Masukkan nama lengkap"
+                  required
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                />
+              </div>
+
+              {/* 4) Alamat Lengkap Sesuai KTP * */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 block">
+                  Alamat Lengkap Sesuai KTP <span className="text-[#DC2626]">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={alamatKtp}
+                  onChange={(e) => setAlamatKtp(e.target.value)}
+                  placeholder="Masukkan jalan, nomor rumah, dan gang sesuai KTP"
+                  required
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                />
+              </div>
+
+              {/* 5) Tujuan / Keperluan Permohonan Surat * (+ field dinamis sesuai jenis surat) */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 block">
+                  Tujuan / Keperluan Permohonan Surat <span className="text-[#DC2626]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={tujuanPermohonan}
+                  onChange={(e) => setTujuanPermohonan(e.target.value)}
+                  placeholder="Keperluan pengajuan surat (misal: Administrasi Bank / Beasiswa)"
+                  required
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                />
               </div>
 
               {selectedJenisId === 'domisili_usaha' && (
@@ -781,23 +833,116 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700 block">
-                  Tujuan / Keperluan Permohonan Surat <span className="text-[#DC2626]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={tujuanPermohonan}
-                  onChange={(e) => setTujuanPermohonan(e.target.value)}
-                  placeholder="Keperluan pengajuan surat (misal: Administrasi Bank / Beasiswa)"
-                  required
-                  className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
-                />
+              {/* 6) Nomor Surat Pengantar Kepling * & Tanggal Surat Pengantar */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 block">
+                    Nomor Surat Pengantar Kepling <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={nomorPengantar}
+                    onChange={(e) => setNomorPengantar(e.target.value)}
+                    placeholder="Nomor dari surat pengantar Kepling"
+                    required
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 block">
+                    Tanggal Surat Pengantar (DD/MM/YYYY)
+                  </label>
+                  <input
+                    type="date"
+                    value={tanggalSuratPengantar}
+                    onChange={(e) => setTanggalSuratPengantar(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                  />
+                  {tanggalSuratPengantar && (
+                    <p className="text-[11px] text-[#64748B]">
+                      Format tampil: {formatDateDDMMYYYY(tanggalSuratPengantar)}
+                    </p>
+                  )}
+                </div>
               </div>
+
+              {/* Kotak & Tombol Hubungi Kepling [Romawi] via WA (Tepat di bawah Nomor Pengantar) */}
+              {!nomorPengantar.trim() && (() => {
+                const selectedKontak = nomorLingkungan
+                  ? KONTAK_WA_KEPLING[Number(nomorLingkungan)]
+                  : undefined;
+
+                if (!selectedKontak) {
+                  return (
+                    <p className="text-[11px] text-[#64748B] flex items-center gap-1.5">
+                      <MessageCircle className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                      <span>
+                        Belum memiliki Nomor Surat Pengantar? Pilih Wilayah Lingkungan di atas agar tombol WhatsApp Kepala Lingkungan tampil otomatis.
+                      </span>
+                    </p>
+                  );
+                }
+
+                const romawi = selectedKontak.romawi;
+                const namaLengkap = namaPemohon;
+                const alamatLengkap = alamatKtp;
+                const jenisSuratLabel = selectedJenis?.nama || '(pilih jenis surat)';
+                const keperluan = tujuanPermohonan;
+                const pesan = [
+                  `Halo Bapak/Ibu Kepala Lingkungan ${romawi} Kelurahan Mangga,`,
+                  ``,
+                  `Saya warga Lingkungan ${romawi} ingin memohon Surat/Nomor Pengantar Kepala Lingkungan untuk melanjutkan pengajuan surat melalui SI-MANGGA:`,
+                  `- Nama Lengkap: ${namaLengkap.trim() || '(tulis nama sesuai KTP)'}`,
+                  `- Alamat: ${alamatLengkap.trim() || '(tulis jalan & nomor rumah)'}`,
+                  `- Jenis Surat: ${jenisSuratLabel}`,
+                  `- Keperluan: ${keperluan.trim() || '(tulis keperluan Anda)'}`,
+                  ``,
+                  `Mohon arahan dan konfirmasinya. Terima kasih.`,
+                ].join('\n');
+                const waHref = `https://wa.me/${selectedKontak.wa}?text=${encodeURIComponent(
+                  pesan
+                )}`;
+
+                return (
+                  <div className="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-emerald-950">
+                          Belum punya Nomor Surat Pengantar Kepling?
+                        </p>
+                        <p className="text-[11px] text-emerald-800 leading-relaxed">
+                          Hubungi langsung Kepala Lingkungan {romawi} via WhatsApp — Nama, Alamat, Jenis Surat, dan Keperluan yang Anda isi di atas sudah otomatis masuk ke pesan.
+                        </p>
+                      </div>
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span>Hubungi Kepling {romawi} via WA</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    </div>
+                    <p className="pt-2 border-t border-emerald-200/70 text-[11px] text-emerald-900/90 leading-relaxed">
+                      Belum direspon dalam 1×24 jam?{' '}
+                      <a
+                        href="/pengaduan"
+                        className="font-bold text-[#0F766E] hover:underline"
+                      >
+                        Laporkan di Layanan Pengaduan →
+                      </a>{' '}
+                      atau datang langsung ke Kantor Kelurahan Mangga (Senin–Jumat, 08.00–16.30 WIB).
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
-          {/* STEP 2: DATA DIRI PEMOHON */}
+          {/* STEP 2: DATA DIRI PELENGKAP PEMOHON */}
           {step === 2 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
@@ -811,20 +956,6 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
                   value={nikPemohon}
                   onChange={(e) => setNikPemohon(e.target.value.replace(/\D/g, '').slice(0, 16))}
                   placeholder="Masukkan 16 digit NIK sesuai KTP"
-                  required
-                  className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700 block">
-                  Nama Lengkap Sesuai KTP <span className="text-[#DC2626]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={namaPemohon}
-                  onChange={(e) => setNamaPemohon(e.target.value)}
-                  placeholder="Masukkan nama lengkap"
                   required
                   className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
                 />
@@ -937,39 +1068,6 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
                   placeholder="0812xxxxxxxx"
                   required
                   className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700 block">
-                  Wilayah Lingkungan <span className="text-[#DC2626]">*</span>
-                </label>
-                <select
-                  value={nomorLingkungan}
-                  onChange={(e) => setNomorLingkungan(e.target.value)}
-                  required
-                  className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 cursor-pointer"
-                >
-                  <option value="">-- Pilih Lingkungan --</option>
-                  {ROMAN_LINGKUNGAN_OPTIONS.map((opt) => (
-                    <option key={opt.nomor} value={String(opt.nomor)}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700 block">
-                  Alamat Lengkap Sesuai KTP <span className="text-[#DC2626]">*</span>
-                </label>
-                <textarea
-                  rows={2}
-                  value={alamatKtp}
-                  onChange={(e) => setAlamatKtp(e.target.value)}
-                  placeholder="Masukkan jalan, nomor rumah, dan gang sesuai KTP"
-                  required
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl bg-white text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
                 />
               </div>
             </div>
