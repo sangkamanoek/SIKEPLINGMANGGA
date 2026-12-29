@@ -21,6 +21,9 @@ import {
   ChevronLeft,
   ChevronRight,
   MapPin,
+  Copy,
+  Check,
+  Link2,
 } from 'lucide-react';
 import {
   collection,
@@ -57,6 +60,7 @@ import {
   getCachedPublicDataSync,
   setCachedPublicData,
 } from '../lib/publicCache';
+import { copyTextWithFallback, getPublicBaseUrl } from '../lib/musrenbangService';
 
 export { formatJudulKegiatan };
 
@@ -83,6 +87,7 @@ interface GaleriItemNormalized {
   jumlahFoto: number;
   fullPhotosLoaded: boolean;
   linkInstagram: string;
+  linkPostingan: string;
 }
 
 interface PublicGaleriApiItem {
@@ -100,6 +105,10 @@ interface PublicGaleriApiItem {
   coverFoto?: string;
   jumlahFoto?: number;
   linkInstagram?: string;
+  linkPostingan?: string;
+  postUrl?: string;
+  linkPublikasi?: string;
+  urlPostingan?: string;
 }
 
 const FILTER_OPTIONS: GaleriFilter[] = [
@@ -117,7 +126,7 @@ const PUBLIC_GALLERY_CACHE_TTL_MS = 3 * 60 * 1000;
 const PUBLIC_GALLERY_TIMEOUT_MS = 15000;
 const PUBLIC_GALLERY_EDGE_TIMEOUT_MS = 8000;
 
-const PUBLIC_GALLERY_CACHE_KEY = 'public_galeri_kegiatan_v1';
+const PUBLIC_GALLERY_CACHE_KEY = 'public_galeri_kegiatan_v2';
 
 interface PublicGalleryCacheEntry {
   fetchedAt: number;
@@ -515,6 +524,29 @@ function normalizeKelurahanKategori(raw: unknown): KategoriKegiatanKelurahan {
   return 'Umum';
 }
 
+function normalizeExternalPostUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  return /^https?:\/\//i.test(trimmed) ? trimmed : '';
+}
+
+function resolveValidPostLink(raw: Record<string, unknown>): string {
+  const candidates = [
+    raw.linkPostingan,
+    raw.postUrl,
+    raw.linkPublikasi,
+    raw.urlPostingan,
+    raw.linkInstagram,
+    raw.tautanInstagram,
+  ];
+  for (const cand of candidates) {
+    const valid = normalizeExternalPostUrl(cand);
+    if (valid) return valid;
+  }
+  return '';
+}
+
 function normalizeKelurahanDoc(docId: string, raw: Record<string, any>): GaleriItemNormalized | null {
   const rawList: string[] = Array.isArray(raw.fotoList)
     ? raw.fotoList
@@ -552,6 +584,7 @@ function normalizeKelurahanDoc(docId: string, raw: Record<string, any>): GaleriI
     item.createdAt,
     item.updatedAt,
   ]);
+  const resolvedIg = getKegiatanInstagramUrl(item);
   return {
     id: `kelurahan_${item.id}`,
     docId: item.id,
@@ -567,7 +600,8 @@ function normalizeKelurahanDoc(docId: string, raw: Record<string, any>): GaleriI
     photos,
     jumlahFoto: photos.length,
     fullPhotosLoaded: true,
-    linkInstagram: getKegiatanInstagramUrl(item),
+    linkInstagram: resolvedIg,
+    linkPostingan: resolveValidPostLink(raw) || normalizeExternalPostUrl(resolvedIg),
   };
 }
 
@@ -650,6 +684,7 @@ function normalizePembangunanDoc(docId: string, raw: Record<string, any>): Galer
     jumlahFoto: photos.length,
     fullPhotosLoaded: true,
     linkInstagram: '',
+    linkPostingan: resolveValidPostLink(raw),
   };
 }
 
@@ -726,6 +761,7 @@ function normalizePosyanduDoc(
     jumlahFoto: photos.length,
     fullPhotosLoaded: true,
     linkInstagram: '',
+    linkPostingan: '',
   };
 }
 
@@ -781,6 +817,7 @@ function normalizeEdgeApiItem(raw: PublicGaleriApiItem): GaleriItemNormalized | 
     jumlahFoto,
     fullPhotosLoaded,
     linkInstagram: String(raw.linkInstagram || '').trim(),
+    linkPostingan: resolveValidPostLink(raw as Record<string, unknown>),
   };
 }
 
@@ -861,14 +898,41 @@ export const GaleriKegiatanSection: React.FC = () => {
   const [isLoadingFullPhotos, setIsLoadingFullPhotos] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [copiedLightboxId, setCopiedLightboxId] = useState<string | null>(null);
+  const copyFeedbackTimerRef = useRef<number | null>(null);
   const activeLightboxIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (copyFeedbackTimerRef.current) {
+        window.clearTimeout(copyFeedbackTimerRef.current);
+      }
     };
   }, []);
+
+  const handleShareCopyLightbox = async (item: GaleriItemNormalized) => {
+    const publicUrl = getPublicBaseUrl();
+    const validPostLink = normalizeExternalPostUrl(item.linkPostingan || item.linkInstagram);
+    const lines = [
+      `*${item.judul}*`,
+      item.lokasi ? `Lokasi: ${item.lokasi}` : '',
+      item.tanggal && item.tanggal !== '-' ? `Tanggal: ${item.tanggal}` : '',
+      validPostLink ? `Tautan Postingan: ${validPostLink}` : '',
+      `Portal Resmi Kelurahan Mangga: ${publicUrl}`,
+    ].filter(Boolean);
+    const copied = await copyTextWithFallback(lines.join('\n'));
+    if (copied && isMountedRef.current) {
+      setCopiedLightboxId(item.id);
+      if (copyFeedbackTimerRef.current) {
+        window.clearTimeout(copyFeedbackTimerRef.current);
+      }
+      copyFeedbackTimerRef.current = window.setTimeout(() => {
+        if (isMountedRef.current) setCopiedLightboxId(null);
+      }, 2500);
+    }
+  };
 
   // Production: utamakan Edge Cache /api/public-galeri; localhost / run.app / saat gagal: fallback ke Firestore getDocs
   const loadGalleryData = useCallback(async (forceRefresh: boolean = false) => {
@@ -1237,6 +1301,7 @@ export const GaleriKegiatanSection: React.FC = () => {
     activeLightboxIdRef.current = null;
     setLightboxItem(null);
     setIsLoadingFullPhotos(false);
+    setCopiedLightboxId(null);
   };
 
   const openLightbox = async (item: GaleriItemNormalized) => {
@@ -1569,7 +1634,22 @@ export const GaleriKegiatanSection: React.FC = () => {
                         ? `Lihat ${totalPhotoCount} Foto`
                         : 'Lihat Detail'}
                     </span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                    {item.sumber === 'Pembangunan' && normalizeExternalPostUrl(item.linkPostingan) ? (
+                      <a
+                        href={normalizeExternalPostUrl(item.linkPostingan)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Buka tautan postingan media sosial"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-[10px] font-semibold text-[#0F766E] shrink-0 transition-colors"
+                      >
+                        <Link2 className="w-2.5 h-2.5 shrink-0" />
+                        <span>Postingan</span>
+                        <ArrowUpRight className="w-3 h-3 shrink-0" />
+                      </a>
+                    ) : (
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                    )}
                   </div>
                 </div>
               </article>
@@ -1772,20 +1852,66 @@ export const GaleriKegiatanSection: React.FC = () => {
                   </p>
                 )}
 
-                {lightboxItem.linkInstagram && (
-                  <div className="pt-2">
-                    <a
-                      href={lightboxItem.linkInstagram}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-full bg-gradient-to-r from-[#E1306C] to-[#C13584] hover:opacity-95 text-white text-xs sm:text-sm font-semibold shadow-sm transition-opacity"
-                    >
-                      <StoreLinkIcon iconType="instagram" className="w-4 h-4 shrink-0" />
-                      <span>Lihat di Instagram @kelurahanmangga</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    </a>
-                  </div>
-                )}
+                {(() => {
+                  const validPostLink = normalizeExternalPostUrl(lightboxItem.linkPostingan);
+                  const validIgLink = normalizeExternalPostUrl(lightboxItem.linkInstagram);
+                  const showInstagramKelurahanBtn =
+                    lightboxItem.sumber === 'Kelurahan' && Boolean(validIgLink);
+                  const showPostLinkBtn = !showInstagramKelurahanBtn && Boolean(validPostLink);
+                  const isCopied = copiedLightboxId === lightboxItem.id;
+
+                  return (
+                    <div className="pt-2 flex flex-wrap items-center gap-2.5">
+                      {showInstagramKelurahanBtn && (
+                        <a
+                          href={validIgLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-full bg-gradient-to-r from-[#E1306C] to-[#C13584] hover:opacity-95 text-white text-xs sm:text-sm font-semibold shadow-sm transition-opacity"
+                        >
+                          <StoreLinkIcon iconType="instagram" className="w-4 h-4 shrink-0" />
+                          <span>Lihat di Instagram @kelurahanmangga</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        </a>
+                      )}
+
+                      {showPostLinkBtn && (
+                        <a
+                          href={validPostLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-full bg-[#0F766E] hover:bg-[#115E59] text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors"
+                        >
+                          <Link2 className="w-4 h-4 shrink-0" />
+                          <span>Lihat Postingan</span>
+                          <ArrowUpRight className="w-4 h-4 shrink-0" />
+                        </a>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleShareCopyLightbox(lightboxItem)}
+                        className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                          isCopied
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {isCopied ? (
+                          <>
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>Tersalin!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4 shrink-0" />
+                            <span>Salin Link</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>

@@ -41,6 +41,11 @@ const PEMBANGUNAN_SELECT_FIELDS = [
   'fotoSesudahUrl',
   'fotoProsesUrl',
   'fotoSebelumUrl',
+  'linkPostingan',
+  'postUrl',
+  'linkPublikasi',
+  'urlPostingan',
+  'linkInstagram',
 ];
 
 const PUBLIC_EXCLUDE_RAPAT_REGEX = /\brapat\b/i;
@@ -399,6 +404,7 @@ function normalizeKelurahanDoc(raw) {
 
   const keterangan = String(raw.keterangan || raw.deskripsi || '').trim();
   const linkInstagram = String(raw.linkInstagram || raw.tautanInstagram || '').trim();
+  const linkPostingan = resolvePostLink(raw);
 
   return {
     id: `kelurahan_${docId}`,
@@ -415,7 +421,32 @@ function normalizeKelurahanDoc(raw) {
     coverFoto: photos[0] || '',
     jumlahFoto: photos.length,
     linkInstagram,
+    linkPostingan,
   };
+}
+
+function normalizeExternalPostUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  return /^https?:\/\//i.test(trimmed) ? trimmed : '';
+}
+
+function resolvePostLink(raw) {
+  if (!raw || typeof raw !== 'object') return '';
+  const candidates = [
+    raw.linkPostingan,
+    raw.postUrl,
+    raw.linkPublikasi,
+    raw.urlPostingan,
+    raw.linkInstagram,
+    raw.tautanInstagram,
+  ];
+  for (const cand of candidates) {
+    const valid = normalizeExternalPostUrl(cand);
+    if (valid) return valid;
+  }
+  return '';
 }
 
 function extractPublicPembangunanPhotos(raw) {
@@ -497,6 +528,7 @@ function normalizePembangunanDoc(raw) {
     coverFoto: photos[0] || '',
     jumlahFoto: photos.length,
     linkInstagram: '',
+    linkPostingan: resolvePostLink(raw),
   };
 }
 
@@ -570,6 +602,7 @@ function normalizePosyanduDoc(raw) {
     coverFoto: photos[0] || '',
     jumlahFoto: photos.length,
     linkInstagram: '',
+    linkPostingan: '',
   };
 }
 

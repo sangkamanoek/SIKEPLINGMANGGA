@@ -387,6 +387,7 @@ export interface RealisasiPembangunan {
   };
   pelaksanaTeknis?: string;
   keterangan?: string;
+  linkPostingan?: string;
   createdAt: string;
   updatedAt?: string;
   createdByName?: string;

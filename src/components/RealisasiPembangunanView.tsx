@@ -541,6 +541,23 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
   const [formFotoSesudah, setFormFotoSesudah] = useState('');
   const [formFotoSesudahList, setFormFotoSesudahList] = useState<string[]>([]);
   const [formKeterangan, setFormKeterangan] = useState('');
+  const [formLinkPostingan, setFormLinkPostingan] = useState('');
+
+  const resolveItemPostLink = (item: RealisasiPembangunan): string => {
+    const rec = item as unknown as Record<string, unknown>;
+    const candidates = [
+      rec.linkPostingan,
+      rec.postUrl,
+      rec.linkPublikasi,
+      rec.urlPostingan,
+      rec.linkInstagram,
+    ];
+    for (const val of candidates) {
+      const trimmed = String(val ?? '').trim();
+      if (trimmed) return trimmed;
+    }
+    return '';
+  };
 
   // Photo Upload States & Refs for Mobile Camera / Gallery
   const [isProcessingBefore, setIsProcessingBefore] = useState(false);
@@ -801,6 +818,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
     setFormFotoSesudah('');
     setFormFotoSesudahList([]);
     setFormKeterangan('');
+    setFormLinkPostingan('');
     setShowUrlInputBefore(false);
     setShowUrlInputProses(false);
     setShowUrlInputAfter(false);
@@ -862,6 +880,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
     setFormFotoSesudahList(aList);
 
     setFormKeterangan(item.keterangan || '');
+    setFormLinkPostingan(resolveItemPostLink(item));
     setShowUrlInputBefore(false);
     setShowUrlInputProses(false);
     setShowUrlInputAfter(false);
@@ -894,6 +913,14 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
     const cleanSebelumList = formFotoSebelumList.length > 0 ? formFotoSebelumList : (formFotoSebelum ? [formFotoSebelum] : []);
     const cleanProsesList = formFotoProsesList.length > 0 ? formFotoProsesList : (formFotoProses ? [formFotoProses] : []);
     const cleanSesudahList = formFotoSesudahList.length > 0 ? formFotoSesudahList : (formFotoSesudah ? [formFotoSesudah] : []);
+    const rawLinkPostingan = (formLinkPostingan || '').trim();
+    const cleanLinkPostingan = !rawLinkPostingan
+      ? ''
+      : /^https?:\/\//i.test(rawLinkPostingan)
+      ? rawLinkPostingan
+      : /^(www\.|[a-z0-9-]+\.[a-z]{2,}\/)/i.test(rawLinkPostingan)
+      ? `https://${rawLinkPostingan}`
+      : rawLinkPostingan;
 
     if (editingItem) {
       // Update
@@ -919,6 +946,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
         fotoSesudahUrl: cleanSesudahList[0] || formFotoSesudah.trim() || undefined,
         fotoSesudahList: cleanSesudahList.length > 1 ? cleanSesudahList : undefined,
         keterangan: formKeterangan.trim(),
+        linkPostingan: cleanLinkPostingan,
         updatedAt: new Date().toISOString(),
       };
       setItems((prev) => {
@@ -930,6 +958,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
         }
         return next;
       });
+      deletePublicCache('public_galeri_kegiatan_v2').catch(() => {});
       setIsModalOpen(false);
       const savedUpdated = await savePembangunanToServer(updated);
       const shouldSyncDaily =
@@ -968,6 +997,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
         fotoSesudahUrl: cleanSesudahList[0] || formFotoSesudah.trim() || undefined,
         fotoSesudahList: cleanSesudahList.length > 1 ? cleanSesudahList : undefined,
         keterangan: formKeterangan.trim(),
+        linkPostingan: cleanLinkPostingan,
         createdAt: new Date().toISOString(),
         createdByName: creatorDisplay,
       };
@@ -980,6 +1010,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
         }
         return next;
       });
+      deletePublicCache('public_galeri_kegiatan_v2').catch(() => {});
       setIsModalOpen(false);
       const savedCreated = await savePembangunanToServer(newItem);
       if (isKeplingRole) {
@@ -1571,6 +1602,25 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
                         "{item.keterangan}"
                       </p>
                     )}
+
+                    {(() => {
+                      const postUrl = resolveItemPostLink(item);
+                      if (!/^https?:\/\//i.test(postUrl)) return null;
+                      return (
+                        <div>
+                          <a
+                            href={postUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 text-[11px] font-bold transition-colors"
+                          >
+                            <Link2 className="w-3 h-3 shrink-0" />
+                            <span>Lihat Postingan</span>
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Status Kemajuan Fisik & Realisasi Anggaran */}
@@ -3534,6 +3584,25 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
                   onChange={(e) => setFormKeterangan(e.target.value)}
                   className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 font-medium text-slate-900"
                 />
+              </div>
+
+              {/* Link Postingan Media Sosial (Opsional) */}
+              <div>
+                <label className="flex items-center gap-1.5 text-slate-700 font-black mb-1">
+                  <Link2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span>Link Postingan Media Sosial (Opsional)</span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="url"
+                  placeholder="Contoh: https://www.instagram.com/p/..."
+                  value={formLinkPostingan}
+                  onChange={(e) => setFormLinkPostingan(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 font-medium text-slate-900 placeholder:text-slate-400"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Bila diisi tautan Instagram/Facebook/TikTok resmi, tombol "Lihat Postingan" akan otomatis tampil di Galeri Beranda.
+                </p>
               </div>
 
             </form>
