@@ -44,6 +44,7 @@ import {
   DownloadCloud,
   MessageSquareWarning,
   MapPin,
+  Megaphone,
 } from 'lucide-react';
 import { saveReportToFirestore } from '../lib/firestoreService';
 import { fetchAllReports } from '../lib/reportsApi';
@@ -53,6 +54,7 @@ import { UserAccount, LaporanHarianItem, AbsensiApelHarian, JadwalPoskoItem, isP
 import { canAccountAccessTab } from '../lib/rolePermissions';
 import { RealtimeSyncStatusPanel } from './RealtimeSyncStatusPanel';
 import { FirestoreIndexModal } from './FirestoreIndexModal';
+import { PengumumanBerandaModal } from './PengumumanBerandaModal';
 import { SpptPbbItem } from '../data/pbbSampleData';
 import { AgendaKelurahanBanner } from './AgendaKelurahanBanner';
 import {
@@ -114,6 +116,20 @@ import {
   isUmkmPending,
   isUmkmApprovedForPublic,
 } from '../lib/umkmService';
+import {
+  getCachedPublicData,
+  getCachedPublicDataSync,
+  setCachedPublicData,
+} from '../lib/publicCache';
+
+const ADMIN_KPI_CACHE_KEY = 'admin_dashboard_kpi_v1';
+
+interface AdminDashboardKpiCache {
+  pendingSuratCount: number;
+  activeAduanCount: number;
+  pendingUmkmCount: number;
+  approvedUmkmCount: number;
+}
 
 interface SmartHubDashboardProps {
   activeAccount: UserAccount;
@@ -170,18 +186,48 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
   const [confirmPullCloud, setConfirmPullCloud] = useState(false);
   const [pullProgressMsg, setPullProgressMsg] = useState('');
   const [isIndexModalOpen, setIsIndexModalOpen] = useState(false);
+  const [isPengumumanModalOpen, setIsPengumumanModalOpen] = useState(false);
+  const [pengumumanFeedback, setPengumumanFeedback] = useState<{
+    msg: string;
+    type: 'success' | 'error' | 'info';
+  } | null>(null);
 
-  // Live KPI Counters for Super Admin (Lurah)
+  // Live KPI Counters for Super Admin (Lurah) — 0ms sync cache + IndexedDB SWR (no flashing 0)
+  const initialAdminKpi = isAdmin
+    ? getCachedPublicDataSync<AdminDashboardKpiCache>(ADMIN_KPI_CACHE_KEY)
+    : null;
+  const localSuratList = useMemo(() => getLocalPermohonanList(), []);
+  const localAduanList = useMemo(() => getLocalAduanList(), []);
+
   const [pendingSuratCount, setPendingSuratCount] = useState<number>(() => {
-    return getLocalPermohonanList().filter(
+    if (initialAdminKpi) return initialAdminKpi.pendingSuratCount;
+    return localSuratList.filter(
       (s) => s.status !== 'Disetujui & Diterbitkan' && s.status !== 'Ditolak'
     ).length;
   });
   const [activeAduanCount, setActiveAduanCount] = useState<number>(() => {
-    return getLocalAduanList().filter((a) => isAduanActive(a.status)).length;
+    if (initialAdminKpi) return initialAdminKpi.activeAduanCount;
+    return localAduanList.filter((a) => isAduanActive(a.status)).length;
   });
-  const [pendingUmkmCount, setPendingUmkmCount] = useState<number>(0);
-  const [approvedUmkmCount, setApprovedUmkmCount] = useState<number>(0);
+  const [pendingUmkmCount, setPendingUmkmCount] = useState<number>(
+    () => initialAdminKpi?.pendingUmkmCount ?? 0
+  );
+  const [approvedUmkmCount, setApprovedUmkmCount] = useState<number>(
+    () => initialAdminKpi?.approvedUmkmCount ?? 0
+  );
+  const [isSuratKpiReady, setIsSuratKpiReady] = useState<boolean>(
+    () => Boolean(initialAdminKpi) || localSuratList.length > 0
+  );
+  const [isAduanKpiReady, setIsAduanKpiReady] = useState<boolean>(
+    () => Boolean(initialAdminKpi) || localAduanList.length > 0
+  );
+  const [isUmkmKpiReady, setIsUmkmKpiReady] = useState<boolean>(() => Boolean(initialAdminKpi));
+  const kpiSnapshotRef = useRef<AdminDashboardKpiCache>({
+    pendingSuratCount: initialAdminKpi?.pendingSuratCount ?? 0,
+    activeAduanCount: initialAdminKpi?.activeAduanCount ?? 0,
+    pendingUmkmCount: initialAdminKpi?.pendingUmkmCount ?? 0,
+    approvedUmkmCount: initialAdminKpi?.approvedUmkmCount ?? 0,
+  });
 
   useEffect(() => {
     if (!isUtilityMenuOpen) return;
@@ -209,22 +255,75 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
 
   useEffect(() => {
     if (!isAdmin) return;
+    let isMounted = true;
+    let hasLiveSurat = false;
+    let hasLiveAduan = false;
+    let hasLiveUmkm = false;
+
+    const persistKpi = () => {
+      setCachedPublicData(ADMIN_KPI_CACHE_KEY, { ...kpiSnapshotRef.current }, { scope: 'internal' }).catch(
+        () => {}
+      );
+    };
+
+    getCachedPublicData<AdminDashboardKpiCache>(ADMIN_KPI_CACHE_KEY)
+      .then((cached) => {
+        if (!isMounted || !cached) return;
+        if (!hasLiveSurat) {
+          kpiSnapshotRef.current.pendingSuratCount = cached.pendingSuratCount;
+          setPendingSuratCount(cached.pendingSuratCount);
+          setIsSuratKpiReady(true);
+        }
+        if (!hasLiveAduan) {
+          kpiSnapshotRef.current.activeAduanCount = cached.activeAduanCount;
+          setActiveAduanCount(cached.activeAduanCount);
+          setIsAduanKpiReady(true);
+        }
+        if (!hasLiveUmkm) {
+          kpiSnapshotRef.current.pendingUmkmCount = cached.pendingUmkmCount;
+          kpiSnapshotRef.current.approvedUmkmCount = cached.approvedUmkmCount;
+          setPendingUmkmCount(cached.pendingUmkmCount);
+          setApprovedUmkmCount(cached.approvedUmkmCount);
+          setIsUmkmKpiReady(true);
+        }
+      })
+      .catch(() => {});
+
     const unsubSurat = subscribePermohonanSurat((list) => {
+      if (!isMounted) return;
+      hasLiveSurat = true;
       const pending = list.filter(
         (s) => s.status !== 'Disetujui & Diterbitkan' && s.status !== 'Ditolak'
       ).length;
+      kpiSnapshotRef.current.pendingSuratCount = pending;
       setPendingSuratCount(pending);
+      setIsSuratKpiReady(true);
+      persistKpi();
     });
     const unsubAduan = subscribeAduanWarga((list) => {
+      if (!isMounted) return;
+      hasLiveAduan = true;
       const active = list.filter((a) => isAduanActive(a.status)).length;
+      kpiSnapshotRef.current.activeAduanCount = active;
       setActiveAduanCount(active);
+      setIsAduanKpiReady(true);
+      persistKpi();
     });
     const unsubUmkm = subscribeUmkmItems((items) => {
-      setPendingUmkmCount(items.filter(isUmkmPending).length);
-      setApprovedUmkmCount(items.filter(isUmkmApprovedForPublic).length);
+      if (!isMounted) return;
+      hasLiveUmkm = true;
+      const pending = items.filter(isUmkmPending).length;
+      const approved = items.filter(isUmkmApprovedForPublic).length;
+      kpiSnapshotRef.current.pendingUmkmCount = pending;
+      kpiSnapshotRef.current.approvedUmkmCount = approved;
+      setPendingUmkmCount(pending);
+      setApprovedUmkmCount(approved);
+      setIsUmkmKpiReady(true);
+      persistKpi();
     });
 
     return () => {
+      isMounted = false;
       unsubSurat();
       unsubAduan();
       unsubUmkm();
@@ -1355,9 +1454,27 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                 >
                   <div className="px-2.5 pt-1 pb-1 border-b border-slate-100">
                     <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                      Sinkronisasi &amp; Sistem
+                      Portal Publik &amp; Sistem
                     </p>
                   </div>
+
+                  {/* 0. Pengumuman Beranda (Khusus Lurah / super_admin) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUtilityMenuOpen(false);
+                      setIsPengumumanModalOpen(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-emerald-50/70 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <Megaphone className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900">Pengumuman Beranda</p>
+                      <p className="text-[11px] text-slate-500 truncate">Tulis banner info &amp; poster warga (/)</p>
+                    </div>
+                  </button>
 
                   {/* 1. Tarik Data dari Cloud */}
                   {confirmPullCloud ? (
@@ -1537,9 +1654,41 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
             </div>
           </div>
 
+          {pengumumanFeedback && (
+            <div
+              className={`mt-3 px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 ${
+                pengumumanFeedback.type === 'error'
+                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                  : pengumumanFeedback.type === 'info'
+                  ? 'bg-slate-50 border-slate-200 text-slate-700'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              <span>{pengumumanFeedback.msg}</span>
+              <button
+                type="button"
+                onClick={() => setPengumumanFeedback(null)}
+                className="text-[11px] font-bold opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
           <FirestoreIndexModal
             isOpen={isIndexModalOpen}
             onClose={() => setIsIndexModalOpen(false)}
+          />
+
+          <PengumumanBerandaModal
+            isOpen={isPengumumanModalOpen}
+            onClose={() => setIsPengumumanModalOpen(false)}
+            onSaved={(msg, type = 'success') => {
+              setPengumumanFeedback({ msg, type });
+              setTimeout(() => {
+                setPengumumanFeedback((curr) => (curr?.msg === msg ? null : curr));
+              }, 4500);
+            }}
           />
         </div>
       ) : (
@@ -1842,7 +1991,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
             </div>
             <div>
               <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums tracking-tight leading-none mt-1">
-                {pendingSuratCount}
+                {!isSuratKpiReady && pendingSuratCount === 0 ? '—' : pendingSuratCount}
               </p>
               <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
                 <span className="truncate">Menunggu verifikasi</span>
@@ -1864,7 +2013,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
             </div>
             <div>
               <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums tracking-tight leading-none mt-1">
-                {activeAduanCount}
+                {!isAduanKpiReady && activeAduanCount === 0 ? '—' : activeAduanCount}
               </p>
               <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
                 <span className="truncate">Diterima / diproses</span>
@@ -1886,10 +2035,14 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
             </div>
             <div>
               <p className="text-lg sm:text-xl font-bold text-[#0F172A] tabular-nums tracking-tight leading-none mt-1">
-                {pendingUmkmCount}
+                {!isUmkmKpiReady && pendingUmkmCount === 0 ? '—' : pendingUmkmCount}
               </p>
               <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
-                <span className="truncate tabular-nums">{approvedUmkmCount} toko tayang</span>
+                <span className="truncate tabular-nums">
+                  {!isUmkmKpiReady && approvedUmkmCount === 0
+                    ? 'Memuat toko...'
+                    : `${approvedUmkmCount} toko tayang`}
+                </span>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#059669] group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
             </div>

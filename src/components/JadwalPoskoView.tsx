@@ -47,6 +47,13 @@ import {
 } from '../types';
 import { KEPLING_ACCOUNTS, KEPLING_DATA_RESMI, getEffectiveProfile } from '../data/keplingList';
 import {
+  buildInternalCacheKey,
+  deletePublicCache,
+  getCachedPublicDataSync,
+  getPublicCache,
+  setPublicCache,
+} from '../lib/publicCache';
+import {
   getLocalJadwalPoskoList,
   fetchJadwalPoskoFromFirestore,
   subscribeJadwalPoskoFromFirestore,
@@ -131,7 +138,16 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
   const canManagePosko = isSuperAdmin || isKasiTrantib;
   const isKepling = currentUser?.role === 'kepling';
 
-  const [poskoList, setPoskoList] = useState<JadwalPoskoItem[]>(() => getLocalJadwalPoskoList());
+  const poskoCacheKey = useMemo(
+    () => buildInternalCacheKey('jadwal_posko', currentUser?.role || 'staff'),
+    [currentUser?.role]
+  );
+
+  const [poskoList, setPoskoList] = useState<JadwalPoskoItem[]>(() => {
+    const syncCached = getCachedPublicDataSync<JadwalPoskoItem[]>(poskoCacheKey);
+    if (syncCached && syncCached.length > 0) return syncCached;
+    return getLocalJadwalPoskoList();
+  });
   const [filterJenis, setFilterJenis] = useState<'ALL' | JenisPosko>('ALL');
   const [filterStatus, setFilterStatus] = useState<'ALL' | StatusPosko>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -328,27 +344,57 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
     );
   };
 
-  // Subscribe to real-time updates
+  // SWR IndexedDB hydration + Subscribe to real-time Firestore updates
   useEffect(() => {
-    fetchJadwalPoskoFromFirestore().then(setPoskoList).catch(() => {});
-    const unsub = subscribeJadwalPoskoFromFirestore(setPoskoList);
+    let isMounted = true;
+    let hasLiveData = false;
+
+    getPublicCache<JadwalPoskoItem[]>(poskoCacheKey)
+      .then((cached) => {
+        if (!isMounted || hasLiveData) return;
+        if (Array.isArray(cached) && cached.length > 0) {
+          setPoskoList(cached);
+        }
+      })
+      .catch(() => {});
+
+    fetchJadwalPoskoFromFirestore()
+      .then((items) => {
+        if (!isMounted) return;
+        hasLiveData = true;
+        setPoskoList(items);
+        setPublicCache(poskoCacheKey, items, { scope: 'internal' }).catch(() => {});
+      })
+      .catch(() => {});
+
+    const unsub = subscribeJadwalPoskoFromFirestore((items) => {
+      if (!isMounted) return;
+      hasLiveData = true;
+      setPoskoList(items);
+      setPublicCache(poskoCacheKey, items, { scope: 'internal' }).catch(() => {});
+    });
 
     const handleLocalUpdate = () => {
-      setPoskoList(getLocalJadwalPoskoList());
+      const latest = getLocalJadwalPoskoList();
+      setPoskoList(latest);
+      setPublicCache(poskoCacheKey, latest, { scope: 'internal' }).catch(() => {});
     };
     window.addEventListener('jadwal-posko-updated', handleLocalUpdate);
 
     return () => {
+      isMounted = false;
       if (typeof unsub === 'function') unsub();
       window.removeEventListener('jadwal-posko-updated', handleLocalUpdate);
     };
-  }, []);
+  }, [poskoCacheKey]);
 
   const handleManualSync = async () => {
     setIsSyncing(true);
     try {
+      await deletePublicCache(poskoCacheKey);
       const items = await fetchJadwalPoskoFromFirestore();
       setPoskoList(items);
+      setPublicCache(poskoCacheKey, items, { scope: 'internal' }).catch(() => {});
       notify('Data Jadwal Posko berhasil disinkronkan dengan Firestore!', 'success');
     } catch {
       notify('Gagal menyinkronkan data posko.', 'error');
@@ -606,7 +652,9 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
       };
 
       await saveJadwalPoskoItem(poskoItem);
-      setPoskoList(getLocalJadwalPoskoList());
+      const latestSaved = getLocalJadwalPoskoList();
+      setPoskoList(latestSaved);
+      setPublicCache(poskoCacheKey, latestSaved, { scope: 'internal' }).catch(() => {});
       setIsModalOpen(false);
       notify(
         `Jadwal ${poskoItem.namaPosko} untuk ${petugasKepling.length} Kepling berhasil disimpan!`,
@@ -630,7 +678,9 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
     }
     try {
       await deleteJadwalPoskoItem(posko.id);
-      setPoskoList(getLocalJadwalPoskoList());
+      const latestAfterDelete = getLocalJadwalPoskoList();
+      setPoskoList(latestAfterDelete);
+      setPublicCache(poskoCacheKey, latestAfterDelete, { scope: 'internal' }).catch(() => {});
       notify('Jadwal posko berhasil dihapus.', 'info');
     } catch {
       notify('Gagal menghapus jadwal posko.', 'error');
@@ -909,7 +959,9 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
       });
 
       stopCameraStream();
-      setPoskoList(getLocalJadwalPoskoList());
+      const latestKehadiran = getLocalJadwalPoskoList();
+      setPoskoList(latestKehadiran);
+      setPublicCache(poskoCacheKey, latestKehadiran, { scope: 'internal' }).catch(() => {});
       setIsUploadKehadiranOpen(false);
       notify(
         uploadStatusKehadiran === 'Hadir'
@@ -933,7 +985,9 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
         role: currentUser.role,
         catatan: catatanSelesaikan.trim(),
       });
-      setPoskoList(getLocalJadwalPoskoList());
+      const latestDone = getLocalJadwalPoskoList();
+      setPoskoList(latestDone);
+      setPublicCache(poskoCacheKey, latestDone, { scope: 'internal' }).catch(() => {});
       setIsSelesaikanModalOpen(false);
       setPoskoToComplete(null);
       notify(`Posko "${poskoToComplete.namaPosko}" dinyatakan SELESAI. Dokumen PDF siap dicetak!`, 'success');

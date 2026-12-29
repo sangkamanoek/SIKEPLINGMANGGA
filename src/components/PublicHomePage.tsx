@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { PublicRoutePath } from './PublicLayout';
 import { GaleriKegiatanSection } from './GaleriKegiatanSection';
+import { PengumumanBerandaBanner } from './PengumumanBerandaBanner';
 
 interface PublicHomePageProps {
   onNavigate: (path: PublicRoutePath, prefillTicket?: string) => void;
@@ -122,6 +123,27 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Banner Pengumuman Cepat Kelurahan Mangga (otomatis hilang bila nonaktif / lewat jadwal) */}
+      <PengumumanBerandaBanner
+        onInternalNavigate={(path) => {
+          const validPaths: PublicRoutePath[] = [
+            '/',
+            '/layanan',
+            '/pengaduan',
+            '/lacak',
+            '/musrenbang',
+            '/umkm',
+            '/daftar-umkm',
+          ];
+          if (validPaths.includes(path as PublicRoutePath)) {
+            window.scrollTo(0, 0);
+            onNavigate(path as PublicRoutePath);
+          } else {
+            window.location.assign(path);
+          }
+        }}
+      />
 
       {/* Grid 4 Uniform Service Cards */}
       <section aria-labelledby="layanan-utama-heading" className="space-y-3 sm:space-y-4 mb-5 sm:mb-8">

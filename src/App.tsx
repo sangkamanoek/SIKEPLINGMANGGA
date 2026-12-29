@@ -5,6 +5,7 @@ import { PublicHomePage } from './components/PublicHomePage';
 import { UmkmFocusLayout } from './components/UmkmFocusLayout';
 import { ComponentLoader } from './components/ComponentLoader';
 import { FloatingSocialButtons } from './components/FloatingSocialButtons';
+import { clearInternalCaches } from './lib/publicCache';
 
 // Lazy-loaded Staff Dashboard & Login (warga di Beranda / `/umkm` tidak ikut mengunduh kode Dashboard Petugas)
 const StaffAppShell = React.lazy(() =>
@@ -286,6 +287,7 @@ export default function App() {
     try {
       localStorage.removeItem(ACTIVE_ACCOUNT_STORAGE_KEY);
     } catch {}
+    clearInternalCaches().catch(() => {});
     setLoggedInAccount(null);
     setLoginToast(null);
     setIsLoggedIn(false);

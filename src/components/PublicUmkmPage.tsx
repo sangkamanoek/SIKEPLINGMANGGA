@@ -59,10 +59,18 @@ import {
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { StoreLinkIcon } from './StoreLinkIcon';
 import { UmkmTransactionWarning } from './UmkmTransactionWarning';
+import {
+  getCachedPublicData,
+  getCachedPublicDataSync,
+  sanitizeUmkmListForCache,
+  setCachedPublicData,
+} from '../lib/publicCache';
 
 const UMKM_PAGE_SIZE = 8;
 const PUBLIC_UMKM_CACHE_TTL_MS = 3 * 60 * 1000;
 const PUBLIC_UMKM_TIMEOUT_MS = 15000;
+
+const PUBLIC_UMKM_CACHE_KEY = 'public_umkm_catalog_v1';
 
 interface PublicUmkmCacheEntry {
   fetchedAt: number;
@@ -70,19 +78,35 @@ interface PublicUmkmCacheEntry {
   totalTransaksi: number;
 }
 
-// Cache memori di luar komponen (berlaku 3 menit) agar perpindahan Beranda <-> /umkm <-> /layanan instan
-let publicUmkmCache: PublicUmkmCacheEntry | null = null;
+// Cache memori sinkron (0 ms via publicCache) + IndexedDB persisten lintas reload
 const publicExtraProductsCache = new Map<
   string,
   { fetchedAt: number; products: UmkmProdukItem[] }
 >();
 
+function getSyncUmkmCache(): PublicUmkmCacheEntry | null {
+  return getCachedPublicDataSync<PublicUmkmCacheEntry>(PUBLIC_UMKM_CACHE_KEY);
+}
+
 function getFreshUmkmCache(): PublicUmkmCacheEntry | null {
-  if (!publicUmkmCache) return null;
-  if (Date.now() - publicUmkmCache.fetchedAt < PUBLIC_UMKM_CACHE_TTL_MS) {
-    return publicUmkmCache;
+  const cached = getSyncUmkmCache();
+  if (!cached) return null;
+  if (Date.now() - cached.fetchedAt < PUBLIC_UMKM_CACHE_TTL_MS) {
+    return cached;
   }
   return null;
+}
+
+function savePublicUmkmCache(entry: PublicUmkmCacheEntry): void {
+  setCachedPublicData(
+    PUBLIC_UMKM_CACHE_KEY,
+    {
+      fetchedAt: entry.fetchedAt,
+      items: sanitizeUmkmListForCache(entry.items),
+      totalTransaksi: entry.totalTransaksi,
+    },
+    { scope: 'public' }
+  ).catch(() => {});
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -123,10 +147,11 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   initialSlug = '',
   onSlugCleared,
 }) => {
-  const initialCache = getFreshUmkmCache();
+  const initialCache = getSyncUmkmCache();
+  const hasInitialCache = Boolean(initialCache && Array.isArray(initialCache.items) && initialCache.items.length > 0);
   const [items, setItems] = useState<UmkmItem[]>(() => initialCache?.items ?? []);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [isLoading, setIsLoading] = useState<boolean>(() => !initialCache);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !hasInitialCache);
   const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedJenis, setSelectedJenis] = useState<string>('all');
@@ -151,6 +176,8 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const catalogTopRef = useRef<HTMLDivElement | null>(null);
   const isMountedRef = useRef(true);
   const requestIdRef = useRef(0);
+  const hasLiveDataRef = useRef<boolean>(Boolean(getFreshUmkmCache()));
+  const hasHydratedItemsRef = useRef<boolean>(hasInitialCache);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -162,8 +189,9 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   const handleTrackWaOrder = useCallback((estimasiTotal: number) => {
     setTotalTransaksi((prev) => {
       const next = prev + 1;
-      if (publicUmkmCache) {
-        publicUmkmCache = { ...publicUmkmCache, totalTransaksi: next };
+      const existing = getSyncUmkmCache();
+      if (existing) {
+        savePublicUmkmCache({ ...existing, totalTransaksi: next });
       }
       return next;
     });
@@ -286,21 +314,43 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     });
   };
 
-  // Pengambilan satu kali (`getDocs` & `getDoc`) + cache memori 3 menit & timeout 15 detik
+  // Pengambilan satu kali (`getDocs` & `getDoc`) + SWR cache (Map 0ms + IndexedDB) & timeout 15 detik
   const loadUmkmData = useCallback(async (forceRefresh: boolean = false) => {
     if (!forceRefresh) {
       const cached = getFreshUmkmCache();
       if (cached) {
         setItems(cached.items);
         setTotalTransaksi(cached.totalTransaksi);
+        hasHydratedItemsRef.current = cached.items.length > 0;
+        hasLiveDataRef.current = true;
         setLoadError('');
         setIsLoading(false);
         return;
       }
+
+      // Cold start: baca dari IndexedDB untuk tampilan instan (SWR) sementara server di-fetch di latar belakang
+      if (!hasHydratedItemsRef.current) {
+        getCachedPublicData<PublicUmkmCacheEntry>(PUBLIC_UMKM_CACHE_KEY)
+          .then((idbEntry) => {
+            if (!isMountedRef.current || hasLiveDataRef.current || !idbEntry) return;
+            if (Array.isArray(idbEntry.items) && idbEntry.items.length > 0) {
+              setItems(idbEntry.items);
+              if (Number.isFinite(idbEntry.totalTransaksi)) {
+                setTotalTransaksi(idbEntry.totalTransaksi);
+              }
+              hasHydratedItemsRef.current = true;
+              setLoadError('');
+              setIsLoading(false);
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     const reqId = ++requestIdRef.current;
-    setIsLoading(true);
+    if (!hasHydratedItemsRef.current || forceRefresh) {
+      setIsLoading(true);
+    }
     setLoadError('');
 
     const [umkmRes, statsRes] = await Promise.allSettled([
@@ -312,7 +362,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
 
     if (!isMountedRef.current || reqId !== requestIdRef.current) return;
 
-    let nextTotalTransaksi = publicUmkmCache?.totalTransaksi ?? 0;
+    let nextTotalTransaksi = getSyncUmkmCache()?.totalTransaksi ?? 0;
     if (statsRes.status === 'fulfilled' && statsRes.value && statsRes.value.exists()) {
       const raw = Number(statsRes.value.data()?.totalTransaksi);
       if (Number.isFinite(raw) && raw >= 0) {
@@ -322,18 +372,22 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
 
     if (umkmRes.status === 'fulfilled') {
       const approved = umkmRes.value.filter(isUmkmApprovedForPublic);
+      hasLiveDataRef.current = true;
+      hasHydratedItemsRef.current = true;
       setItems(approved);
       setTotalTransaksi(nextTotalTransaksi);
       setLoadError('');
       setIsLoading(false);
-      publicUmkmCache = {
+      savePublicUmkmCache({
         fetchedAt: Date.now(),
         items: approved,
         totalTransaksi: nextTotalTransaksi,
-      };
+      });
     } else {
       setTotalTransaksi(nextTotalTransaksi);
-      setLoadError('Koneksi lambat, gagal memuat data');
+      if (!hasHydratedItemsRef.current) {
+        setLoadError('Koneksi lambat, gagal memuat data');
+      }
       setIsLoading(false);
     }
   }, []);
@@ -578,7 +632,14 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
           <div className="flex items-center gap-6 sm:gap-10 shrink-0 pt-1 md:pt-0">
             <div className="text-left md:text-right">
               <span className="block font-display text-3xl font-bold text-white leading-none tabular-nums">
-                {items.length.toLocaleString('id-ID')}
+                {isLoading && items.length === 0 ? (
+                  <span
+                    className="inline-block w-12 h-7 rounded-lg bg-white/25 animate-pulse align-middle"
+                    aria-label="Memuat jumlah toko UMKM"
+                  />
+                ) : (
+                  items.length.toLocaleString('id-ID')
+                )}
               </span>
               <span className="block text-xs text-teal-100/90 mt-1">Total Toko UMKM Tayang</span>
             </div>
@@ -587,7 +648,14 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
 
             <div className="text-left md:text-right">
               <span className="block font-display text-3xl font-bold text-white leading-none tabular-nums">
-                {totalTransaksi.toLocaleString('id-ID')}
+                {isLoading && items.length === 0 && totalTransaksi === 0 ? (
+                  <span
+                    className="inline-block w-12 h-7 rounded-lg bg-white/25 animate-pulse align-middle"
+                    aria-label="Memuat total transaksi"
+                  />
+                ) : (
+                  totalTransaksi.toLocaleString('id-ID')
+                )}
               </span>
               <span className="block text-xs text-teal-100/90 mt-1">Total Transaksi Pesanan</span>
             </div>
@@ -613,7 +681,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                     : 'bg-white/10 hover:bg-white/20 text-white/95'
                 }`}
               >
-                {cat.label} · {cat.count}
+                {cat.label} · {isLoading && items.length === 0 ? '—' : cat.count}
               </button>
             );
           })}

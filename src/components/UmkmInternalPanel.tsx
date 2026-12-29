@@ -41,6 +41,14 @@ import {
 } from 'lucide-react';
 import { JenisProdukUmkm, StatusNibUmkm, UmkmItem, UserAccount } from '../types';
 import {
+  buildInternalCacheKey,
+  deletePublicCache,
+  getCachedPublicDataSync,
+  getPublicCache,
+  sanitizeUmkmListForCache,
+  setPublicCache,
+} from '../lib/publicCache';
+import {
   JENIS_PRODUK_OPTIONS,
   MAX_UMKM_PRODUCTS,
   buildUmkmApprovalWhatsAppUrl,
@@ -122,8 +130,26 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   const isLurah = currentUser.role === 'super_admin';
   const isKepling = currentUser.role === 'kepling';
 
-  const [items, setItems] = useState<UmkmItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const umkmCacheKey = useMemo(
+    () =>
+      isKepling
+        ? buildInternalCacheKey(
+            'umkm_admin',
+            currentUser.role,
+            currentUser.id
+          )
+        : buildInternalCacheKey('umkm_admin', currentUser.role),
+    [isKepling, currentUser.role, currentUser.id]
+  );
+
+  const initialCachedItems = useMemo(
+    () => getCachedPublicDataSync<UmkmItem[]>(umkmCacheKey),
+    [umkmCacheKey]
+  );
+  const [items, setItems] = useState<UmkmItem[]>(() => initialCachedItems ?? []);
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => !(initialCachedItems && initialCachedItems.length > 0)
+  );
   const [activeSubTab, setActiveSubTab] = useState<'pending' | 'approved' | 'hidden'>(
     isLurah || isKepling ? 'pending' : 'approved'
   );
@@ -237,12 +263,36 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
+    let isMounted = true;
+    let hasLiveData = false;
+
+    getPublicCache<UmkmItem[]>(umkmCacheKey)
+      .then((cached) => {
+        if (!isMounted || hasLiveData) return;
+        if (Array.isArray(cached) && cached.length > 0) {
+          setItems(cached);
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {});
+
     const unsub = subscribeUmkmItems(
       (fetched) => {
+        if (!isMounted) return;
+        hasLiveData = true;
         setItems(fetched);
         setIsLoading(false);
+        const scopedForCache = isKepling
+          ? fetched.filter((it) => isUmkmRegisteredByKepling(it, currentUser))
+          : fetched;
+        setPublicCache(
+          umkmCacheKey,
+          sanitizeUmkmListForCache(scopedForCache),
+          { scope: 'internal' }
+        ).catch(() => {});
       },
       (err) => {
+        if (!isMounted) return;
         setIsLoading(false);
         const code = err?.code ? ` [${err.code}]` : '';
         onShowToast(
@@ -251,8 +301,11 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
         );
       }
     );
-    return () => unsub();
-  }, [onShowToast]);
+    return () => {
+      isMounted = false;
+      unsub();
+    };
+  }, [onShowToast, umkmCacheKey, isKepling, currentUser]);
 
   // Muat daftar PIN rahasia pemilik toko khusus untuk akun Lurah (super_admin)
   useEffect(() => {
@@ -676,6 +729,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setIsSubmitting(false);
 
     if (res.success) {
+      deletePublicCache(umkmCacheKey).catch(() => {});
       if (!editingItem && isLurah && res.id) {
         const pinRes = await generateAndSaveUmkmPin({
           id: res.id,
@@ -730,6 +784,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     );
 
     if (res.success) {
+      deletePublicCache(umkmCacheKey).catch(() => {});
       let generatedPin = pinMap[item.id] || '';
       if (!item.pinHash || !generatedPin) {
         const pinRes = await generateAndSaveUmkmPin(item);
@@ -765,6 +820,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setBusyActionId(null);
 
     if (res.success) {
+      deletePublicCache(umkmCacheKey).catch(() => {});
       const addedCount = getUmkmProducts(pendingItem).length;
       onShowToast(
         `${addedCount} produk dari "${pendingItem.namaUmkm}" berhasil digabungkan ke toko "${targetStore.namaUmkm}" dan antrean pending dihapus.`,
@@ -788,6 +844,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setBusyActionId(null);
 
     if (res.success) {
+      deletePublicCache(umkmCacheKey).catch(() => {});
       onShowToast(
         `Data toko "${targetStore.namaUmkm}" berhasil diperbarui dengan data terbaru (status tetap tayang).`,
         'success'
@@ -805,6 +862,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     const res = await updateUmkmStatusServer(item.id, 'hidden');
     setBusyActionId(null);
     if (res.success) {
+      deletePublicCache(umkmCacheKey).catch(() => {});
       onShowToast(`UMKM "${item.namaUmkm}" disembunyikan dari /umkm.`, 'success');
     } else {
       const code = res.error?.code || 'firestore-error';
@@ -824,6 +882,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     );
     setBusyActionId(null);
     if (res.success) {
+      deletePublicCache(umkmCacheKey).catch(() => {});
       onShowToast(`UMKM "${item.namaUmkm}" ditayangkan kembali di /umkm.`, 'success');
     } else {
       const code = res.error?.code || 'firestore-error';
@@ -838,6 +897,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     const res = await deleteUmkmNibPrivat(deleteNibTarget.id);
     setBusyActionId(null);
     if (res.success) {
+      deletePublicCache(umkmCacheKey).catch(() => {});
       onShowToast(
         `File NIB usaha "${deleteNibTarget.name}" telah dihapus permanen setelah verifikasi.`,
         'success'
@@ -855,6 +915,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
     setBusyActionId(null);
 
     if (res.success) {
+      deletePublicCache(umkmCacheKey).catch(() => {});
       onShowToast(
         deleteTarget.isReject
           ? `Pengajuan "${deleteTarget.name}" ditolak dan dihapus dari Firestore.`
@@ -1131,7 +1192,11 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
             <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
           </div>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold text-amber-600 tabular-nums">
-            {pendingItems.length}
+            {isLoading && items.length === 0 ? (
+              <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              pendingItems.length
+            )}
           </p>
           <p className="text-[10px] text-slate-400 mt-0.5 truncate">Antrean pemeriksaan Lurah</p>
         </button>
@@ -1150,7 +1215,11 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
             <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" />
           </div>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#059669] tabular-nums">
-            {approvedItems.length}
+            {isLoading && items.length === 0 ? (
+              <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              approvedItems.length
+            )}
           </p>
           <p className="text-[10px] text-slate-400 mt-0.5 truncate">Aktif di portal /umkm</p>
         </button>
@@ -1170,7 +1239,11 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
               <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             </div>
             <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
-              {hiddenItems.length}
+              {isLoading && items.length === 0 ? (
+                <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+              ) : (
+                hiddenItems.length
+              )}
             </p>
             <p className="text-[10px] text-slate-400 mt-0.5 truncate">Arsip / non-aktif sementara</p>
           </button>
@@ -1181,9 +1254,13 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
               <Store className="w-3.5 h-3.5 text-[#059669] shrink-0" />
             </div>
             <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
-              {[...pendingItems, ...approvedItems].reduce(
-                (acc, it) => acc + getUmkmTotalProductCount(it),
-                0
+              {isLoading && items.length === 0 ? (
+                <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+              ) : (
+                [...pendingItems, ...approvedItems].reduce(
+                  (acc, it) => acc + getUmkmTotalProductCount(it),
+                  0
+                )
               )}
             </p>
             <p className="text-[10px] text-slate-400 mt-0.5 truncate">Etalase terdaftar</p>
@@ -1196,7 +1273,11 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
             <Store className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           </div>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
-            {pendingItems.length + approvedItems.length + (isLurah ? hiddenItems.length : 0)}
+            {isLoading && items.length === 0 ? (
+              <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              pendingItems.length + approvedItems.length + (isLurah ? hiddenItems.length : 0)
+            )}
           </p>
           <p className="text-[10px] text-slate-400 mt-0.5 truncate">
             {isKepling ? 'Terdata oleh akun Anda' : 'Seluruh status UMKM'}

@@ -44,6 +44,13 @@ import { RealtimeSyncStatusPanel } from './RealtimeSyncStatusPanel';
 import { printOfficialDocument, downloadPdfDocument } from '../utils/printHelper';
 import { compressMultipleFiles } from '../lib/imageCompressor';
 import { getDirectImageUrl } from '../lib/formatter';
+import {
+  buildInternalCacheKey,
+  deletePublicCache,
+  getCachedPublicDataSync,
+  getPublicCache,
+  setPublicCache,
+} from '../lib/publicCache';
 
 interface SpmDefinition {
   key: PosyanduSpmKey;
@@ -344,7 +351,18 @@ interface PkkPosyanduViewProps {
 }
 
 export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, onShowToast }) => {
-  const [reports, setReports] = useState<PosyanduReport[]>([]);
+  const posyanduCacheKey = useMemo(
+    () => buildInternalCacheKey('posyandu', currentUser.role),
+    [currentUser.role]
+  );
+  const initialCachedReports = useMemo(
+    () => getCachedPublicDataSync<PosyanduReport[]>(posyanduCacheKey),
+    [posyanduCacheKey]
+  );
+  const [reports, setReports] = useState<PosyanduReport[]>(() => initialCachedReports ?? []);
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => !(initialCachedReports && initialCachedReports.length > 0)
+  );
   const [filterLingkungan, setFilterLingkungan] = useState<string>(
     currentUser.role === 'ketua_pkk_lingkungan' ? String(currentUser.nomorLingkungan) : 'ALL'
   );
@@ -412,11 +430,31 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
   const attemptedHydrationIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    let isMounted = true;
+    let hasLiveData = false;
+
+    getPublicCache<PosyanduReport[]>(posyanduCacheKey)
+      .then((cached) => {
+        if (!isMounted || hasLiveData) return;
+        if (Array.isArray(cached) && cached.length > 0) {
+          setReports(cached);
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {});
+
     const unsub = subscribePosyanduReports((items) => {
+      if (!isMounted) return;
+      hasLiveData = true;
       setReports(items);
+      setIsLoading(false);
+      setPublicCache(posyanduCacheKey, items, { scope: 'internal' }).catch(() => {});
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      isMounted = false;
+      unsub();
+    };
+  }, [posyanduCacheKey]);
 
   useEffect(() => {
     const candidates = reports.filter(
@@ -819,6 +857,13 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
       };
 
       await savePosyanduReport(report);
+      setReports((prev) => {
+        const next = isEditing
+          ? prev.map((r) => (r.id === report.id ? report : r))
+          : [report, ...prev.filter((r) => r.id !== report.id)];
+        setPublicCache(posyanduCacheKey, next, { scope: 'internal' }).catch(() => {});
+        return next;
+      });
       onShowToast?.(
         isEditing
           ? 'Laporan Posyandu (6 Bidang SPM) berhasil diperbarui.'
@@ -838,6 +883,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
   const handleConfirmDelete = async (id: string) => {
     try {
       await deletePosyanduReport(id);
+      setReports((prev) => {
+        const next = prev.filter((r) => r.id !== id);
+        setPublicCache(posyanduCacheKey, next, { scope: 'internal' }).catch(() => {});
+        return next;
+      });
       setConfirmDeleteId(null);
       onShowToast?.('Laporan Posyandu berhasil dihapus.', 'success');
     } catch {
@@ -893,10 +943,16 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
             Total Laporan
           </div>
           <div className="mt-1 text-2xl font-black text-slate-900 tabular-nums">
-            {filteredReports.length}
+            {isLoading && reports.length === 0 ? (
+              <span className="inline-block w-10 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              filteredReports.length
+            )}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-            {summaryStats.lingkunganCount} lingkungan terdata
+            {isLoading && reports.length === 0
+              ? 'Memuat data...'
+              : `${summaryStats.lingkunganCount} lingkungan terdata`}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
@@ -904,7 +960,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
             Sasaran Lintas 6 SPM
           </div>
           <div className="mt-1 text-2xl font-black text-rose-800 tabular-nums">
-            {summaryStats.totalSasaran.toLocaleString('id-ID')}
+            {isLoading && reports.length === 0 ? (
+              <span className="inline-block w-12 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              summaryStats.totalSasaran.toLocaleString('id-ID')
+            )}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             Total penerima layanan
@@ -915,7 +975,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
             Rujukan Kesehatan
           </div>
           <div className="mt-1 text-2xl font-black text-slate-900 tabular-nums">
-            {summaryStats.totalRujukan.toLocaleString('id-ID')}
+            {isLoading && reports.length === 0 ? (
+              <span className="inline-block w-10 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              summaryStats.totalRujukan.toLocaleString('id-ID')
+            )}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             Ke Pustu / Puskesmas
@@ -926,7 +990,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
             Cakupan Bidang SPM
           </div>
           <div className="mt-1 text-2xl font-black text-emerald-800 tabular-nums">
-            {summaryStats.activeSpmCount} / 6
+            {isLoading && reports.length === 0 ? (
+              <span className="inline-block w-12 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              `${summaryStats.activeSpmCount} / 6`
+            )}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             Bidang aktif dilaporkan
@@ -991,8 +1059,10 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({ currentUser, o
             onClick={async () => {
               onShowToast?.('Menyinkronkan data laporan Posyandu...', 'info');
               try {
+                await deletePublicCache(posyanduCacheKey);
                 const data = await fetchPosyanduReports();
                 setReports(data);
+                setPublicCache(posyanduCacheKey, data, { scope: 'internal' }).catch(() => {});
                 onShowToast?.(`Sinkronisasi selesai. ${data.length} laporan aktif.`, 'success');
               } catch {
                 onShowToast?.('Gagal menyinkronkan data.', 'error');

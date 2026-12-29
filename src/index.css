@@ -114,3 +114,31 @@
   overflow-y: auto; /* Untuk antisipasi jika HP terlalu pendek */
 }
 
+/* Smooth CSS Marquee untuk Banner Pengumuman Beranda */
+@keyframes pengumuman-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.pengumuman-marquee-track {
+  will-change: transform;
+  animation: pengumuman-marquee 24s linear infinite;
+}
+
+.pengumuman-marquee-wrap:hover .pengumuman-marquee-track,
+.pengumuman-marquee-wrap:focus-within .pengumuman-marquee-track,
+.pengumuman-marquee-track.pengumuman-marquee-paused {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pengumuman-marquee-track {
+    animation: none;
+  }
+}
+
+

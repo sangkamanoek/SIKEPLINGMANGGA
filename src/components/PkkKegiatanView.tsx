@@ -39,6 +39,13 @@ import { RealtimeSyncStatusPanel } from './RealtimeSyncStatusPanel';
 import { printOfficialDocument, downloadPdfDocument } from '../utils/printHelper';
 import { compressMultipleFiles } from '../lib/imageCompressor';
 import { getDirectImageUrl } from '../lib/formatter';
+import {
+  buildInternalCacheKey,
+  deletePublicCache,
+  getCachedPublicDataSync,
+  getPublicCache,
+  setPublicCache,
+} from '../lib/publicCache';
 
 const resolveKegiatanFotoUrl = (foto: any): string => {
   if (!foto || typeof foto !== 'object') return '';
@@ -134,7 +141,13 @@ const normalizePelaporNama = (name: string): string => {
 };
 
 export const PkkKegiatanView: React.FC<PkkKegiatanViewProps> = ({ currentUser, onShowToast }) => {
-  const [kegiatanList, setKegiatanList] = useState<LaporanKegiatanPkk[]>([]);
+  const kegiatanCacheKey = useMemo(
+    () => buildInternalCacheKey('pkk_kegiatan', currentUser.role),
+    [currentUser.role]
+  );
+  const [kegiatanList, setKegiatanList] = useState<LaporanKegiatanPkk[]>(
+    () => getCachedPublicDataSync<LaporanKegiatanPkk[]>(kegiatanCacheKey) ?? []
+  );
   const [filterPokja, setFilterPokja] = useState<string>('ALL');
   const [filterLingkungan, setFilterLingkungan] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -197,11 +210,29 @@ export const PkkKegiatanView: React.FC<PkkKegiatanViewProps> = ({ currentUser, o
   const attemptedHydrationIdsRef = React.useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    let isMounted = true;
+    let hasLiveData = false;
+
+    getPublicCache<LaporanKegiatanPkk[]>(kegiatanCacheKey)
+      .then((cached) => {
+        if (!isMounted || hasLiveData) return;
+        if (Array.isArray(cached) && cached.length > 0) {
+          setKegiatanList(cached);
+        }
+      })
+      .catch(() => {});
+
     const unsub = subscribePkkKegiatan((items) => {
+      if (!isMounted) return;
+      hasLiveData = true;
       setKegiatanList(items);
+      setPublicCache(kegiatanCacheKey, items, { scope: 'internal' }).catch(() => {});
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      isMounted = false;
+      unsub();
+    };
+  }, [kegiatanCacheKey]);
 
   useEffect(() => {
     const candidates = kegiatanList.filter(
@@ -224,8 +255,10 @@ export const PkkKegiatanView: React.FC<PkkKegiatanViewProps> = ({ currentUser, o
   const handleSync = async () => {
     setIsSyncing(true);
     try {
+      await deletePublicCache(kegiatanCacheKey);
       const synced = await syncPkkKegiatanDirectly();
       setKegiatanList(synced);
+      setPublicCache(kegiatanCacheKey, synced, { scope: 'internal' }).catch(() => {});
       showAlert(`Sinkronisasi berhasil! ${synced.length} kegiatan PKK termuat dari Cloud.`, 'success');
     } catch (err) {
       showAlert('Gagal menyinkronkan data kegiatan PKK.', 'error');
@@ -388,6 +421,13 @@ export const PkkKegiatanView: React.FC<PkkKegiatanViewProps> = ({ currentUser, o
       };
 
       await savePkkKegiatan(updatedKegiatan);
+      setKegiatanList((prev) => {
+        const next = isEditing
+          ? prev.map((k) => (k.id === updatedKegiatan.id ? updatedKegiatan : k))
+          : [updatedKegiatan, ...prev.filter((k) => k.id !== updatedKegiatan.id)];
+        setPublicCache(kegiatanCacheKey, next, { scope: 'internal' }).catch(() => {});
+        return next;
+      });
       showAlert(
         isEditing
           ? 'Laporan kegiatan PKK berhasil diperbarui ke Cloud!'
@@ -414,6 +454,11 @@ export const PkkKegiatanView: React.FC<PkkKegiatanViewProps> = ({ currentUser, o
     if (!window.confirm(`Hapus laporan kegiatan "${nama}"?`)) return;
     try {
       await deletePkkKegiatan(id);
+      setKegiatanList((prev) => {
+        const next = prev.filter((k) => k.id !== id);
+        setPublicCache(kegiatanCacheKey, next, { scope: 'internal' }).catch(() => {});
+        return next;
+      });
       showAlert('Laporan kegiatan berhasil dihapus.', 'success');
       if (selectedDetail?.id === id) setSelectedDetail(null);
     } catch (err) {

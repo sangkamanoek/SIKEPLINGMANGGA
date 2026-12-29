@@ -44,6 +44,14 @@ import {
 } from '../lib/galeriKegiatanService';
 import { StoreLinkIcon } from './StoreLinkIcon';
 import { formatJudulKegiatan } from '../lib/civicFormatters';
+import {
+  deletePublicCache,
+  getCachedPublicDataSync,
+  getPublicCache,
+  setPublicCache,
+} from '../lib/publicCache';
+
+const GALERI_ADMIN_CACHE_KEY = 'admin_galeri_kegiatan_v1';
 
 interface GaleriKegiatanPanelProps {
   currentUser: UserAccount;
@@ -56,8 +64,14 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
 }) => {
   const isLurah = currentUser.role === 'super_admin';
 
-  const [items, setItems] = useState<KegiatanKelurahanItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const initialCachedItems = useMemo(
+    () => (isLurah ? getCachedPublicDataSync<KegiatanKelurahanItem[]>(GALERI_ADMIN_CACHE_KEY) : null),
+    [isLurah]
+  );
+  const [items, setItems] = useState<KegiatanKelurahanItem[]>(() => initialCachedItems ?? []);
+  const [isLoading, setIsLoading] = useState<boolean>(() =>
+    isLurah ? !(initialCachedItems && initialCachedItems.length > 0) : false
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [filterKategori, setFilterKategori] = useState<string>('all');
 
@@ -84,12 +98,29 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
       setIsLoading(false);
       return;
     }
+    let isMounted = true;
+    let hasLiveData = false;
+
+    getPublicCache<KegiatanKelurahanItem[]>(GALERI_ADMIN_CACHE_KEY)
+      .then((cached) => {
+        if (!isMounted || hasLiveData) return;
+        if (Array.isArray(cached) && cached.length > 0) {
+          setItems(cached);
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {});
+
     const unsub = subscribeKegiatanKelurahan(
       (fetched) => {
+        if (!isMounted) return;
+        hasLiveData = true;
         setItems(fetched);
         setIsLoading(false);
+        setPublicCache(GALERI_ADMIN_CACHE_KEY, fetched, { scope: 'internal' }).catch(() => {});
       },
       (err) => {
+        if (!isMounted) return;
         setIsLoading(false);
         const code = err?.code ? ` [${err.code}]` : '';
         onShowToast(
@@ -98,7 +129,10 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
         );
       }
     );
-    return () => unsub();
+    return () => {
+      isMounted = false;
+      unsub();
+    };
   }, [isLurah, onShowToast]);
 
   const filteredItems = useMemo(() => {
@@ -280,6 +314,7 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
     setIsSubmitting(false);
 
     if (res.success) {
+      deletePublicCache(GALERI_ADMIN_CACHE_KEY).catch(() => {});
       onShowToast(
         editingItem
           ? 'Kegiatan berhasil diperbarui di Firestore (kegiatan_kelurahan).'
@@ -303,6 +338,8 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
     setIsDeleting(false);
 
     if (res.success) {
+      const remaining = items.filter((it) => it.id !== deleteTarget.id);
+      setPublicCache(GALERI_ADMIN_CACHE_KEY, remaining, { scope: 'internal' }).catch(() => {});
       onShowToast(`Kegiatan "${deleteTarget.judul}" berhasil dihapus.`, 'success');
       setDeleteTarget(null);
     } else {
@@ -383,7 +420,11 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
         <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
           <p className="text-[11px] font-medium text-slate-500 truncate">Total Kegiatan</p>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
-            {items.length}
+            {isLoading && items.length === 0 ? (
+              <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              items.length
+            )}
           </p>
           <p className="text-[10px] text-slate-400 mt-0.5 truncate">Dokumentasi tersimpan</p>
         </div>
@@ -391,15 +432,23 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
         <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
           <p className="text-[11px] font-medium text-slate-500 truncate">Tayang di Beranda</p>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#059669] tabular-nums">
-            {Math.min(items.length, 6)}
+            {isLoading && items.length === 0 ? (
+              <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              Math.min(items.length, 6)
+            )}
           </p>
-          <p className="text-[10px] text-slate-400 mt-0.5 truncate">Maks. 6 kegiatan terbaru</p>
+          <p className="text-[10px] text-slate-400 mt-0.5 truncate">Otomatis tampil di Galeri Beranda</p>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
           <p className="text-[11px] font-medium text-slate-500 truncate">Total Foto</p>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
-            {items.reduce((sum, it) => sum + getKegiatanPhotos(it).length, 0)}
+            {isLoading && items.length === 0 ? (
+              <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              items.reduce((sum, it) => sum + getKegiatanPhotos(it).length, 0)
+            )}
           </p>
           <p className="text-[10px] text-slate-400 mt-0.5 truncate">Seluruh lampiran foto</p>
         </div>
@@ -407,7 +456,11 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
         <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs">
           <p className="text-[11px] font-medium text-slate-500 truncate">Kategori Aktif</p>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
-            {new Set(items.map((it) => it.kategori)).size}
+            {isLoading && items.length === 0 ? (
+              <span className="inline-block w-8 h-6 rounded bg-slate-200/80 animate-pulse align-middle" aria-label="Memuat" />
+            ) : (
+              new Set(items.map((it) => it.kategori)).size
+            )}
           </p>
           <p className="text-[10px] text-slate-400 mt-0.5 truncate">Jenis kegiatan terpublikasi</p>
         </div>

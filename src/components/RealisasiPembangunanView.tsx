@@ -60,6 +60,13 @@ import {
   deletePembangunanLaporanHarian,
   hasLinkedPembangunanLaporanHarian,
 } from '../lib/pembangunanService';
+import {
+  buildInternalCacheKey,
+  deletePublicCache,
+  getCachedPublicDataSync,
+  getPublicCache,
+  setPublicCache,
+} from '../lib/publicCache';
 import { FormLaporanMonitoringModal } from './FormLaporanMonitoringModal';
 import {
   subscribeMonitoringReports,
@@ -212,13 +219,27 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
   const [fetchLimit, setFetchLimit] = useState<number | undefined>(() => (isKeplingRole ? undefined : 60));
   const [visibleCount, setVisibleCount] = useState<number>(16);
 
-  // Persistence state (0ms instant metadata from localStorage, hydrated by IndexedDB & Firestore)
+  const pembangunanCacheKey = useMemo(
+    () =>
+      buildInternalCacheKey(
+        'pembangunan',
+        currentUser.role,
+        currentUser.id
+      ),
+    [currentUser.role, currentUser.id]
+  );
+
+  // Persistence state (0ms instant from sync Map cache -> localStorage -> IndexedDB & Firestore)
   const [items, setItems] = useState<RealisasiPembangunan[]>(() => {
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('sikepling_realisasi_pembangunan_v1');
       }
     } catch {}
+    const syncCached = getCachedPublicDataSync<RealisasiPembangunan[]>(pembangunanCacheKey);
+    if (Array.isArray(syncCached) && syncCached.length > 0) {
+      return syncCached.filter((x) => !isDummyPembangunan(x));
+    }
     const stored = getLocalPembangunanList(
       isKeplingRole && currentUser.nomorLingkungan ? currentUser.nomorLingkungan : undefined
     );
@@ -226,16 +247,19 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
   });
 
   const [isCloudSynced, setIsCloudSynced] = useState(true);
-  const [isSyncing, setIsSyncing] = useState(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(() => items.length === 0);
 
   // Reset UI page window when filters or view change
   useEffect(() => {
     setVisibleCount(16);
   }, [searchQuery, filterJenis, filterLingkungan, filterStatus, viewMode]);
 
-  // IndexedDB hydration + Realtime Firestore indexed subscriber (single source, no double-fetch)
+  // IndexedDB SWR hydration + Realtime Firestore indexed subscriber (single source, no double-fetch)
   useEffect(() => {
     let isMounted = true;
+    let hasLiveData = false;
+    const defaultLingkFilter = isKeplingRole ? keplingLingkStr : 'all';
+    const isDefaultScope = filterLingkungan === defaultLingkFilter;
     const scopedLingkungan =
       isKeplingRole && currentUser.nomorLingkungan
         ? currentUser.nomorLingkungan
@@ -245,9 +269,24 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
 
     setIsSyncing(true);
 
+    if (isDefaultScope) {
+      getPublicCache<RealisasiPembangunan[]>(pembangunanCacheKey)
+        .then((cachedItems) => {
+          if (!isMounted || hasLiveData || !Array.isArray(cachedItems) || cachedItems.length === 0) return;
+          const cleaned = cachedItems.filter((c) => !isDummyPembangunan(c));
+          if (cleaned.length > 0) {
+            setItems(
+              fetchLimit && fetchLimit > 0 ? cleaned.slice(0, fetchLimit) : cleaned
+            );
+            setIsSyncing(false);
+          }
+        })
+        .catch(() => {});
+    }
+
     getPembangunanFromIndexedDbAsync(scopedLingkungan)
       .then((idbItems) => {
-        if (!isMounted || !Array.isArray(idbItems) || idbItems.length === 0) return;
+        if (!isMounted || hasLiveData || !Array.isArray(idbItems) || idbItems.length === 0) return;
         const cleaned = idbItems.filter((c) => !isDummyPembangunan(c));
         if (cleaned.length > 0) {
           setItems(
@@ -260,10 +299,14 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
     const unsubscribe = subscribeToPembangunan(
       (fsItems) => {
         if (!isMounted) return;
+        hasLiveData = true;
         setIsSyncing(false);
         const cleaned = (fsItems || []).filter((c) => !isDummyPembangunan(c));
         setItems(cleaned);
         setIsCloudSynced(true);
+        if (isDefaultScope) {
+          setPublicCache(pembangunanCacheKey, cleaned, { scope: 'internal' }).catch(() => {});
+        }
       },
       {
         lingkunganNomor: scopedLingkungan,
@@ -280,18 +323,21 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
       clearTimeout(stopSyncTimer);
       unsubscribe();
     };
-  }, [isKeplingRole, currentUser.nomorLingkungan, filterLingkungan, fetchLimit]);
+  }, [isKeplingRole, keplingLingkStr, currentUser.nomorLingkungan, filterLingkungan, fetchLimit, pembangunanCacheKey]);
 
   // Manual Trigger to re-sync all current data to database
   const handleManualSync = async () => {
     setIsSyncing(true);
     try {
+      await deletePublicCache(pembangunanCacheKey);
       const ok = await batchSyncPembangunan(items);
       const scopedLingkungan =
         isKeplingRole && currentUser.nomorLingkungan ? currentUser.nomorLingkungan : undefined;
       const latest = await fetchPembangunanAll({ lingkunganNomor: scopedLingkungan });
       if (Array.isArray(latest)) {
-        setItems(latest.filter((c) => !isDummyPembangunan(c)));
+        const cleaned = latest.filter((c) => !isDummyPembangunan(c));
+        setItems(cleaned);
+        setPublicCache(pembangunanCacheKey, cleaned, { scope: 'internal' }).catch(() => {});
       }
       setIsCloudSynced(true);
       showToast(ok ? 'Sinkronisasi Database Firestore & Server Berhasil!' : 'Sinkronisasi selesai.');
@@ -335,7 +381,15 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
     if (!itemToDelete) return;
     const targetId = itemToDelete.id;
     const targetName = itemToDelete.namaProyek;
-    setItems((prev) => prev.filter((i) => i.id !== targetId));
+    setItems((prev) => {
+      const next = prev.filter((i) => i.id !== targetId);
+      if (filterLingkungan === (isKeplingRole ? keplingLingkStr : 'all')) {
+        setPublicCache(pembangunanCacheKey, next, { scope: 'internal' }).catch(() => {});
+      } else {
+        deletePublicCache(pembangunanCacheKey).catch(() => {});
+      }
+      return next;
+    });
     deletePembangunanFromServer(targetId).catch((err) => {
       console.warn('Delete pembangunan from server notice:', err);
     });
@@ -348,6 +402,7 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
     setItems([]);
     setIsClearAllModalOpen(false);
     setLocalPembangunanList([], { pruneIdbMissing: !isKeplingRole });
+    deletePublicCache(pembangunanCacheKey).catch(() => {});
     showToast('Seluruh laporan pembangunan berhasil dikosongkan.');
   };
 
@@ -866,7 +921,15 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
         keterangan: formKeterangan.trim(),
         updatedAt: new Date().toISOString(),
       };
-      setItems((prev) => prev.map((i) => (i.id === editingItem.id ? updated : i)));
+      setItems((prev) => {
+        const next = prev.map((i) => (i.id === editingItem.id ? updated : i));
+        if (filterLingkungan === (isKeplingRole ? keplingLingkStr : 'all')) {
+          setPublicCache(pembangunanCacheKey, next, { scope: 'internal' }).catch(() => {});
+        } else {
+          deletePublicCache(pembangunanCacheKey).catch(() => {});
+        }
+        return next;
+      });
       setIsModalOpen(false);
       const savedUpdated = await savePembangunanToServer(updated);
       const shouldSyncDaily =
@@ -908,7 +971,15 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
         createdAt: new Date().toISOString(),
         createdByName: creatorDisplay,
       };
-      setItems((prev) => [newItem, ...prev]);
+      setItems((prev) => {
+        const next = [newItem, ...prev];
+        if (filterLingkungan === (isKeplingRole ? keplingLingkStr : 'all')) {
+          setPublicCache(pembangunanCacheKey, next, { scope: 'internal' }).catch(() => {});
+        } else {
+          deletePublicCache(pembangunanCacheKey).catch(() => {});
+        }
+        return next;
+      });
       setIsModalOpen(false);
       const savedCreated = await savePembangunanToServer(newItem);
       if (isKeplingRole) {
@@ -1265,7 +1336,9 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
               <Wrench className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-blue-950">{stats.countJalan} Proyek</div>
+          <div className="text-xl sm:text-2xl font-black text-blue-950">
+            {isSyncing && items.length === 0 ? '—' : `${stats.countJalan} Proyek`}
+          </div>
           <p className="text-[10px] text-blue-700 font-semibold">Pengaspalan Hotmix &amp; Rabat</p>
         </div>
 
@@ -1276,7 +1349,9 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
               <Zap className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-cyan-950">{stats.countDrainase} Proyek</div>
+          <div className="text-xl sm:text-2xl font-black text-cyan-950">
+            {isSyncing && items.length === 0 ? '—' : `${stats.countDrainase} Proyek`}
+          </div>
           <p className="text-[10px] text-cyan-700 font-semibold">Normalisasi &amp; U-Ditch</p>
         </div>
 
@@ -1287,7 +1362,9 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
               <Layers className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-orange-950">{stats.countPaving} Proyek</div>
+          <div className="text-xl sm:text-2xl font-black text-orange-950">
+            {isSyncing && items.length === 0 ? '—' : `${stats.countPaving} Proyek`}
+          </div>
           <p className="text-[10px] text-orange-700 font-semibold">Paving Gang &amp; Fasum</p>
         </div>
 
@@ -1298,7 +1375,9 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
               <Lightbulb className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-amber-950">{stats.countLampu} Proyek</div>
+          <div className="text-xl sm:text-2xl font-black text-amber-950">
+            {isSyncing && items.length === 0 ? '—' : `${stats.countLampu} Proyek`}
+          </div>
           <p className="text-[10px] text-amber-700 font-semibold">Lampu Jalan Diperbaiki</p>
         </div>
 
@@ -1309,7 +1388,9 @@ export const RealisasiPembangunanView: React.FC<RealisasiPembangunanViewProps> =
               <Building2 className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-emerald-950">{stats.countTiang} Proyek</div>
+          <div className="text-xl sm:text-2xl font-black text-emerald-950">
+            {isSyncing && items.length === 0 ? '—' : `${stats.countTiang} Proyek`}
+          </div>
           <p className="text-[10px] text-emerald-700 font-semibold">Pemasangan Titik Baru</p>
         </div>
       </div>

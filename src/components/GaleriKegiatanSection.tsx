@@ -52,6 +52,11 @@ import {
 import { ROMAN_NUMERALS } from '../data/keplingList';
 import { formatJudulKegiatan } from '../lib/civicFormatters';
 import { StoreLinkIcon } from './StoreLinkIcon';
+import {
+  getCachedPublicData,
+  getCachedPublicDataSync,
+  setCachedPublicData,
+} from '../lib/publicCache';
 
 export { formatJudulKegiatan };
 
@@ -112,6 +117,8 @@ const PUBLIC_GALLERY_CACHE_TTL_MS = 3 * 60 * 1000;
 const PUBLIC_GALLERY_TIMEOUT_MS = 15000;
 const PUBLIC_GALLERY_EDGE_TIMEOUT_MS = 8000;
 
+const PUBLIC_GALLERY_CACHE_KEY = 'public_galeri_kegiatan_v1';
+
 interface PublicGalleryCacheEntry {
   fetchedAt: number;
   kelurahanItems: GaleriItemNormalized[];
@@ -119,17 +126,24 @@ interface PublicGalleryCacheEntry {
   posyanduItems: GaleriItemNormalized[];
 }
 
-// Cache memori di luar komponen (berlaku 3 menit) agar perpindahan Beranda <-> /umkm <-> /layanan instan
-let publicGalleryCache: PublicGalleryCacheEntry | null = null;
-// Cache foto lengkap on-demand per item agar klik ulang kartu yang sama instan tanpa baca Firestore lagi
+// Cache memori sinkron di publicCache (0 ms) + IndexedDB persisten lintas reload
 const fullPhotosMemoryCache = new Map<string, string[]>();
 
+function getSyncGalleryCache(): PublicGalleryCacheEntry | null {
+  return getCachedPublicDataSync<PublicGalleryCacheEntry>(PUBLIC_GALLERY_CACHE_KEY);
+}
+
 function getFreshGalleryCache(): PublicGalleryCacheEntry | null {
-  if (!publicGalleryCache) return null;
-  if (Date.now() - publicGalleryCache.fetchedAt < PUBLIC_GALLERY_CACHE_TTL_MS) {
-    return publicGalleryCache;
+  const cached = getSyncGalleryCache();
+  if (!cached) return null;
+  if (Date.now() - cached.fetchedAt < PUBLIC_GALLERY_CACHE_TTL_MS) {
+    return cached;
   }
   return null;
+}
+
+function saveGalleryCache(entry: PublicGalleryCacheEntry): void {
+  setCachedPublicData(PUBLIC_GALLERY_CACHE_KEY, entry, { scope: 'public' }).catch(() => {});
 }
 
 function shouldUseEdgeGaleriApi(): boolean {
@@ -817,7 +831,7 @@ function sortGalleryNewestFirst(items: GaleriItemNormalized[]): GaleriItemNormal
 }
 
 export const GaleriKegiatanSection: React.FC = () => {
-  const initialCache = getFreshGalleryCache();
+  const initialCache = getSyncGalleryCache();
   const [kelurahanItems, setKelurahanItems] = useState<GaleriItemNormalized[]>(
     () => initialCache?.kelurahanItems ?? []
   );
@@ -828,12 +842,19 @@ export const GaleriKegiatanSection: React.FC = () => {
     () => initialCache?.posyanduItems ?? []
   );
 
-  const [isLoading, setIsLoading] = useState<boolean>(() => !initialCache);
+  const hasInitialItems =
+    (initialCache?.kelurahanItems?.length ?? 0) +
+      (initialCache?.pembangunanItems?.length ?? 0) +
+      (initialCache?.posyanduItems?.length ?? 0) >
+    0;
+  const [isLoading, setIsLoading] = useState<boolean>(() => !hasInitialItems);
   const [loadError, setLoadError] = useState('');
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const isMountedRef = useRef(true);
   const requestIdRef = useRef(0);
+  const hasLiveDataRef = useRef<boolean>(Boolean(getFreshGalleryCache()));
+  const hasHydratedItemsRef = useRef<boolean>(hasInitialItems);
   const [activeFilter, setActiveFilter] = useState<GaleriFilter>('Semua');
   const [currentPage, setCurrentPage] = useState(1);
   const [lightboxItem, setLightboxItem] = useState<GaleriItemNormalized | null>(null);
@@ -852,19 +873,44 @@ export const GaleriKegiatanSection: React.FC = () => {
   // Production: utamakan Edge Cache /api/public-galeri; localhost / run.app / saat gagal: fallback ke Firestore getDocs
   const loadGalleryData = useCallback(async (forceRefresh: boolean = false) => {
     if (!forceRefresh) {
-      const cached = getFreshGalleryCache();
-      if (cached) {
-        setKelurahanItems(cached.kelurahanItems);
-        setPembangunanItems(cached.pembangunanItems);
-        setPosyanduItems(cached.posyanduItems);
+      const freshMem = getFreshGalleryCache();
+      if (freshMem) {
+        setKelurahanItems(freshMem.kelurahanItems);
+        setPembangunanItems(freshMem.pembangunanItems);
+        setPosyanduItems(freshMem.posyanduItems);
+        hasHydratedItemsRef.current = true;
+        hasLiveDataRef.current = true;
         setLoadError('');
         setIsLoading(false);
         return;
       }
+
+      // Cold start: baca segera dari IndexedDB agar langsung tampil tanpa jeda kosong (SWR)
+      if (!hasHydratedItemsRef.current) {
+        getCachedPublicData<PublicGalleryCacheEntry>(PUBLIC_GALLERY_CACHE_KEY)
+          .then((idbEntry) => {
+            if (!isMountedRef.current || hasLiveDataRef.current || !idbEntry) return;
+            const totalCached =
+              (idbEntry.kelurahanItems?.length ?? 0) +
+              (idbEntry.pembangunanItems?.length ?? 0) +
+              (idbEntry.posyanduItems?.length ?? 0);
+            if (totalCached > 0) {
+              setKelurahanItems(idbEntry.kelurahanItems || []);
+              setPembangunanItems(idbEntry.pembangunanItems || []);
+              setPosyanduItems(idbEntry.posyanduItems || []);
+              hasHydratedItemsRef.current = true;
+              setLoadError('');
+              setIsLoading(false);
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     const reqId = ++requestIdRef.current;
-    setIsLoading(true);
+    if (!hasHydratedItemsRef.current || forceRefresh) {
+      setIsLoading(true);
+    }
     setLoadError('');
 
     // 1. Jalur cepat Production Edge Cache Vercel (/api/public-galeri)
@@ -872,17 +918,19 @@ export const GaleriKegiatanSection: React.FC = () => {
       try {
         const edgeData = await fetchGalleryFromEdgeApi();
         if (!isMountedRef.current || reqId !== requestIdRef.current) return;
+        hasLiveDataRef.current = true;
+        hasHydratedItemsRef.current = true;
         setKelurahanItems(edgeData.kelurahanItems);
         setPembangunanItems(edgeData.pembangunanItems);
         setPosyanduItems(edgeData.posyanduItems);
         setLoadError('');
         setIsLoading(false);
-        publicGalleryCache = {
+        saveGalleryCache({
           fetchedAt: Date.now(),
           kelurahanItems: edgeData.kelurahanItems,
           pembangunanItems: edgeData.pembangunanItems,
           posyanduItems: edgeData.posyanduItems,
-        };
+        });
         return;
       } catch (edgeErr) {
         console.warn('[GaleriKegiatanSection] Fallback dari /api/public-galeri ke Firestore:', edgeErr);
@@ -968,25 +1016,29 @@ export const GaleriKegiatanSection: React.FC = () => {
     }
 
     if (succeededCount === 0) {
-      setLoadError('Koneksi lambat, gagal memuat data');
+      if (!hasHydratedItemsRef.current) {
+        setLoadError('Koneksi lambat, gagal memuat data');
+      }
       setIsLoading(false);
       return;
     }
 
+    hasLiveDataRef.current = true;
+    hasHydratedItemsRef.current = true;
     setKelurahanItems(nextKelurahan);
     setPembangunanItems(nextPembangunan);
     setPosyanduItems(nextPosyandu);
     setLoadError('');
     setIsLoading(false);
 
-    // Simpan ke cache memori 3 menit saat seluruh koleksi berhasil dimuat
+    // Simpan ke cache memori & IndexedDB saat seluruh koleksi berhasil dimuat
     if (failedCount === 0) {
-      publicGalleryCache = {
+      saveGalleryCache({
         fetchedAt: Date.now(),
         kelurahanItems: nextKelurahan,
         pembangunanItems: nextPembangunan,
         posyanduItems: nextPosyandu,
-      };
+      });
     }
   }, []);
 
@@ -1092,22 +1144,23 @@ export const GaleriKegiatanSection: React.FC = () => {
         setPosyanduItems(patchList);
       }
 
-      if (publicGalleryCache) {
-        publicGalleryCache = {
-          ...publicGalleryCache,
+      const existingGalleryCache = getSyncGalleryCache();
+      if (existingGalleryCache) {
+        saveGalleryCache({
+          ...existingGalleryCache,
           kelurahanItems:
             targetItem.sumber === 'Kelurahan'
-              ? patchList(publicGalleryCache.kelurahanItems)
-              : publicGalleryCache.kelurahanItems,
+              ? patchList(existingGalleryCache.kelurahanItems)
+              : existingGalleryCache.kelurahanItems,
           pembangunanItems:
             targetItem.sumber === 'Pembangunan'
-              ? patchList(publicGalleryCache.pembangunanItems)
-              : publicGalleryCache.pembangunanItems,
+              ? patchList(existingGalleryCache.pembangunanItems)
+              : existingGalleryCache.pembangunanItems,
           posyanduItems:
             targetItem.sumber === 'Posyandu'
-              ? patchList(publicGalleryCache.posyanduItems)
-              : publicGalleryCache.posyanduItems,
-        };
+              ? patchList(existingGalleryCache.posyanduItems)
+              : existingGalleryCache.posyanduItems,
+        });
       }
 
       if (activeLightboxIdRef.current === targetItem.id) {
