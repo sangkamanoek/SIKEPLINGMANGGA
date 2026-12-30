@@ -10,6 +10,7 @@ import {
   Cell,
   Legend,
 } from 'recharts';
+import { LollipopBarShape } from './LollipopBarShape';
 import {
   BarChart3,
   TrendingUp,
@@ -464,7 +465,7 @@ export const GrafikTrenBulanan: React.FC<GrafikTrenBulananProps> = ({
             {viewMode === 'laporan' ? (
               <BarChart
                 data={monthlyData}
-                margin={{ top: 15, right: 10, left: -20, bottom: 5 }}
+                margin={{ top: 18, right: 14, left: 2, bottom: 5 }}
               >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                 <XAxis
@@ -475,6 +476,7 @@ export const GrafikTrenBulanan: React.FC<GrafikTrenBulananProps> = ({
                   axisLine={{ stroke: '#CBD5E1' }}
                 />
                 <YAxis
+                  width={36}
                   stroke="#64748B"
                   allowDecimals={false}
                   tick={{ fontSize: 11 }}
@@ -485,7 +487,7 @@ export const GrafikTrenBulanan: React.FC<GrafikTrenBulananProps> = ({
                 <Bar
                   dataKey="jumlahLaporan"
                   name="Jumlah Laporan Selesai"
-                  radius={[6, 6, 0, 0]}
+                  shape={<LollipopBarShape stemWidth={2.5} dotRadius={5.5} />}
                   maxBarSize={48}
                 >
                   {monthlyData.map((entry, index) => (
@@ -505,7 +507,7 @@ export const GrafikTrenBulanan: React.FC<GrafikTrenBulananProps> = ({
             ) : (
               <BarChart
                 data={monthlyData}
-                margin={{ top: 15, right: 10, left: -20, bottom: 5 }}
+                margin={{ top: 18, right: 14, left: 2, bottom: 5 }}
               >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                 <XAxis
@@ -516,6 +518,7 @@ export const GrafikTrenBulanan: React.FC<GrafikTrenBulananProps> = ({
                   axisLine={{ stroke: '#CBD5E1' }}
                 />
                 <YAxis
+                  width={36}
                   stroke="#64748B"
                   allowDecimals={false}
                   tick={{ fontSize: 11 }}
@@ -531,28 +534,28 @@ export const GrafikTrenBulanan: React.FC<GrafikTrenBulananProps> = ({
                   dataKey="jumlahLaporan"
                   name="Laporan Selesai"
                   fill="#047857"
-                  radius={[4, 4, 0, 0]}
+                  shape={<LollipopBarShape stemWidth={2} dotRadius={5} />}
                   maxBarSize={20}
                 />
                 <Bar
                   dataKey="pbb"
                   name="Opsir PBB (WP)"
                   fill="#0D9488"
-                  radius={[4, 4, 0, 0]}
+                  shape={<LollipopBarShape stemWidth={2} dotRadius={5} />}
                   maxBarSize={20}
                 />
                 <Bar
                   dataKey="perlinsos"
                   name="Perlinsos (KK)"
                   fill="#2563EB"
-                  radius={[4, 4, 0, 0]}
+                  shape={<LollipopBarShape stemWidth={2} dotRadius={5} />}
                   maxBarSize={20}
                 />
                 <Bar
                   dataKey="ikd"
                   name="IKD (Org)"
                   fill="#7C3AED"
-                  radius={[4, 4, 0, 0]}
+                  shape={<LollipopBarShape stemWidth={2} dotRadius={5} />}
                   maxBarSize={20}
                 />
               </BarChart>

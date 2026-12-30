@@ -14,6 +14,7 @@ import {
   ReferenceLine,
   Cell,
 } from 'recharts';
+import { LollipopBarShape } from './LollipopBarShape';
 import {
   TrendingUp,
   BarChart3,
@@ -564,9 +565,9 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
               ) : (
                 <BarChart
                   data={monthlyData}
-                  margin={{ top: 20, right: 30, left: 20, bottom: 20 }}
+                  margin={{ top: 20, right: 24, left: 10, bottom: 16 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis
                     dataKey="month"
                     tick={{ fill: '#475569', fontSize: 12, fontWeight: 600 }}
@@ -574,6 +575,7 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
                     tickLine={false}
                   />
                   <YAxis
+                    width={68}
                     tick={{ fill: '#475569', fontSize: 11, fontWeight: 500 }}
                     axisLine={{ stroke: '#cbd5e1' }}
                     tickLine={false}
@@ -628,7 +630,7 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
                     dataKey={chartMode === 'nominal' ? 'realisasiBulanan' : 'realisasiWpBulanan'}
                     name={chartMode === 'nominal' ? 'realisasiBulanan' : 'realisasiWpBulanan'}
                     fill="#059669"
-                    radius={[6, 6, 0, 0]}
+                    shape={<LollipopBarShape stemWidth={2.5} dotRadius={5.5} />}
                   >
                     {monthlyData.map((entry, index) => (
                       <Cell
@@ -676,9 +678,9 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={comparisonData}
-                margin={{ top: 20, right: 20, left: 20, bottom: 20 }}
+                margin={{ top: 20, right: 20, left: 12, bottom: 20 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis
                   dataKey="name"
                   tick={{ fill: '#475569', fontSize: 10, fontWeight: 700 }}
@@ -690,6 +692,7 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
                   height={50}
                 />
                 <YAxis
+                  width={68}
                   tick={{ fill: '#475569', fontSize: 11, fontWeight: 500 }}
                   axisLine={{ stroke: '#cbd5e1' }}
                   tickLine={false}
@@ -736,7 +739,7 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
                   dataKey="realisasiNominal"
                   name="realisasiNominal"
                   fill="#059669"
-                  radius={[4, 4, 0, 0]}
+                  shape={<LollipopBarShape stemWidth={2} dotRadius={5} />}
                 >
                   {comparisonData.map((entry, index) => (
                     <Cell
@@ -755,8 +758,8 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
                   dataKey="targetNominal"
                   name="targetNominal"
                   fill="#cbd5e1"
-                  radius={[4, 4, 0, 0]}
-                  opacity={0.6}
+                  shape={<LollipopBarShape stemWidth={2} dotRadius={5} />}
+                  opacity={0.75}
                 />
               </BarChart>
             </ResponsiveContainer>
@@ -791,9 +794,9 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={comparisonData}
-                margin={{ top: 20, right: 10, left: -20, bottom: 20 }}
+                margin={{ top: 20, right: 16, left: 4, bottom: 20 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis
                   dataKey="name"
                   tick={{ fill: '#475569', fontSize: 10, fontWeight: 700 }}
@@ -805,6 +808,7 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
                   height={50}
                 />
                 <YAxis
+                  width={44}
                   tick={{ fill: '#475569', fontSize: 11, fontWeight: 500 }}
                   axisLine={{ stroke: '#cbd5e1' }}
                   tickLine={false}
@@ -849,7 +853,7 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
                   dataKey="wpLunas"
                   name="wpLunas"
                   fill="#0d9488"
-                  radius={[4, 4, 0, 0]}
+                  shape={<LollipopBarShape stemWidth={2} dotRadius={5} />}
                 >
                   {comparisonData.map((entry, index) => (
                     <Cell
@@ -868,8 +872,8 @@ export const PbbTrendCharts: React.FC<PbbTrendChartsProps> = ({
                   dataKey="totalWp"
                   name="totalWp"
                   fill="#cbd5e1"
-                  radius={[4, 4, 0, 0]}
-                  opacity={0.6}
+                  shape={<LollipopBarShape stemWidth={2} dotRadius={5} />}
+                  opacity={0.75}
                 />
               </BarChart>
             </ResponsiveContainer>

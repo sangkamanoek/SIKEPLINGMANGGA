@@ -72,6 +72,7 @@ import {
   Tooltip as RechartsTooltip,
   Cell,
 } from 'recharts';
+import { LollipopBarShape } from './LollipopBarShape';
 import {
   getCurrentWibYear,
   getSelectablePbbYears,
@@ -2817,9 +2818,9 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={filteredSummaryByLingkungan}
-                  margin={{ top: 10, right: 10, left: sortBy === 'target' ? 15 : -15, bottom: 0 }}
+                  margin={{ top: 16, right: 14, left: 4, bottom: 4 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                   <XAxis
                     dataKey="lingkungan"
                     tickLine={false}
@@ -2830,7 +2831,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                   <YAxis
                     tickLine={false}
                     axisLine={false}
-                    width={sortBy === 'target' ? 68 : 42}
+                    width={sortBy === 'target' ? 76 : 48}
                     domain={chartConfig.yDomain}
                     tickFormatter={chartConfig.yTickFormatter}
                     tick={{ fill: '#64748b', fontSize: 10, fontWeight: 'bold' }}
@@ -2847,7 +2848,7 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
                   />
                   <Bar
                     dataKey={chartConfig.dataKey}
-                    radius={[4, 4, 0, 0]}
+                    shape={<LollipopBarShape stemWidth={2.5} dotRadius={5.5} />}
                     maxBarSize={32}
                   >
                     {filteredSummaryByLingkungan.map((entry, index) => {
@@ -4216,475 +4217,513 @@ export const RekapPbbView: React.FC<RekapPbbViewProps> = ({ activeAccount, onSho
 
       {/* MODAL EDIT / TAMBAH WAJIB PAJAK */}
       {isWpModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fade-in print:hidden">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/55 backdrop-blur-xs animate-fade-in print:hidden">
+          <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-100">
             {/* Modal Header */}
-            <div className="bg-gradient-to-r from-emerald-900 to-teal-900 text-white px-5 py-3.5 flex items-center justify-between shrink-0 shadow-xs">
+            <div className="bg-gradient-to-r from-emerald-900 to-teal-900 text-white px-5 py-2.5 flex items-center justify-between shrink-0 border-b border-slate-100/15">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-2 bg-emerald-800/80 rounded-xl border border-emerald-600/50 shrink-0">
-                  {editingWpItem ? <Edit3 className="w-5 h-5 text-emerald-300" /> : <UserPlus className="w-5 h-5 text-emerald-300" />}
+                <div className="p-1.5 bg-emerald-800/75 rounded-lg border border-emerald-600/40 shrink-0">
+                  {editingWpItem ? <Edit3 className="w-4 h-4 text-emerald-200" /> : <UserPlus className="w-4 h-4 text-emerald-200" />}
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm sm:text-base font-black truncate">
+                  <h3 className="text-sm sm:text-base font-semibold truncate leading-tight">
                     {editingWpItem ? 'Edit Data Wajib Pajak (SPPT PBB)' : 'Tambah Wajib Pajak Baru'}
                   </h3>
-                  <p className="text-[11px] text-emerald-200 font-medium truncate">
+                  <p className="text-xs opacity-80 text-emerald-100 font-normal truncate leading-tight mt-0.5">
                     {editingWpItem ? `NOP: ${editingWpItem.nop}` : 'Superadmin & Kasi Input Mode'}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="submit"
                   form="form-wp-pbb"
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-black text-xs transition-all shadow-md cursor-pointer flex items-center gap-1.5 border border-emerald-300/40 active:scale-95"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/90 hover:bg-emerald-400 text-white font-medium text-xs transition-all cursor-pointer flex items-center gap-1.5 border border-emerald-300/35 active:scale-95"
                   title="Simpan Data Wajib Pajak"
                 >
-                  <Save className="w-4 h-4" />
+                  <Save className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Simpan</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsWpModalOpen(false)}
-                  className="p-1.5 rounded-xl text-emerald-200 hover:text-white hover:bg-emerald-800/60 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-lg text-emerald-100/80 hover:text-white hover:bg-emerald-800/60 transition-colors cursor-pointer"
                   title="Tutup Modal"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
             {/* Modal Form Body */}
             <form id="form-wp-pbb" onSubmit={handleSaveWpItem} className="flex flex-col flex-1 overflow-hidden">
-              <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
+              <div className="px-5 py-3 overflow-y-auto space-y-2.5 flex-1">
                 {formError && (
-                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-bold text-red-800 flex items-center gap-2">
+                  <div className="px-3.5 py-2 bg-red-50/90 border border-red-200 rounded-xl text-xs leading-snug font-medium text-red-800 flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
                     <span>{formError}</span>
                   </div>
                 )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* NOP */}
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <CreditCard className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Nomor Objek Pajak (NOP) <span className="text-red-500">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    disabled={isKepling}
-                    maxLength={24}
-                    value={formNop}
-                    onChange={(e) => setFormNop(formatNop(e.target.value))}
-                    placeholder="Contoh: 12.75.010.009.005-0012.0"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:text-slate-600"
-                  />
-                  <DuplicateCheckBadge
-                    type="nop"
-                    result={formNopCheckResult}
-                    isChecking={isCheckingFormNop}
-                  />
-                </div>
-
-                {/* Nama WP */}
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Nama Wajib Pajak (WP) <span className="text-red-500">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    disabled={isKepling}
-                    value={formNamaWp}
-                    onChange={(e) => setFormNamaWp(e.target.value)}
-                    placeholder="Nama lengkap pemilik/wajib pajak..."
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:text-slate-600"
-                  />
-                </div>
-
-                {/* Alamat OP */}
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Alamat Objek Pajak</span>
-                  </label>
-                  <input
-                    type="text"
-                    disabled={isKepling}
-                    value={formAlamatOp}
-                    onChange={(e) => setFormAlamatOp(e.target.value)}
-                    placeholder="Jl. Letjen Djamin Ginting No..."
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:text-slate-600"
-                  />
-                </div>
-
-                {/* Lingkungan */}
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Lingkungan</label>
-                  <select
-                    value={formLingkungan}
-                    onChange={(e) => setFormLingkungan(parseInt(e.target.value, 10))}
-                    disabled={isKepling}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white disabled:bg-slate-100 disabled:text-slate-600"
-                  >
-                    {!isKepling && (
-                      <option value={0} className="text-rose-600 font-bold">⚠️ Lingkungan 0 (NOP Baru / Belum Masuk Lingkungan)</option>
-                    )}
-                    {Array.from({ length: 24 }, (_, i) => i + 1).map((n) => (
-                      <option key={n} value={n}>
-                        Lingkungan {n} {isKepling && n === keplingLingkunganNum ? '(Lingkungan Anda)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Buku */}
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Golongan Buku</label>
-                  <select
-                    value={formBuku}
-                    disabled={isKepling}
-                    onChange={(e) => setFormBuku(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white disabled:bg-slate-100 disabled:text-slate-600"
-                  >
-                    <option value="I, II, III">Buku I, II, III</option>
-                    <option value="IV, V">Buku IV, V</option>
-                  </select>
-                </div>
-
-                {/* Nominal PBB Terutang */}
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <Coins className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>PBB Terutang (Nominal Rp) <span className="text-red-500">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    disabled={isKepling}
-                    value={formPbbTerutang}
-                    onChange={(e) => setFormPbbTerutang(e.target.value)}
-                    placeholder="Contoh: 450000"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 font-mono font-bold text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:text-slate-600"
-                  />
-                  {formPbbTerutang && !isNaN(parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10)) && (
-                    <div className="text-[11px] font-bold text-emerald-700 pt-0.5">
-                      = {formatRupiah(parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10))}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  {/* Baris 1: NOP (5) | Nama Wajib Pajak (7) */}
+                  <div className="sm:col-span-5">
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 shrink-0">
+                        <CreditCard className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Nomor Objek Pajak (NOP) <span className="text-red-500">*</span></span>
+                      </label>
+                      {!isCheckingFormNop && formNopCheckResult.severity === 'info' && (
+                        <span
+                          title={formNopCheckResult.message}
+                          className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[10px] font-medium text-sky-700 truncate max-w-[110px]"
+                        >
+                          {formNopCheckResult.message}
+                        </span>
+                      )}
+                      {!isCheckingFormNop && formNopCheckResult.severity === 'success' && (
+                        <span
+                          title={formNopCheckResult.message}
+                          className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-medium text-emerald-700 truncate max-w-[110px]"
+                        >
+                          {formNopCheckResult.message}
+                        </span>
+                      )}
                     </div>
-                  )}
-                </div>
-
-                {/* Status Pembayaran */}
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-700 block">Status Pembayaran Tahun {selectedYear}</label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormStatus('Belum Bayar');
-                        setFormIsBermasalah(false);
-                      }}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-2 ${
-                        formStatus === 'Belum Bayar'
-                          ? 'bg-red-50 border-red-500 text-red-800 shadow-2xs font-black'
-                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <XCircle className="w-4 h-4 text-red-600" />
-                      <span>Belum Bayar</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormStatus('Sudah Bayar');
-                        setFormIsBermasalah(false);
-                        if (!formJumlahBayar) {
-                          setFormJumlahBayar(formPbbTerutang);
-                        }
-                      }}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-2 ${
-                        formStatus === 'Sudah Bayar'
-                          ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-2xs font-black'
-                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Sudah Bayar (Lunas)</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormStatus('Bermasalah');
-                        setFormIsBermasalah(true);
-                      }}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-2 ${
-                        formStatus === 'Bermasalah'
-                          ? 'bg-amber-50 border-amber-500 text-amber-900 shadow-2xs font-black'
-                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <AlertTriangle className="w-4 h-4 text-amber-600" />
-                      <span>Bermasalah</span>
-                    </button>
+                    <input
+                      type="text"
+                      required
+                      disabled={isKepling}
+                      maxLength={24}
+                      value={formNop}
+                      onChange={(e) => setFormNop(formatNop(e.target.value))}
+                      placeholder="12.75.010.009.005-0012.0"
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white font-mono text-[13px] text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 transition-colors"
+                    />
+                    {(isCheckingFormNop ||
+                      formNopCheckResult.severity === 'warning' ||
+                      formNopCheckResult.severity === 'error') && (
+                      <DuplicateCheckBadge
+                        type="nop"
+                        result={formNopCheckResult}
+                        isChecking={isCheckingFormNop}
+                        className="!mt-1 !px-2.5 !py-1 !rounded-lg !text-[11px] !leading-snug"
+                      />
+                    )}
                   </div>
-                </div>
 
-                {/* Nominal Realisasi Pembayaran (jika mendapat pemotongan) */}
-                {formStatus === 'Sudah Bayar' && (
-                  <div className="space-y-1 sm:col-span-2 p-3.5 bg-emerald-50/40 border border-emerald-200/60 rounded-xl animate-fade-in">
-                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                      <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Nominal Realisasi yang Dibayar (Rp)</span>
+                  <div className="sm:col-span-7">
+                    <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
+                      <User className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>Nama Wajib Pajak (WP) <span className="text-red-500">*</span></span>
                     </label>
                     <input
                       type="text"
-                      value={formJumlahBayar}
-                      onChange={(e) => setFormJumlahBayar(e.target.value)}
-                      placeholder="Masukkan nominal jika berbeda dengan PBB Terutang..."
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                      required
+                      disabled={isKepling}
+                      value={formNamaWp}
+                      onChange={(e) => setFormNamaWp(e.target.value)}
+                      placeholder="Nama lengkap pemilik/wajib pajak..."
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold uppercase text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 transition-colors"
                     />
-                    <div className="flex justify-between text-[10px] font-semibold text-slate-500 pt-1">
-                      <span>
-                        Ketetapan: {formPbbTerutang ? formatRupiah(parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10)) : '-'}
-                      </span>
+                  </div>
+
+                  {/* Baris 2: Alamat OP (6) | Lingkungan (3) | Golongan Buku (3) */}
+                  <div className="sm:col-span-6">
+                    <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>Alamat Objek Pajak</span>
+                    </label>
+                    <input
+                      type="text"
+                      disabled={isKepling}
+                      value={formAlamatOp}
+                      onChange={(e) => setFormAlamatOp(e.target.value)}
+                      placeholder="Jl. Letjen Djamin Ginting No..."
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] uppercase text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 transition-colors"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Lingkungan</label>
+                    <select
+                      value={formLingkungan}
+                      onChange={(e) => setFormLingkungan(parseInt(e.target.value, 10))}
+                      disabled={isKepling}
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 transition-colors"
+                    >
+                      {!isKepling && (
+                        <option value={0} className="text-rose-600 font-semibold">⚠️ Lingkungan 0 (NOP Baru / Belum Masuk Lingkungan)</option>
+                      )}
+                      {Array.from({ length: 24 }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>
+                          Lingkungan {n} {isKepling && n === keplingLingkunganNum ? '(Lingkungan Anda)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Golongan Buku</label>
+                    <select
+                      value={formBuku}
+                      disabled={isKepling}
+                      onChange={(e) => setFormBuku(e.target.value as any)}
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 transition-colors"
+                    >
+                      <option value="I, II, III">Buku I, II, III</option>
+                      <option value="IV, V">Buku IV, V</option>
+                    </select>
+                  </div>
+
+                  {/* Baris 3: PBB Terutang (4) | Status Pembayaran (8) */}
+                  <div className="sm:col-span-4">
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 shrink-0">
+                        <Coins className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>PBB Terutang (Rp) <span className="text-red-500">*</span></span>
+                      </label>
+                      {formPbbTerutang && !isNaN(parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10)) && (
+                        <span className="text-[11px] font-semibold text-emerald-600 truncate">
+                          = {formatRupiah(parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10))}
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      disabled={isKepling}
+                      value={formPbbTerutang}
+                      onChange={(e) => setFormPbbTerutang(e.target.value)}
+                      placeholder="Contoh: 450000"
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white font-mono font-semibold text-[13px] text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 transition-colors"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-8">
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">
+                      Status Pembayaran Tahun {selectedYear}
+                    </label>
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormStatus('Belum Bayar');
+                          setFormIsBermasalah(false);
+                        }}
+                        className={`h-9 px-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-all ${
+                          formStatus === 'Belum Bayar'
+                            ? 'bg-rose-50/90 border-rose-500 text-rose-800 font-semibold shadow-2xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
+                        }`}
+                      >
+                        <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span>Belum Bayar</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormStatus('Sudah Bayar');
+                          setFormIsBermasalah(false);
+                          if (!formJumlahBayar) {
+                            setFormJumlahBayar(formPbbTerutang);
+                          }
+                        }}
+                        className={`h-9 px-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-all ${
+                          formStatus === 'Sudah Bayar'
+                            ? 'bg-emerald-50/90 border-emerald-500 text-emerald-800 font-semibold shadow-2xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Sudah Bayar (Lunas)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormStatus('Bermasalah');
+                          setFormIsBermasalah(true);
+                        }}
+                        className={`h-9 px-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-all ${
+                          formStatus === 'Bermasalah'
+                            ? 'bg-amber-50/90 border-amber-500 text-amber-900 font-semibold shadow-2xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
+                        }`}
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>Bermasalah</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Kotak Hijau Sudah Bayar (Lunas) */}
+                  {formStatus === 'Sudah Bayar' && (
+                    <div className="sm:col-span-12 rounded-xl border border-emerald-200/80 bg-emerald-50/45 px-3.5 py-2.5 space-y-2 animate-fade-in">
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <label className="text-xs font-semibold leading-snug text-slate-700 flex items-center gap-1.5">
+                            <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span>Nominal Realisasi yang Dibayar (Rp)</span>
+                          </label>
+                          <div className="flex items-center gap-1.5 text-[11px] leading-snug">
+                            <span className="text-slate-600">
+                              Ketetapan: {formPbbTerutang ? formatRupiah(parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10)) : '-'}
+                            </span>
+                            <span className="text-slate-300">•</span>
+                            {(() => {
+                              const originalVal = parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10) || 0;
+                              const paidVal = parseInt(formJumlahBayar.replace(/[^0-9]/g, ''), 10) || originalVal;
+                              if (paidVal < originalVal) {
+                                const potong = originalVal - paidVal;
+                                const potongPct = originalVal > 0 ? ((potong / originalVal) * 100).toFixed(1) : '0';
+                                return (
+                                  <span className="text-amber-700 font-semibold">
+                                    ⚠️ Terpotong: -{formatRupiah(potong)} (-{potongPct}%)
+                                  </span>
+                                );
+                              } else if (paidVal > originalVal) {
+                                const denda = paidVal - originalVal;
+                                const dendaPct = originalVal > 0 ? ((denda / originalVal) * 100).toFixed(1) : '0';
+                                return (
+                                  <span className="text-purple-700 font-semibold">
+                                    ⚡ Termasuk Denda: +{formatRupiah(denda)} (+{dendaPct}%)
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="text-emerald-700 font-semibold">
+                                  Bayar Penuh (100% Sesuai Ketetapan)
+                                </span>
+                              );
+                            })()}
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value={formJumlahBayar}
+                          onChange={(e) => setFormJumlahBayar(e.target.value)}
+                          placeholder="Masukkan nominal jika berbeda dengan PBB Terutang..."
+                          className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-[13px] text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 bg-white transition-colors"
+                        />
+                      </div>
+
+                      {/* Presets Denda / Diskon (1 Baris Sejajar Tanpa Wrap) */}
                       {(() => {
-                        const originalVal = parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10) || 0;
-                        const paidVal = parseInt(formJumlahBayar.replace(/[^0-9]/g, ''), 10) || originalVal;
-                        if (paidVal < originalVal) {
-                          const potong = originalVal - paidVal;
-                          const potongPct = originalVal > 0 ? ((potong / originalVal) * 100).toFixed(1) : '0';
-                          return (
-                            <span className="text-amber-600 font-black">
-                              ⚠️ Terpotong: -{formatRupiah(potong)} (-{potongPct}%)
-                            </span>
-                          );
-                        } else if (paidVal > originalVal) {
-                          const denda = paidVal - originalVal;
-                          const dendaPct = originalVal > 0 ? ((denda / originalVal) * 100).toFixed(1) : '0';
-                          return (
-                            <span className="text-purple-700 font-black">
-                              ⚡ Termasuk Denda: +{formatRupiah(denda)} (+{dendaPct}%)
-                            </span>
-                          );
-                        }
+                        const base = parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10) || 0;
+                        const currentPaid = parseInt(formJumlahBayar.replace(/[^0-9]/g, ''), 10) || 0;
+                        const val1Pct = base > 0 ? base + Math.round(base * 0.01) : 0;
+                        const val2Pct = base > 0 ? base + Math.round(base * 0.02) : 0;
+                        const val10Disc = base > 0 ? base - Math.round(base * 0.10) : 0;
+                        const is1Pct = base > 0 && currentPaid === val1Pct;
+                        const is2Pct = base > 0 && currentPaid === val2Pct;
+                        const is10Disc = base > 0 && currentPaid === val10Disc;
+                        const isFull = base > 0 && currentPaid === base;
+
                         return (
-                          <span className="text-emerald-700 font-bold">
-                            Bayar Penuh (100% Sesuai Ketetapan)
-                          </span>
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto">
+                              <span className="text-xs font-semibold text-slate-700 shrink-0">Preset:</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (base > 0) {
+                                    const denda1 = Math.round(base * 0.01);
+                                    setFormJumlahBayar(String(base + denda1));
+                                    setFormKeterangan('Termasuk Denda Keterlambatan PBB 1% (1 Bulan)');
+                                  }
+                                }}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-all ${
+                                  is1Pct
+                                    ? 'bg-purple-700 text-white border-purple-800 shadow-xs'
+                                    : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200'
+                                }`}
+                                title="Denda 1% keterlambatan 1 bulan (Aturan Baru)"
+                              >
+                                ⚡ Denda 1% (1 bln)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (base > 0) {
+                                    const denda2 = Math.round(base * 0.02);
+                                    setFormJumlahBayar(String(base + denda2));
+                                    setFormKeterangan('Termasuk Denda Keterlambatan PBB 2% (2 Bulan)');
+                                  }
+                                }}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-all ${
+                                  is2Pct
+                                    ? 'bg-purple-700 text-white border-purple-800 shadow-xs'
+                                    : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200'
+                                }`}
+                                title="Denda 2% keterlambatan 2 bulan"
+                              >
+                                ⚡ Denda 2% (2 bln)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (base > 0) {
+                                    const diskon10 = Math.round(base * 0.10);
+                                    setFormJumlahBayar(String(base - diskon10));
+                                    setFormKeterangan('Mendapat Diskon Stimulus PBB 10% Bapenda Pemko Medan');
+                                  }
+                                }}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-all ${
+                                  is10Disc
+                                    ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
+                                    : 'bg-emerald-100/80 hover:bg-emerald-200/80 text-emerald-900 border-emerald-200'
+                                }`}
+                                title="Diskon stimulus 10% Bapenda"
+                              >
+                                🏷️ Diskon 10%
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (base > 0) {
+                                    setFormJumlahBayar(String(base));
+                                    setFormKeterangan('');
+                                  }
+                                }}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer border transition-all ${
+                                  isFull
+                                    ? 'bg-slate-800 text-white border-slate-900 shadow-xs'
+                                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                                }`}
+                                title="Kembalikan ke nominal penuh sesuai ketetapan"
+                              >
+                                Reset 100%
+                              </button>
+                            </div>
+
+                            {/* Tanggal Pelunasan & Catatan Pembayaran (2 Kolom Sejajar) */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                                  Tanggal Pelunasan (Capaian Bulan)
+                                </label>
+                                <input
+                                  type="date"
+                                  value={formTglBayar || new Date().toISOString().split('T')[0]}
+                                  onChange={(e) => setFormTglBayar(e.target.value)}
+                                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-[13px] text-slate-800 bg-white focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 font-medium"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                                  Catatan / Keterangan Pembayaran
+                                </label>
+                                <input
+                                  type="text"
+                                  value={formKeterangan}
+                                  onChange={(e) => setFormKeterangan(e.target.value)}
+                                  placeholder="Keterangan denda/diskon/keringanan..."
+                                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-[13px] text-slate-800 bg-white focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                                />
+                              </div>
+                            </div>
+                          </div>
                         );
                       })()}
                     </div>
-
-                    {/* Presets Denda / Diskon */}
-                    {(() => {
-                      const base = parseInt(formPbbTerutang.replace(/[^0-9]/g, ''), 10) || 0;
-                      const currentPaid = parseInt(formJumlahBayar.replace(/[^0-9]/g, ''), 10) || 0;
-                      const val1Pct = base > 0 ? base + Math.round(base * 0.01) : 0;
-                      const val2Pct = base > 0 ? base + Math.round(base * 0.02) : 0;
-                      const val10Disc = base > 0 ? base - Math.round(base * 0.10) : 0;
-                      const is1Pct = base > 0 && currentPaid === val1Pct;
-                      const is2Pct = base > 0 && currentPaid === val2Pct;
-                      const is10Disc = base > 0 && currentPaid === val10Disc;
-                      const isFull = base > 0 && currentPaid === base;
-
-                      return (
-                        <div className="pt-2 border-t border-emerald-200/60 mt-2 space-y-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-extrabold text-slate-700 uppercase">Preset Denda / Diskon:</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (base > 0) {
-                                  const denda1 = Math.round(base * 0.01);
-                                  setFormJumlahBayar(String(base + denda1));
-                                  setFormKeterangan('Termasuk Denda Keterlambatan PBB 1% (1 Bulan)');
-                                }
-                              }}
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer border transition-all ${
-                                is1Pct
-                                  ? 'bg-purple-700 text-white border-purple-800 shadow-xs ring-1 ring-purple-400'
-                                  : 'bg-purple-100 hover:bg-purple-200 text-purple-900 border-purple-300'
-                              }`}
-                              title="Denda 1% keterlambatan 1 bulan (Aturan Baru)"
-                            >
-                              ⚡ Denda 1% (1 bln)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (base > 0) {
-                                  const denda2 = Math.round(base * 0.02);
-                                  setFormJumlahBayar(String(base + denda2));
-                                  setFormKeterangan('Termasuk Denda Keterlambatan PBB 2% (2 Bulan)');
-                                }
-                              }}
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer border transition-all ${
-                                is2Pct
-                                  ? 'bg-purple-700 text-white border-purple-800 shadow-xs ring-1 ring-purple-400'
-                                  : 'bg-purple-100 hover:bg-purple-200 text-purple-900 border-purple-300'
-                              }`}
-                              title="Denda 2% keterlambatan 2 bulan"
-                            >
-                              ⚡ Denda 2% (2 bln)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (base > 0) {
-                                  const diskon10 = Math.round(base * 0.10);
-                                  setFormJumlahBayar(String(base - diskon10));
-                                  setFormKeterangan('Mendapat Diskon Stimulus PBB 10% Bapenda Pemko Medan');
-                                }
-                              }}
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer border transition-all ${
-                                is10Disc
-                                  ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs ring-1 ring-emerald-400'
-                                  : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border-emerald-300'
-                              }`}
-                              title="Diskon stimulus 10% Bapenda"
-                            >
-                              🏷️ Diskon 10%
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (base > 0) {
-                                  setFormJumlahBayar(String(base));
-                                  setFormKeterangan('');
-                                }
-                              }}
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer border transition-all ${
-                                isFull
-                                  ? 'bg-slate-800 text-white border-slate-900 shadow-xs'
-                                  : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
-                              }`}
-                              title="Kembalikan ke nominal penuh sesuai ketetapan"
-                            >
-                              Reset Penuh (100%)
-                            </button>
-                          </div>
-
-                          {/* Tanggal Pelunasan / Pembayaran (Opsi A: Realisasi Bulan Ini) */}
-                          <div className="pt-2 border-t border-emerald-200/40 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <div>
-                              <label className="text-[10px] font-bold text-slate-700 block mb-1">
-                                Tanggal Pelunasan (Masuk Capaian Bulan):
-                              </label>
-                              <input
-                                type="date"
-                                value={formTglBayar || new Date().toISOString().split('T')[0]}
-                                onChange={(e) => setFormTglBayar(e.target.value)}
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[10px] font-bold text-slate-600 block mb-1">
-                                Catatan / Keterangan Pembayaran:
-                              </label>
-                              <input
-                                type="text"
-                                value={formKeterangan}
-                                onChange={(e) => setFormKeterangan(e.target.value)}
-                                placeholder="Keterangan denda/diskon/keringanan..."
-                                className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-                {/* Tandai Bermasalah */}
-                <div className="space-y-2 sm:col-span-2 p-4 bg-rose-50/50 border border-rose-200/60 rounded-2xl mt-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-black text-rose-900 flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 text-rose-600" />
-                      <span>NOP BERMASALAH?</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setFormIsBermasalah(!formIsBermasalah)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
-                        formIsBermasalah ? 'bg-rose-600' : 'bg-slate-300'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          formIsBermasalah ? 'translate-x-6' : 'translate-x-1'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                  
-                  {formIsBermasalah && (
-                    <div className="space-y-2 pt-1 animate-fade-in">
-                      <label className="text-[10px] font-bold text-rose-800 uppercase tracking-tight">Jenis / Catatan Masalah:</label>
-                      <select
-                        value={formMasalahNote}
-                        onChange={(e) => {
-                          setFormMasalahNote(e.target.value);
-                          if (e.target.value !== 'Masalah Lainnya (Tulis di Keterangan)') {
-                            setFormCustomMasalahNote('');
-                          }
-                        }}
-                        className="w-full px-3 py-1.5 rounded-xl border border-rose-300 text-xs font-bold text-rose-950 bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-                      >
-                        <option value="">-- Pilih Jenis Masalah --</option>
-                        <option value="Objek Pajak Tidak Ditemukan">Objek Pajak Tidak Ditemukan</option>
-                        <option value="WP Sudah Meninggal / Pindah">WP Sudah Meninggal / Pindah</option>
-                        <option value="Nama Berbeda dengan Sertifikat">Nama Berbeda dengan Sertifikat</option>
-                        <option value="Alamat Tidak Jelas">Alamat Tidak Jelas</option>
-                        <option value="NOP Ganda">NOP Ganda</option>
-                        <option value="Bangunan Sudah Runtuh/Dihapus">Bangunan Sudah Runtuh/Dihapus</option>
-                        <option value="Sengketa Lahan">Sengketa Lahan</option>
-                        <option value="Masalah Lainnya (Tulis di Keterangan)">Ketik Masalah Lainnya (Tulis Manual)</option>
-                      </select>
-                      {formMasalahNote === 'Masalah Lainnya (Tulis di Keterangan)' && (
-                        <div className="space-y-1 pt-1">
-                          <label className="text-[10px] font-black text-rose-900 block">
-                            Ketik Detail Masalah NOP <span className="text-red-600">*</span>
-                          </label>
-                          <textarea
-                            rows={2}
-                            value={formCustomMasalahNote}
-                            onChange={(e) => setFormCustomMasalahNote(e.target.value)}
-                            placeholder="Ketik masalah spesifik NOP di lapangan..."
-                            className="w-full px-3 py-2 rounded-xl border border-rose-300 text-xs font-medium text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-                          />
-                        </div>
-                      )}
-                      <p className="text-[10px] text-rose-600 font-medium">
-                        * NOP bertanda masalah akan muncul di rekapitulasi khusus NOP Bermasalah.
-                      </p>
-                    </div>
                   )}
+
+                  {/* Kotak NOP Bermasalah? (Bar Horizontal Ramping) */}
+                  <div className="sm:col-span-12 rounded-xl border border-rose-200/70 bg-rose-50/50">
+                    <div className="px-3.5 py-2 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span className="text-xs font-semibold text-rose-900 shrink-0">NOP Bermasalah?</span>
+                        {!formIsBermasalah && (
+                          <span className="text-[11px] text-rose-800/80 truncate">
+                            — Aktifkan jika objek pajak tidak ditemukan, ganda, atau perlu verifikasi lapangan.
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setFormIsBermasalah(!formIsBermasalah)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none cursor-pointer ${
+                          formIsBermasalah ? 'bg-rose-600' : 'bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-2xs transition-transform ${
+                            formIsBermasalah ? 'translate-x-4.5' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {formIsBermasalah && (
+                      <div className="px-3.5 pb-2.5 pt-2 border-t border-rose-200/50 space-y-2 animate-fade-in">
+                        <div>
+                          <label className="text-xs font-semibold text-rose-900 block mb-1">
+                            Jenis / Catatan Masalah
+                          </label>
+                          <select
+                            value={formMasalahNote}
+                            onChange={(e) => {
+                              setFormMasalahNote(e.target.value);
+                              if (e.target.value !== 'Masalah Lainnya (Tulis di Keterangan)') {
+                                setFormCustomMasalahNote('');
+                              }
+                            }}
+                            className="w-full h-9 px-3 rounded-lg border border-rose-200 text-[13px] font-medium text-rose-950 bg-white focus:outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-500/20"
+                          >
+                            <option value="">-- Pilih Jenis Masalah --</option>
+                            <option value="Objek Pajak Tidak Ditemukan">Objek Pajak Tidak Ditemukan</option>
+                            <option value="WP Sudah Meninggal / Pindah">WP Sudah Meninggal / Pindah</option>
+                            <option value="Nama Berbeda dengan Sertifikat">Nama Berbeda dengan Sertifikat</option>
+                            <option value="Alamat Tidak Jelas">Alamat Tidak Jelas</option>
+                            <option value="NOP Ganda">NOP Ganda</option>
+                            <option value="Bangunan Sudah Runtuh/Dihapus">Bangunan Sudah Runtuh/Dihapus</option>
+                            <option value="Sengketa Lahan">Sengketa Lahan</option>
+                            <option value="Masalah Lainnya (Tulis di Keterangan)">Ketik Masalah Lainnya (Tulis Manual)</option>
+                          </select>
+                        </div>
+                        {formMasalahNote === 'Masalah Lainnya (Tulis di Keterangan)' && (
+                          <div>
+                            <label className="text-xs font-semibold text-rose-900 block mb-1">
+                              Detail Masalah NOP <span className="text-red-600">*</span>
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={formCustomMasalahNote}
+                              onChange={(e) => setFormCustomMasalahNote(e.target.value)}
+                              placeholder="Ketik masalah spesifik NOP di lapangan..."
+                              className="w-full py-1.5 px-3 rounded-lg border border-rose-200 text-[13px] text-slate-900 bg-white focus:outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-500/20"
+                            />
+                          </div>
+                        )}
+                        <p className="text-[11px] leading-snug text-rose-700 opacity-85">
+                          * NOP bertanda masalah akan muncul di rekapitulasi khusus NOP Bermasalah.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
               </div>
 
               {/* Sticky Action Footer */}
-              <div className="sticky bottom-0 bg-white border-t border-slate-200 px-5 py-3.5 flex items-center justify-between gap-3 shrink-0 shadow-lg z-20">
+              <div className="sticky bottom-0 bg-white border-t border-slate-100 px-5 py-2.5 flex items-center justify-between gap-3 shrink-0 z-20">
                 <button
                   type="button"
                   onClick={() => setIsWpModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200"
+                  className="px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer border border-slate-200"
                 >
                   Batal
                 </button>
 
                 <button
                   type="submit"
-                  className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 text-white font-black text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg hover:shadow-xl active:scale-98 border border-emerald-500/30"
+                  className="flex-1 sm:flex-initial px-4 py-2 rounded-lg bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 text-white font-medium text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-xs hover:shadow-md active:scale-98 border border-emerald-600/25"
                 >
-                  <Save className="w-4 h-4 text-emerald-200 animate-pulse" />
-                  <span>SIMPAN DATA WP</span>
+                  <Save className="w-4 h-4 text-emerald-200" />
+                  <span>Simpan Data WP</span>
                 </button>
               </div>
             </form>

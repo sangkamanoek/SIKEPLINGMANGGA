@@ -23,6 +23,7 @@ import {
   Tooltip as RechartsTooltip,
   Cell,
 } from 'recharts';
+import { LollipopBarShape } from './LollipopBarShape';
 import { SpptPbbItem } from '../data/pbbSampleData';
 import { getEffectivePbbStatus, isEffectivePbbBermasalah } from '../lib/pbbService';
 
@@ -468,7 +469,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={visibleLingkunganRows}
-              margin={{ top: 12, right: 12, left: -12, bottom: 4 }}
+              margin={{ top: 18, right: 14, left: 2, bottom: 4 }}
               onClick={(state: any) => {
                 if (state && state.activePayload && state.activePayload.length > 0) {
                   const clickedRow = state.activePayload[0].payload;
@@ -478,7 +479,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
                 }
               }}
             >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
               <XAxis
                 dataKey="lingkungan"
                 tickLine={false}
@@ -488,6 +489,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
                 interval={0}
               />
               <YAxis
+                width={36}
                 allowDecimals={false}
                 tickLine={false}
                 axisLine={false}
@@ -531,7 +533,7 @@ export const RekapNopBermasalahView: React.FC<RekapNopBermasalahViewProps> = ({
               />
               <Bar
                 dataKey="jumlahBermasalah"
-                radius={[6, 6, 0, 0]}
+                shape={<LollipopBarShape stemWidth={2.5} dotRadius={5.5} />}
                 maxBarSize={28}
                 className="cursor-pointer"
                 onClick={(barData: any) => {

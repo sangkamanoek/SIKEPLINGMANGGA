@@ -47,6 +47,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
+import { LollipopBarShape } from './LollipopBarShape';
 import {
   getTodayLocalIso,
   formatTanggalIndonesia,
@@ -1565,10 +1566,10 @@ export const KunjunganHarianView: React.FC<KunjunganHarianViewProps> = ({
 
         <div className="h-48 w-full pt-2">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={dailyChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+            <BarChart data={dailyChartData} margin={{ top: 16, right: 12, left: 2, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
               <XAxis dataKey="tanggal" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
+              <YAxis width={34} allowDecimals={false} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
               <Tooltip
                 content={({ active, payload }) => {
                   if (active && payload && payload.length) {
@@ -1585,7 +1586,12 @@ export const KunjunganHarianView: React.FC<KunjunganHarianViewProps> = ({
                   return null;
                 }}
               />
-              <Bar dataKey="kunjungan" fill="#059669" radius={[6, 6, 0, 0]} maxBarSize={32} />
+              <Bar
+                dataKey="kunjungan"
+                fill="#059669"
+                shape={<LollipopBarShape stemWidth={2.5} dotRadius={5.5} />}
+                maxBarSize={32}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>
