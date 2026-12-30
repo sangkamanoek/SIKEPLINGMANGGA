@@ -42,7 +42,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
               Layanan Digital Kelurahan Mangga
             </h1>
             <p className="text-sm sm:text-base text-[#64748B] leading-relaxed">
-              Ajukan surat keterangan secara bertahap, sampaikan pengaduan warga, berpartisipasi dalam pembangunan dan pantau progres tiket Anda dengan aman.
+              Ajukan surat keterangan, sampaikan pengaduan warga, usulkan pembangunan, jelajahi produk UMKM lokal, akses pendaftaran bansos, serta pantau progres tiket Anda dengan aman.
             </p>
           </div>
 
