@@ -7,7 +7,6 @@ import {
   Search,
   ArrowRight,
   Store,
-  Plus,
 } from 'lucide-react';
 import { PublicRoutePath } from './PublicLayout';
 import { GaleriKegiatanSection } from './GaleriKegiatanSection';
@@ -22,7 +21,6 @@ interface PublicHomePageProps {
 export const PublicHomePage: React.FC<PublicHomePageProps> = ({
   onNavigate,
   onOpenPanduanModal,
-  isMusrenbangLocked = false,
 }) => {
   const [quickTicket, setQuickTicket] = useState('');
 
@@ -34,9 +32,9 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 sm:pt-5 pb-0">
       {/* Compact Hero Section */}
-      <section className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm px-4 py-6 sm:px-8 sm:py-10 mb-5 sm:mb-8">
-        <div className="max-w-3xl space-y-3.5 sm:space-y-5">
-          <div className="space-y-2 sm:space-y-3">
+      <section className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm px-4 py-5 sm:px-8 sm:py-7 mb-4 sm:mb-6">
+        <div className="max-w-3xl space-y-3.5 sm:space-y-4">
+          <div className="space-y-2 sm:space-y-2.5">
             <p className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
               Portal Layanan Publik Resmi • Kelurahan Mangga • Kota Medan
             </p>
@@ -72,55 +70,6 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
               <span>Cek Status Tiket</span>
             </button>
           </form>
-
-          {/* Primary CTA Buttons */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-0.5 sm:pt-1">
-            <button
-              type="button"
-              onClick={() => onNavigate('/layanan')}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center gap-2 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <FileText className="w-4 h-4 shrink-0" />
-              <span>Ajukan Surat</span>
-              <ArrowRight className="w-4 h-4 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('/musrenbang')}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-semibold text-sm flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Landmark className="w-4 h-4 text-[#D97706] shrink-0" />
-              <span>Usulan Musrenbang</span>
-              {isMusrenbangLocked && (
-                <span className="text-[11px] font-medium text-amber-700">(Ditutup)</span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                window.scrollTo(0, 0);
-                onNavigate('/umkm');
-              }}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#F0FDFA] hover:bg-teal-50 text-[#0F766E] border border-teal-200 font-semibold text-sm flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Store className="w-4 h-4 shrink-0" />
-              <span>PORTAL UMKM Kelurahan Mangga</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                window.scrollTo(0, 0);
-                onNavigate('/daftar-umkm');
-              }}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white hover:bg-teal-50/70 text-[#0F766E] border border-[#0F766E] font-semibold text-sm flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Daftarkan UMKM</span>
-            </button>
-          </div>
         </div>
       </section>
 
