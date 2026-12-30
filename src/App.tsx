@@ -516,6 +516,15 @@ export default function App() {
             syncBrowserUrlPath('/?view=publik', false);
             window.scrollTo(0, 0);
           }}
+          onOpenPublicUmkm={() => {
+            setIsViewingPublic(true);
+            setPublicRoute('/umkm');
+            setIsUmkmFocusMode(false);
+            setUmkmSlug('');
+            setKelolaTokoSlug('');
+            syncBrowserUrlPath('/umkm?view=publik', false);
+            window.scrollTo(0, 0);
+          }}
         />
       </React.Suspense>
       <FloatingSocialButtons />

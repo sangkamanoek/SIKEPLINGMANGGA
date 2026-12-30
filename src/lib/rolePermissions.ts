@@ -26,6 +26,7 @@ const SUPER_ADMIN_TABS: AppTabType[] = [
   'musrenbang_2027',
   'umkm_admin',
   'galeri_kegiatan',
+  'rekap_poskamling',
 ];
 
 const SEKRETARIS_TABS: AppTabType[] = [
@@ -92,6 +93,7 @@ const KEPLING_TABS: AppTabType[] = [
   'capaian',
   'rekap_pbb',
   'kunjungan',
+  'lapor_poskamling',
   'riwayat',
 ];
 
@@ -134,6 +136,12 @@ export function getAccessDeniedMessage(
   }
   if (tab === 'galeri_kegiatan') {
     return 'Akses Dibatasi: Menu Galeri Kegiatan hanya dapat diakses oleh akun Lurah (Super Admin).';
+  }
+  if (tab === 'rekap_poskamling') {
+    return 'Akses Dibatasi: Menu Rekap Poskamling hanya dapat diakses oleh akun Lurah (Super Admin).';
+  }
+  if (tab === 'lapor_poskamling') {
+    return 'Akses Dibatasi: Menu Lapor Poskamling khusus untuk akun Kepala Lingkungan (Kepling).';
   }
   if (tab === 'absensi_kepling') {
     return 'Akses Dibatasi: Absensi Apel Pagi & Agenda Kepala Lingkungan hanya dapat diakses oleh Lurah (Superadmin), Seklur, dan Kasi Pemerintahan.';

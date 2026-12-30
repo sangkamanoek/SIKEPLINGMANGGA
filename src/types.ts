@@ -1091,4 +1091,20 @@ export interface KegiatanKelurahanItem {
   updatedAt?: string;
 }
 
+export type StatusKondisiPoskamling = 'Aman & Kondusif' | 'Ada Catatan';
+
+export interface LaporanPoskamlingItem {
+  id: string; // Deterministik: YYYY-MM-DD_LK01 .. YYYY-MM-DD_LK24
+  tanggal: string; // YYYY-MM-DD
+  bulan: string; // YYYY-MM
+  lingkungan: number; // 1 - 24
+  namaKepling: string;
+  jamRonda: string; // "" jika kosong
+  catatan: string; // "" jika kosong
+  statusKondisi: StatusKondisiPoskamling;
+  foto: string; // Base64 WebP terkompres < 120 KB, atau ""
+  waktuKirim: string; // ISO string
+}
+
+
 

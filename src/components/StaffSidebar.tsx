@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Landmark,
   Store,
+  Shield,
   ShieldCheck,
   Users,
   FileSpreadsheet,
@@ -331,8 +332,10 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
           'Wilayah & Program',
           <>
             {isKepling && renderNavButton('form', 'Laporan Harian', FileText)}
+            {isKepling && renderNavButton('lapor_poskamling', 'Lapor Poskamling', Shield)}
             {(isSuperAdmin || isSekretaris || isKasi) &&
               renderNavButton('monitoring', 'Laporan Kepling', ShieldCheck, 'monitoring')}
+            {isSuperAdmin && renderNavButton('rekap_poskamling', 'Rekap Poskamling', Shield)}
             {renderNavButton('kunjungan', 'Kunjungan Warga', Users)}
             {renderNavButton('rekap_pbb', 'Realisasi PBB SPPT', FileSpreadsheet)}
             {renderNavButton('realisasi_pembangunan', 'Realisasi Pembangunan', Wrench)}

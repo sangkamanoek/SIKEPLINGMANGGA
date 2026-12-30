@@ -27,8 +27,8 @@ import {
   ImageOff,
   Upload,
 } from 'lucide-react';
-import { LaporanHarianItem, SheetMetadata, UserAccount, KinerjaHarian } from '../types';
-import { KEPLING_ACCOUNTS, SUPER_ADMIN_ACCOUNT } from '../data/keplingList';
+import { LaporanHarianItem, LaporanPoskamlingItem, SheetMetadata, UserAccount, KinerjaHarian } from '../types';
+import { KEPLING_ACCOUNTS, SUPER_ADMIN_ACCOUNT, ROMAN_NUMERALS } from '../data/keplingList';
 import {
   isReportMatchingKepling,
   isReportMatchingDate,
@@ -37,7 +37,14 @@ import {
   getDirectImageUrl,
   getDriveFallbackImageUrl,
   formatTanggalIndonesia,
+  extractNomorLingkungan,
 } from '../lib/formatter';
+import {
+  fetchPoskamlingByLingkungan,
+  convertPoskamlingToLaporanHarianItem,
+  POSKAMLING_UPDATED_EVENT,
+  formatWaktuWib,
+} from '../lib/poskamlingService';
 import { VirtualList } from './VirtualList';
 
 interface RiwayatLaporanProps {
@@ -155,6 +162,55 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
   const [selectedDate, setSelectedDate] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+  const [poskamlingRecords, setPoskamlingRecords] = useState<LaporanPoskamlingItem[]>([]);
+  const [selectedPoskamlingPreview, setSelectedPoskamlingPreview] = useState<LaporanPoskamlingItem | null>(null);
+
+  const isKepling = activeAccount?.role === 'kepling';
+  const keplingNomorLingkungan = useMemo(() => {
+    if (!isKepling || !activeAccount) return 0;
+    return (
+      activeAccount.nomorLingkungan ||
+      extractNomorLingkungan(activeAccount.lingkungan) ||
+      extractNomorLingkungan(activeAccount.id) ||
+      0
+    );
+  }, [isKepling, activeAccount]);
+
+  // Ambil riwayat laporan_poskamling milik Kepling ini (getDocs + filter lingkungan) untuk digabung saat render
+  React.useEffect(() => {
+    if (!isKepling || !keplingNomorLingkungan) {
+      setPoskamlingRecords([]);
+      return;
+    }
+    let cancelled = false;
+    const loadPoskamling = async () => {
+      try {
+        const list = await fetchPoskamlingByLingkungan(keplingNomorLingkungan);
+        if (!cancelled) {
+          setPoskamlingRecords(list);
+        }
+      } catch {
+        // Biarkan riwayat harian tetap tampil meski poskamling gagal dimuat
+      }
+    };
+    loadPoskamling();
+    const handleUpdated = () => {
+      loadPoskamling();
+    };
+    window.addEventListener(POSKAMLING_UPDATED_EVENT, handleUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(POSKAMLING_UPDATED_EVENT, handleUpdated);
+    };
+  }, [isKepling, keplingNomorLingkungan]);
+
+  const poskamlingLookupMap = useMemo(() => {
+    const map = new Map<string, LaporanPoskamlingItem>();
+    poskamlingRecords.forEach((rec) => {
+      map.set(`poskamling_${rec.id}`, rec);
+    });
+    return map;
+  }, [poskamlingRecords]);
 
   React.useEffect(() => {
     if (initialPetugasFilter) {
@@ -178,6 +234,11 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
         set.add(iso.slice(0, 7));
       }
     });
+    poskamlingRecords.forEach((rec) => {
+      if (rec.bulan && rec.bulan.length >= 7) {
+        set.add(rec.bulan.slice(0, 7));
+      }
+    });
     const array = Array.from(set).sort().reverse();
     return array.map((prefix) => {
       const [y, m] = prefix.split('-');
@@ -185,7 +246,7 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
       const label = date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
       return { prefix, label };
     });
-  }, [items]);
+  }, [items, poskamlingRecords]);
 
   // Performance Pagination State
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -285,13 +346,21 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
     return list;
   }, [items]);
 
-  const isKepling = activeAccount?.role === 'kepling';
-
   // Scoped items based on active role (Domain Partitioning)
   const domainScopedItems = useMemo(() => {
     let base = items;
     if (isKepling && activeAccount) {
-      base = base.filter((item) => isReportMatchingKepling(item, activeAccount));
+      const dailyOwn = base.filter((item) => isReportMatchingKepling(item, activeAccount));
+      if (poskamlingRecords.length > 0) {
+        const virtualPoskamling = poskamlingRecords.map(convertPoskamlingToLaporanHarianItem);
+        return [...dailyOwn, ...virtualPoskamling].sort((a, b) => {
+          const isoA = getReportIsoDate(a) || '';
+          const isoB = getReportIsoDate(b) || '';
+          if (isoA !== isoB) return isoB.localeCompare(isoA);
+          return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+        });
+      }
+      return dailyOwn;
     } else if (isKasiPem) {
       base = base.filter(isReportForPemerintahan);
     } else if (isKasiBang) {
@@ -300,7 +369,7 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
       base = base.filter(isReportForTrantibum);
     }
     return base;
-  }, [items, isKepling, activeAccount, isKasiPem, isKasiBang, isKasiTrantib]);
+  }, [items, isKepling, activeAccount, poskamlingRecords, isKasiPem, isKasiBang, isKasiTrantib]);
 
   // Comprehensive multi-criteria filtering
   const filtered = useMemo(() => {
@@ -1195,6 +1264,12 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
                         🏠 Kunjungan Warga
                       </span>
                     )}
+                    {item.id?.startsWith('poskamling_') && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                        <Shield className="w-3 h-3 text-[#059669]" />
+                        <span>Poskamling</span>
+                      </span>
+                    )}
                     {(() => {
                       const keg = item.kinerja?.kegiatanLainnya || '';
                       if (
@@ -1264,15 +1339,35 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onSelectReport(item)}
+                    onClick={() => {
+                      const posRec = poskamlingLookupMap.get(item.id);
+                      if (posRec) {
+                        setSelectedPoskamlingPreview(posRec);
+                      } else {
+                        onSelectReport(item);
+                      }
+                    }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                    title="Buka laporan untuk melihat detail, cetak PDF, atau edit isinya"
+                    title={
+                      item.id?.startsWith('poskamling_')
+                        ? 'Lihat detail laporan Poskamling'
+                        : 'Buka laporan untuk melihat detail, cetak PDF, atau edit isinya'
+                    }
                   >
-                    <Edit3 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Buka / Edit</span>
+                    {item.id?.startsWith('poskamling_') ? (
+                      <>
+                        <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Lihat Detail</span>
+                      </>
+                    ) : (
+                      <>
+                        <Edit3 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Buka / Edit</span>
+                      </>
+                    )}
                   </button>
 
-                  {isSuperAdminOnly && onDeleteReport && (
+                  {isSuperAdminOnly && onDeleteReport && !item.id?.startsWith('poskamling_') && (
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(confirmDeleteId === item.id ? null : item.id)}
@@ -1317,7 +1412,8 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
                 </div>
               )}
 
-              {/* 4 Pillars Summary Badges */}
+              {/* 4 Pillars Summary Badges (disembunyikan untuk entri khusus Poskamling agar ringkas) */}
+              {!item.id?.startsWith('poskamling_') && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100 text-xs">
                 <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                   <span className="text-[10px] text-slate-400 font-bold block uppercase">1. OPSIR PBB</span>
@@ -1377,6 +1473,7 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
                   )}
                 </div>
               </div>
+              )}
 
               {/* Poskamling Information Bar */}
               {item.kinerja?.poskamlingStatus && item.kinerja.poskamlingStatus !== 'Tidak Ada Giat' && (
@@ -1388,6 +1485,9 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
                   <span className="px-2 py-0.5 rounded bg-amber-400 font-black text-[10px] text-slate-950">
                     {item.kinerja.poskamlingStatus}
                   </span>
+                  {item.kinerja.poskamlingJamOperasional && (
+                    <span className="text-slate-700 font-medium">🕒 {item.kinerja.poskamlingJamOperasional}</span>
+                  )}
                   {item.kinerja.poskamlingLokasi && (
                     <span className="text-slate-700">📍 {item.kinerja.poskamlingLokasi}</span>
                   )}
@@ -1423,7 +1523,14 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
                         return (
                           <div
                             key={foto.id || idx}
-                            onClick={() => onSelectReport(item)}
+                            onClick={() => {
+                              const posRec = poskamlingLookupMap.get(item.id);
+                              if (posRec) {
+                                setSelectedPoskamlingPreview(posRec);
+                              } else {
+                                onSelectReport(item);
+                              }
+                            }}
                             className={`w-12 h-12 rounded-lg overflow-hidden border shrink-0 cursor-pointer hover:border-emerald-500 hover:scale-105 transition-all relative group shadow-2xs ${
                               hasValidUrl ? 'border-slate-200 bg-slate-100' : 'border-amber-200 bg-amber-50'
                             }`}
@@ -1480,10 +1587,17 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => onSelectReport(item)}
+                    onClick={() => {
+                      const posRec = poskamlingLookupMap.get(item.id);
+                      if (posRec) {
+                        setSelectedPoskamlingPreview(posRec);
+                      } else {
+                        onSelectReport(item);
+                      }
+                    }}
                     className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline shrink-0 flex items-center gap-1 self-end sm:self-auto cursor-pointer"
                   >
-                    <span>Buka Album Foto & Cetak</span>
+                    <span>{item.id?.startsWith('poskamling_') ? 'Lihat Foto Poskamling' : 'Buka Album Foto & Cetak'}</span>
                     <ExternalLink className="w-3 h-3" />
                   </button>
                 </div>
@@ -1599,6 +1713,101 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Modal Detail Laporan Poskamling */}
+      {selectedPoskamlingPreview && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelectedPoskamlingPreview(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Laporan Poskamling · Lingkungan{' '}
+                  {ROMAN_NUMERALS[(selectedPoskamlingPreview.lingkungan || 1) - 1] ||
+                    selectedPoskamlingPreview.lingkungan}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {selectedPoskamlingPreview.namaKepling} ·{' '}
+                  {formatTanggalIndonesia(selectedPoskamlingPreview.tanggal)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPoskamlingPreview(null)}
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-3">
+              {selectedPoskamlingPreview.foto ? (
+                <div className="rounded-xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
+                  <img
+                    src={selectedPoskamlingPreview.foto}
+                    alt="Dokumentasi Poskamling"
+                    className="max-h-[52vh] w-auto object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="py-6 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                  Tidak ada lampiran foto.
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Status Kondisi
+                  </span>
+                  <span
+                    className={`font-bold mt-0.5 block ${
+                      selectedPoskamlingPreview.statusKondisi === 'Ada Catatan'
+                        ? 'text-amber-700'
+                        : 'text-[#059669]'
+                    }`}
+                  >
+                    {selectedPoskamlingPreview.statusKondisi}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Waktu Kirim
+                  </span>
+                  <span className="font-bold text-slate-800 mt-0.5 block">
+                    {formatWaktuWib(selectedPoskamlingPreview.waktuKirim)}
+                  </span>
+                </div>
+              </div>
+
+              {selectedPoskamlingPreview.jamRonda && (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Jam Ronda
+                  </span>
+                  <span className="font-semibold text-slate-800">
+                    {selectedPoskamlingPreview.jamRonda}
+                  </span>
+                </div>
+              )}
+
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Catatan Singkat
+                </span>
+                <p className="text-slate-700 mt-0.5 whitespace-pre-line">
+                  {selectedPoskamlingPreview.catatan || 'Tidak ada catatan tambahan.'}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

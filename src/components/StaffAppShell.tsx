@@ -124,6 +124,12 @@ const UmkmInternalPanel = React.lazy(() =>
 const GaleriKegiatanPanel = React.lazy(() =>
   import('./GaleriKegiatanPanel').then((m) => ({ default: m.GaleriKegiatanPanel }))
 );
+const FormPoskamlingKepling = React.lazy(() =>
+  import('./FormPoskamlingKepling').then((m) => ({ default: m.FormPoskamlingKepling }))
+);
+const RekapPoskamlingView = React.lazy(() =>
+  import('./RekapPoskamlingView').then((m) => ({ default: m.RekapPoskamlingView }))
+);
 
 import { useFeatureNotifications } from '../hooks/useFeatureNotifications';
 import { useAgendaTugasRealtimeAlert } from '../hooks/useAgendaTugasRealtimeAlert';
@@ -179,6 +185,7 @@ export interface StaffAppShellProps {
   initialAccount?: UserAccount | null;
   onLogout: () => void;
   onViewPortal: () => void;
+  onOpenPublicUmkm?: () => void;
   initialToast?: { msg: string; type?: 'success' | 'error' | 'info' } | null;
 }
 
@@ -186,6 +193,7 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
   initialAccount,
   onLogout,
   onViewPortal,
+  onOpenPublicUmkm,
   initialToast,
 }) => {
   const [activeAccount, setActiveAccount] = useState<UserAccount>(() => {
@@ -1254,6 +1262,22 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
               canAccountAccessTab(activeAccount.role, 'galeri_kegiatan') && (
                 <GaleriKegiatanPanel currentUser={activeAccount} onShowToast={showToast} />
               )}
+
+            {activeTab === 'lapor_poskamling' &&
+              activeAccount.role === 'kepling' &&
+              canAccountAccessTab(activeAccount.role, 'lapor_poskamling') && (
+                <FormPoskamlingKepling
+                  activeAccount={activeAccount}
+                  onShowToast={showToast}
+                  onNavigateToRiwayat={() => handleTabChange('riwayat')}
+                />
+              )}
+
+            {activeTab === 'rekap_poskamling' &&
+              activeAccount.role === 'super_admin' &&
+              canAccountAccessTab(activeAccount.role, 'rekap_poskamling') && (
+                <RekapPoskamlingView onShowToast={showToast} />
+              )}
           </React.Suspense>
         </main>
       </div>
@@ -1263,6 +1287,7 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
         onSelectTab={handleTabChange}
         activeAccount={activeAccount}
         unreadCounts={unreadCounts}
+        onOpenPublicUmkm={onOpenPublicUmkm}
       />
 
       {isAccountModalOpen && (

@@ -47,6 +47,8 @@ const TAB_TITLES: Record<AppTabType, { title: string; subtitle: string }> = {
   musrenbang_2027: { title: 'Musrenbang 2027', subtitle: 'Usulan pembangunan partisipatif warga' },
   umkm_admin: { title: 'Kelola Portal UMKM', subtitle: 'Moderasi katalog produk & jasa warga' },
   galeri_kegiatan: { title: 'Galeri Kegiatan', subtitle: 'Dokumentasi resmi kegiatan Kelurahan Mangga' },
+  lapor_poskamling: { title: 'Lapor Poskamling', subtitle: 'Laporan ronda malam harian kepala lingkungan' },
+  rekap_poskamling: { title: 'Rekap Poskamling', subtitle: 'Monitoring kepatuhan Poskamling 24 lingkungan' },
 };
 
 export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({

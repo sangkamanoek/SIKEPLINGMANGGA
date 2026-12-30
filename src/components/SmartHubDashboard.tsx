@@ -5,6 +5,7 @@ import {
   Users,
   History,
   UserCheck,
+  Shield,
   ShieldCheck,
   Trophy,
   Calendar,
@@ -1127,6 +1128,22 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               badgeColor: 'text-teal-700',
               action: () => onNavigate('monitoring'),
             },
+            ...(isAdmin
+              ? [
+                  {
+                    id: 'rekap_poskamling',
+                    mainGroup: 'kepala_lingkungan' as const,
+                    title: 'Rekap Poskamling 24 Lingkungan',
+                    desc: 'Pantau kepatuhan ronda malam harian, matriks bulanan 31 hari, pengingat WA Kepling, dan grafik peringkat kepatuhan.',
+                    category: 'laporan',
+                    icon: Shield,
+                    iconBg: 'bg-emerald-50 text-emerald-700',
+                    badge: 'Poskamling',
+                    badgeColor: 'text-emerald-700',
+                    action: () => onNavigate('rekap_poskamling'),
+                  },
+                ]
+              : []),
           ]
         : []),
       {
@@ -1191,6 +1208,18 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               badge: 'Utama',
               badgeColor: 'text-emerald-700',
               action: () => onNavigate('form'),
+            },
+            {
+              id: 'lapor_poskamling',
+              mainGroup: 'kepala_lingkungan' as const,
+              title: 'Lapor Poskamling Harian',
+              desc: 'Kirim laporan ronda malam harian lengkap dengan jam ronda, kondisi keamanan, catatan singkat, dan foto WebP.',
+              category: 'laporan',
+              icon: Shield,
+              iconBg: 'bg-emerald-50 text-emerald-700',
+              badge: 'Poskamling',
+              badgeColor: 'text-emerald-700',
+              action: () => onNavigate('lapor_poskamling'),
             },
           ]
         : []),

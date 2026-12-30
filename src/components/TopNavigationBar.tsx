@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Compass,
+  Shield,
   ShieldCheck,
   Trophy,
   FileSpreadsheet,
@@ -221,7 +222,7 @@ export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
                   type="button"
                   onClick={() => setActiveDropdown(activeDropdown === 'wilayah' ? null : 'wilayah')}
                   className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                    ['monitoring', 'kunjungan', 'rekap_pbb', 'realisasi_pembangunan'].includes(activeTab)
+                    ['monitoring', 'rekap_poskamling', 'kunjungan', 'rekap_pbb', 'realisasi_pembangunan'].includes(activeTab)
                       ? 'bg-teal-50 text-[#0F766E]'
                       : 'text-slate-600 hover:text-[#0F766E] hover:bg-slate-100/80'
                   }`}
@@ -244,6 +245,19 @@ export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
                       <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
                       <span>Monitoring Laporan Kepling</span>
                     </button>
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDropdown(null);
+                          onNavigate('rekap_poskamling');
+                        }}
+                        className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
+                      >
+                        <Shield className="w-4 h-4 text-emerald-600" />
+                        <span>Rekap Poskamling</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -414,6 +428,16 @@ export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
               >
                 <FileText className="w-4 h-4" />
                 <span>Laporan Harian</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('lapor_poskamling')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === 'lapor_poskamling' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
+                }`}
+              >
+                <Shield className="w-4 h-4" />
+                <span>Poskamling</span>
               </button>
               <button
                 type="button"

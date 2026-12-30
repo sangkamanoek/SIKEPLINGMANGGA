@@ -16,6 +16,7 @@ import {
   UserCheck,
   Wallet,
   Flower2,
+  Store,
 } from 'lucide-react';
 import { UserAccount, isPkkRole } from '../types';
 
@@ -44,7 +45,9 @@ export type AppTabType =
   | 'layanan_warga'
   | 'musrenbang_2027'
   | 'umkm_admin'
-  | 'galeri_kegiatan';
+  | 'galeri_kegiatan'
+  | 'lapor_poskamling'
+  | 'rekap_poskamling';
 
 
 interface MobileBottomNavProps {
@@ -53,6 +56,7 @@ interface MobileBottomNavProps {
   activeAccount: UserAccount;
   hasLaporToday?: boolean;
   unreadCounts?: Record<string, number>;
+  onOpenPublicUmkm?: () => void;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
@@ -61,6 +65,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeAccount,
   hasLaporToday,
   unreadCounts,
+  onOpenPublicUmkm,
 }) => {
   const isKepling = activeAccount.role === 'kepling';
   const isAdmin = activeAccount.role === 'super_admin';
@@ -483,20 +488,34 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
             {/* Center Action Button */}
             <div className="flex-1 flex justify-center -mt-4">
-              <button
-                id="btn-mobile-nav-lapor-center"
-                type="button"
-                onClick={() => onSelectTab('form')}
-                className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white ${
-                  activeTab === 'form'
-                    ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
-                    : 'bg-[#059669] hover:bg-[#047857] text-white'
-                }`}
-                title="Formulir Laporan Harian Kepling"
-              >
-                <Plus className="w-6 h-6 stroke-[3]" />
-                <span className="sr-only">Lapor</span>
-              </button>
+              {isAdmin ? (
+                <button
+                  id="btn-mobile-nav-umkm-center"
+                  type="button"
+                  onClick={() => onOpenPublicUmkm?.()}
+                  className="w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white bg-[#059669] hover:bg-[#047857] text-white"
+                  title="Portal UMKM"
+                  aria-label="Portal UMKM"
+                >
+                  <Store className="w-4 h-4 stroke-[2.4]" />
+                  <span className="text-[9px] font-bold leading-none mt-0.5 tracking-tight">UMKM</span>
+                </button>
+              ) : (
+                <button
+                  id="btn-mobile-nav-lapor-center"
+                  type="button"
+                  onClick={() => onSelectTab('form')}
+                  className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white ${
+                    activeTab === 'form'
+                      ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
+                      : 'bg-[#059669] hover:bg-[#047857] text-white'
+                  }`}
+                  title="Formulir Laporan Harian Kepling"
+                >
+                  <Plus className="w-6 h-6 stroke-[3]" />
+                  <span className="sr-only">Lapor</span>
+                </button>
+              )}
             </div>
 
             <button

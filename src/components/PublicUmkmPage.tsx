@@ -643,22 +643,6 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
               </span>
               <span className="block text-xs text-teal-100/90 mt-1">Total Toko UMKM Tayang</span>
             </div>
-
-            <div className="h-10 w-px bg-white/20 shrink-0" aria-hidden="true" />
-
-            <div className="text-left md:text-right">
-              <span className="block font-display text-3xl font-bold text-white leading-none tabular-nums">
-                {isLoading && items.length === 0 && totalTransaksi === 0 ? (
-                  <span
-                    className="inline-block w-12 h-7 rounded-lg bg-white/25 animate-pulse align-middle"
-                    aria-label="Memuat total transaksi"
-                  />
-                ) : (
-                  totalTransaksi.toLocaleString('id-ID')
-                )}
-              </span>
-              <span className="block text-xs text-teal-100/90 mt-1">Total Transaksi Pesanan</span>
-            </div>
           </div>
         </div>
 
