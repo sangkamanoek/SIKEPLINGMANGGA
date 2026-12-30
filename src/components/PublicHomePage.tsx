@@ -3,9 +3,10 @@ import {
   FileText,
   MessageSquareWarning,
   Landmark,
-  BookOpen,
+  HeartHandshake,
   Search,
   ArrowRight,
+  ArrowUpRight,
   Store,
 } from 'lucide-react';
 import { PublicRoutePath } from './PublicLayout';
@@ -14,13 +15,12 @@ import { PengumumanBerandaBanner } from './PengumumanBerandaBanner';
 
 interface PublicHomePageProps {
   onNavigate: (path: PublicRoutePath, prefillTicket?: string) => void;
-  onOpenPanduanModal: () => void;
+  onOpenPanduanModal?: () => void;
   isMusrenbangLocked?: boolean;
 }
 
 export const PublicHomePage: React.FC<PublicHomePageProps> = ({
   onNavigate,
-  onOpenPanduanModal,
 }) => {
   const [quickTicket, setQuickTicket] = useState('');
 
@@ -211,30 +211,31 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
             </span>
           </button>
 
-          {/* Card 5: Panduan & Syarat */}
-          <button
-            type="button"
-            onClick={onOpenPanduanModal}
+          {/* Card 5: Daftar Bansos */}
+          <a
+            href="https://perlinsos.kemensos.go.id/"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-left bg-white rounded-2xl border border-[#E2E8F0] shadow-sm hover:border-[#0F766E]/50 hover:shadow-md p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-4 transition-all cursor-pointer group"
           >
             <div className="space-y-3">
               <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-100 text-[#0F766E] flex items-center justify-center shrink-0">
-                <BookOpen className="w-5 h-5" strokeWidth={2} />
+                <HeartHandshake className="w-5 h-5" strokeWidth={2} />
               </div>
               <div className="space-y-1">
                 <h3 className="font-display font-bold text-base text-[#0F172A] group-hover:text-[#0F766E] transition-colors">
-                  Panduan & Syarat
+                  Daftar Bansos
                 </h3>
                 <p className="text-xs text-[#64748B] leading-relaxed">
-                  Ringkasan syarat berkas surat, estimasi waktu SLA, dan jam layanan kantor.
+                  Pendaftaran dan pemantauan bantuan sosial (PKH &amp; BPNT) melalui Portal Perlinsos Kemensos.
                 </p>
               </div>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E]">
-              <span>Buka Ringkasan</span>
-              <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+              <span>Buka Portal Kemensos</span>
+              <ArrowUpRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
             </span>
-          </button>
+          </a>
         </div>
       </section>
 

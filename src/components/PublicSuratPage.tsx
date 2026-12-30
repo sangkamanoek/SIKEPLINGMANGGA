@@ -45,6 +45,28 @@ type AttachmentSlotKey = 'kk' | 'ktp' | 'pengantar' | 'pbb' | 'pernyataan';
 const PUBLIC_SURAT_ORDER = ['domisili_diri', 'penghasilan', 'domisili_usaha'] as const;
 const PUBLIC_SURAT_EXCLUDED_REGEX = /\bsktm\b|tidak\s+mampu/i;
 
+const FALLBACK_SYARAT_BERKAS: Record<string, string[]> = {
+  domisili_diri: [
+    'Foto KK',
+    'Foto KTP',
+    'Foto Surat Pengantar Kepling',
+    'Foto Bukti Lunas PBB tempat tinggal',
+  ],
+  penghasilan: [
+    'Foto KK',
+    'Foto KTP Pemohon',
+    'Foto Surat Pengantar Kepling',
+    'Foto Bukti Lunas PBB tahun berjalan',
+    'Foto Surat Pernyataan Penghasilan (bermaterai/ditandatangani)',
+  ],
+  domisili_usaha: [
+    'Foto KK terbaru',
+    'Foto KTP Pemohon/Pemilik Usaha',
+    'Foto Surat Pengantar Asli Kepling (ditandatangani & dicap)',
+    'Foto Bukti Lunas PBB tahun berjalan',
+  ],
+};
+
 function filterAndOrderPublicJenisSurat(items: MasterJenisSurat[]): MasterJenisSurat[] {
   const byId = new Map<string, MasterJenisSurat>();
   for (const item of items) {
@@ -615,15 +637,56 @@ export const PublicSuratPage: React.FC<PublicSuratPageProps> = ({
                 </select>
               </div>
 
-              {selectedJenis && (
-                <div className="p-4 rounded-xl bg-teal-50/60 border border-teal-200 text-xs text-slate-700 space-y-1.5">
-                  <p className="font-bold text-[#0F766E]">{selectedJenis.nama}</p>
-                  <p>{selectedJenis.deskripsi}</p>
-                  {selectedJenis.ketentuanPengisian && (
-                    <p className="text-slate-600">{selectedJenis.ketentuanPengisian}</p>
-                  )}
-                </div>
-              )}
+              {selectedJenis && (() => {
+                const masterSyarat = Array.isArray(selectedJenis.syaratBerkas)
+                  ? selectedJenis.syaratBerkas
+                      .map((s) => String(s || '').trim())
+                      .filter(Boolean)
+                  : [];
+                const syaratList =
+                  masterSyarat.length > 0
+                    ? masterSyarat
+                    : FALLBACK_SYARAT_BERKAS[selectedJenis.id] || [
+                        'Foto KK',
+                        'Foto KTP Pemohon',
+                        'Foto Surat Pengantar Kepling',
+                        'Foto Bukti Lunas PBB tahun berjalan',
+                      ];
+
+                return (
+                  <div className="p-4 rounded-xl bg-teal-50/70 border border-teal-200 text-xs text-slate-700 space-y-2.5">
+                    <div className="space-y-1">
+                      <p className="font-bold text-[#0F766E]">{selectedJenis.nama}</p>
+                      {selectedJenis.deskripsi && (
+                        <p className="text-slate-600 leading-relaxed">{selectedJenis.deskripsi}</p>
+                      )}
+                      {selectedJenis.ketentuanPengisian && (
+                        <p className="text-slate-600 leading-relaxed">
+                          {selectedJenis.ketentuanPengisian}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-teal-200/70 space-y-1.5">
+                      <p className="font-bold text-slate-800">
+                        Syarat Berkas yang Perlu Disiapkan:
+                      </p>
+                      <ul className="space-y-1">
+                        {syaratList.map((syarat, idx) => (
+                          <li key={idx} className="flex items-start gap-2 text-slate-700">
+                            <Check className="w-3.5 h-3.5 text-[#0F766E] shrink-0 mt-0.5" />
+                            <span>{syarat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <p className="pt-2 border-t border-teal-200/70 text-[11px] font-medium text-[#0F766E] leading-relaxed">
+                      Maks. 2 MB (JPG/PNG/WebP/PDF) • Estimasi SLA: maks. 1 hari kerja setelah lengkap &amp; divalidasi Kepling
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* 2) Wilayah Lingkungan * */}
               <div className="space-y-1.5">
