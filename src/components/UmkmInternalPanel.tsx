@@ -1444,7 +1444,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
       {isLoading ? (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center text-slate-500 text-xs sm:text-sm">
           <Loader2 className="w-6 h-6 animate-spin text-[#059669] mx-auto mb-2" />
-          Memuat data UMKM dari Firestore...
+          Memuat daftar toko UMKM...
         </div>
       ) : displayedItems.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-12 text-center space-y-2">
@@ -3016,7 +3016,7 @@ export const UmkmInternalPanel: React.FC<UmkmInternalPanelProps> = ({
               {ktpModal.loading ? (
                 <div className="py-12 text-center space-y-2 text-slate-600">
                   <Loader2 className="w-6 h-6 animate-spin text-[#0F766E] mx-auto" />
-                  <p className="text-xs font-medium">Mengambil dokumen privat dari Firestore...</p>
+                  <p className="text-xs font-medium">Memuat data...</p>
                 </div>
               ) : ktpModal.error ? (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs font-medium text-rose-800 flex items-center gap-2 max-w-md">

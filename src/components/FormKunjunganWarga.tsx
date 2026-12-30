@@ -453,7 +453,7 @@ export const FormKunjunganWarga: React.FC<FormKunjunganWargaProps> = ({
           disabled={isSubmitting}
           className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow-md transition-all cursor-pointer text-xs disabled:opacity-50"
         >
-          {isSubmitting ? 'Menyimpan ke Firestore...' : editItem ? 'Simpan Perubahan' : 'Simpan Kunjungan'}
+          {isSubmitting ? 'Menyimpan data...' : editItem ? 'Simpan Perubahan' : 'Simpan Kunjungan'}
         </button>
       </div>
     </form>

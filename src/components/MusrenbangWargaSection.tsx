@@ -54,7 +54,7 @@ import {
   subscribeMusrenbangLockStatus,
 } from '../lib/musrenbangService';
 import { compressImageFile } from '../lib/imageCompressor';
-import { formatDateDDMMYYYY, maskName } from '../lib/civicFormatters';
+import { formatDateDDMMYYYY } from '../lib/civicFormatters';
 
 type PublicMusrenbangTab = 'ajukan' | 'daftar';
 type FormStep = 1 | 2 | 3;
@@ -188,12 +188,6 @@ export const MusrenbangWargaSection: React.FC = () => {
     if (!lokasiSpesifik.trim()) errors.lokasiSpesifik = 'Lokasi spesifik usulan wajib diisi.';
     if (!koordinatGps.trim()) {
       errors.koordinatGps = 'Koordinat Google Maps wajib diisi atau diambil melalui tombol GPS.';
-    }
-    if (!volumeKegiatan.trim()) {
-      errors.volumeKegiatan = 'Perkiraan volume / ukuran kegiatan wajib diisi.';
-    }
-    if (!penerimaManfaat.trim()) {
-      errors.penerimaManfaat = 'Perkiraan penerima manfaat wajib diisi.';
     }
     if (!tingkatUrgensi) {
       errors.tingkatUrgensi = 'Pilih tingkat urgensi atau prioritas kegiatan.';
@@ -399,8 +393,8 @@ export const MusrenbangWargaSection: React.FC = () => {
         permasalahan: permasalahan.trim(),
         lokasiSpesifik: lokasiSpesifik.trim(),
         koordinatGps: koordinatGps.trim(),
-        volumeKegiatan: volumeKegiatan.trim(),
-        penerimaManfaat: penerimaManfaat.trim(),
+        volumeKegiatan: (volumeKegiatan || '').trim(),
+        penerimaManfaat: (penerimaManfaat || '').trim(),
         tingkatUrgensi: tingkatUrgensi as UrgensiMusrenbang,
         perkiraanAnggaran: perkiraanAnggaran.trim() || undefined,
         fotoKondisi: [...fotoKondisi],
@@ -1073,7 +1067,7 @@ export const MusrenbangWargaSection: React.FC = () => {
                       className="block text-xs font-bold text-slate-700 mb-1.5"
                     >
                       6. Perkiraan Volume / Ukuran Kegiatan{' '}
-                      <span className="text-rose-600">*</span>
+                      <span className="text-slate-400 font-normal">(Opsional)</span>
                     </label>
                     <input
                       id="mrb-volume"
@@ -1083,19 +1077,9 @@ export const MusrenbangWargaSection: React.FC = () => {
                         setVolumeKegiatan(e.target.value);
                         clearError('volumeKegiatan');
                       }}
-                      placeholder="Contoh: Panjang 250 m x Lebar 1,2 m"
-                      className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none focus:ring-2 ${
-                        fieldErrors.volumeKegiatan
-                          ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500'
-                          : 'border-slate-300 focus:ring-emerald-600'
-                      }`}
+                      placeholder="Contoh: 150 meter / 5 titik LPJU / 1 unit (boleh dikosongkan)"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
-                    {fieldErrors.volumeKegiatan && (
-                      <p className="mt-1 text-xs font-semibold text-rose-600 flex items-center gap-1">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                        <span>{fieldErrors.volumeKegiatan}</span>
-                      </p>
-                    )}
                   </div>
 
                   <div>
@@ -1103,7 +1087,8 @@ export const MusrenbangWargaSection: React.FC = () => {
                       htmlFor="mrb-manfaat"
                       className="block text-xs font-bold text-slate-700 mb-1.5"
                     >
-                      7. Perkiraan Penerima Manfaat <span className="text-rose-600">*</span>
+                      7. Perkiraan Penerima Manfaat{' '}
+                      <span className="text-slate-400 font-normal">(Opsional)</span>
                     </label>
                     <input
                       id="mrb-manfaat"
@@ -1113,19 +1098,9 @@ export const MusrenbangWargaSection: React.FC = () => {
                         setPenerimaManfaat(e.target.value);
                         clearError('penerimaManfaat');
                       }}
-                      placeholder="Contoh: 140 KK / ± 520 Jiwa"
-                      className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none focus:ring-2 ${
-                        fieldErrors.penerimaManfaat
-                          ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500'
-                          : 'border-slate-300 focus:ring-emerald-600'
-                      }`}
+                      placeholder="Contoh: ±120 KK / seluruh warga Lingkungan XIV (boleh dikosongkan)"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
-                    {fieldErrors.penerimaManfaat && (
-                      <p className="mt-1 text-xs font-semibold text-rose-600 flex items-center gap-1">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                        <span>{fieldErrors.penerimaManfaat}</span>
-                      </p>
-                    )}
                   </div>
                 </div>
 
@@ -1596,9 +1571,9 @@ export const MusrenbangWargaSection: React.FC = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                       <div className="space-y-2">
                         <div>
-                          <span className="text-slate-500 block">Pengusul &amp; Unsur</span>
+                          <span className="text-slate-500 block">Unsur Pengusul</span>
                           <span className="font-semibold text-slate-800">
-                            {maskName(item.namaPengusul)} · {unsurTampil}
+                            {unsurTampil}
                           </span>
                         </div>
                         <div>
@@ -1634,13 +1609,13 @@ export const MusrenbangWargaSection: React.FC = () => {
                           <div>
                             <span className="text-slate-400 block">Volume / Ukuran</span>
                             <span className="font-semibold text-slate-800">
-                              {item.volumeKegiatan}
+                              {item.volumeKegiatan?.trim() || '-'}
                             </span>
                           </div>
                           <div>
                             <span className="text-slate-400 block">Penerima Manfaat</span>
                             <span className="font-semibold text-slate-800">
-                              {item.penerimaManfaat}
+                              {item.penerimaManfaat?.trim() || '-'}
                             </span>
                           </div>
                         </div>

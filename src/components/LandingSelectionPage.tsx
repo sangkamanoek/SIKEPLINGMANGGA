@@ -16,7 +16,7 @@ import {
   CheckCircle2,
   Download,
   Lock,
-  Sparkles,
+  Landmark,
 } from 'lucide-react';
 import { APP_LOGO_LOCAL, APP_LOGO_FALLBACK } from '../constants/branding';
 
@@ -265,7 +265,7 @@ export const LandingSelectionPage: React.FC<LandingSelectionPageProps> = ({
                   {isMusrenbangLocked ? (
                     <Lock className="w-6 h-6" />
                   ) : (
-                    <Sparkles className="w-6 h-6" />
+                    <Landmark className="w-6 h-6" />
                   )}
                 </div>
                 <span
@@ -282,7 +282,7 @@ export const LandingSelectionPage: React.FC<LandingSelectionPageProps> = ({
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-3 h-3 shrink-0" />
+                      <Landmark className="w-3 h-3 shrink-0" />
                       <span>Menu Khusus · Terbuka</span>
                     </>
                   )}

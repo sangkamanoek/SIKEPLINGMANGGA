@@ -529,7 +529,7 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
     // SAFETY CHECK: If local data is completely empty (0 reports and 0 family),
     // automatically PULL from Firestore instead of pushing zeros to prevent data loss!
     if (reports.length === 0 && family.length === 0) {
-      onProgress?.('Perangkat ini mendeteksi 0 data lokal. Sistem otomatis mengambil (Pull) data dari Cloud Firestore...');
+      onProgress?.('Memuat data...');
       try {
         const cloudReports = await fetchReportsFromFirestore();
         if (cloudReports && cloudReports.length > 0) {
@@ -552,7 +552,7 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
     // 1. Sync Reports
     stats.reports.total = reports.length;
     if (reports.length > 0) {
-      onProgress?.(`Menyinkronkan ${reports.length} Laporan Harian ke Firestore...`);
+      onProgress?.('Menyimpan data...');
       for (const item of reports) {
         if (item && item.id) {
           const ok = await saveReportToFirestore(item).catch(() => false);
@@ -567,7 +567,7 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
     // 3. Sync PBB SPPT
     stats.pbb.total = pbb.length;
     if (pbb.length > 0) {
-      onProgress?.(`Menyinkronkan ${pbb.length} Record PBB SPPT ke Firestore...`);
+      onProgress?.('Menyimpan data...');
       for (const item of pbb) {
         if (item && item.id) {
           const year = item.tahunPajak || item.tahun || 2026;
@@ -580,7 +580,7 @@ export async function syncSuperAdminDeviceDataToLiveFirestore(
     // 4. Sync Kunjungan Warga
     stats.visits.total = visits.length;
     if (visits.length > 0) {
-      onProgress?.(`Menyinkronkan ${visits.length} Kunjungan Warga ke Firestore...`);
+      onProgress?.('Menyimpan data...');
       for (const item of visits) {
         if (item) {
           try {

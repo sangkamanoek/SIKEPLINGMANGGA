@@ -470,7 +470,7 @@ export const GaleriKegiatanPanel: React.FC<GaleriKegiatanPanelProps> = ({
       {isLoading ? (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center text-slate-500 text-xs sm:text-sm">
           <Loader2 className="w-6 h-6 animate-spin text-[#059669] mx-auto mb-2" />
-          Memuat dokumentasi kegiatan dari Firestore...
+          Memuat kegiatan terbaru...
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center space-y-3">

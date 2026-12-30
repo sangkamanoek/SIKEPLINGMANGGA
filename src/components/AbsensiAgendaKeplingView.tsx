@@ -3001,7 +3001,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                   <Loader2 className="w-9 h-9 text-amber-600 animate-spin" />
                   <div>
                     <p className="text-sm font-bold text-slate-800">
-                      Memindai data absensi di Firestore...
+                      Memuat data...
                     </p>
                     <p className="text-xs text-slate-500 mt-1">
                       Memeriksa koleksi{' '}

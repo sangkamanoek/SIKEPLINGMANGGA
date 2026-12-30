@@ -15,6 +15,7 @@ import {
   Layers,
   Search,
   Sparkles,
+  Landmark,
   LayoutGrid,
   Clock,
   Plus,
@@ -381,7 +382,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
   const handlePullCloudFromMenu = async () => {
     setConfirmPullCloud(false);
     setIsPullingCloud(true);
-    setPullProgressMsg('Menghubungkan ke Cloud Firestore...');
+    setPullProgressMsg('Memuat data...');
     try {
       const res = await pullAllDataFromFirestore((msg) => setPullProgressMsg(msg));
       if (res.success) {
@@ -1154,7 +1155,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                 ? 'Penerimaan warga sedang dikunci. Kelola rekap usulan, arsip Drive, dan buka kunci bila diperlukan.'
                 : 'Kelola rekap usulan prioritas 2027, tautan Google Sheets, arsip Drive, serta bagikan link formulir ke masyarakat.',
               category: 'laporan',
-              icon: musrenbangLock.isLocked ? Lock : Sparkles,
+              icon: musrenbangLock.isLocked ? Lock : Landmark,
               iconBg: musrenbangLock.isLocked ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700',
               badge: musrenbangLock.isLocked ? 'Dikunci' : 'Terbuka',
               badgeColor: musrenbangLock.isLocked ? 'text-rose-700' : 'text-amber-700',
@@ -2412,7 +2413,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                   musrenbangLock.isLocked ? 'bg-rose-600' : 'bg-amber-600'
                 }`}
               >
-                {musrenbangLock.isLocked ? <Lock className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+                {musrenbangLock.isLocked ? <Lock className="w-5 h-5" /> : <Landmark className="w-5 h-5" />}
               </div>
               <div className="min-w-0">
                 <span className="text-[10px] font-black text-amber-900 uppercase block tracking-wider">
@@ -2449,7 +2450,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                 musrenbangLock.isLocked ? 'bg-rose-600' : 'bg-amber-600'
               }`}
             >
-              {musrenbangLock.isLocked ? <Lock className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />}
+              {musrenbangLock.isLocked ? <Lock className="w-6 h-6" /> : <Landmark className="w-6 h-6" />}
             </div>
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">

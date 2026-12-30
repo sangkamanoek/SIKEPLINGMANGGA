@@ -3,7 +3,7 @@ import {
   Compass,
   FileText,
   ClipboardList,
-  Sparkles,
+  Landmark,
   Store,
   ShieldCheck,
   Users,
@@ -319,7 +319,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
             'Layanan Warga',
             <>
               {renderNavButton('layanan_warga', 'Surat & Pengaduan', ClipboardList, 'layanan_warga')}
-              {renderNavButton('musrenbang_2027', 'Musrenbang 2027', Sparkles, 'musrenbang_2027')}
+              {renderNavButton('musrenbang_2027', 'Musrenbang 2027', Landmark, 'musrenbang_2027')}
               {renderNavButton('umkm_admin', 'Kelola Portal UMKM', Store, 'umkm_admin')}
               {isSuperAdmin && renderNavButton('galeri_kegiatan', 'Galeri Kegiatan', Camera)}
             </>

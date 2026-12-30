@@ -1954,7 +1954,7 @@ export const FormLaporan: React.FC<FormLaporanProps> = ({
                 {isSaving ? (
                   <>
                     <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                    <span>Menyimpan ke Database...</span>
+                    <span>Menyimpan data...</span>
                   </>
                 ) : (
                   <>

@@ -22,7 +22,7 @@ import {
   Flower2,
   ClipboardList,
   Lock,
-  Sparkles,
+  Landmark,
   Store,
   KeyRound,
   ExternalLink,
@@ -197,7 +197,7 @@ export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
                       }}
                       className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-[#0F766E] flex items-center gap-2 cursor-pointer"
                     >
-                      <Sparkles className="w-4 h-4 text-[#D97706]" />
+                      <Landmark className="w-4 h-4 text-[#D97706]" />
                       <span>Musrenbang 2027</span>
                     </button>
                     <button
@@ -396,7 +396,7 @@ export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
                   activeTab === 'musrenbang_2027' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
                 }`}
               >
-                <Sparkles className="w-4 h-4 text-[#D97706]" />
+                <Landmark className="w-4 h-4 text-[#D97706]" />
                 <span>Musrenbang 2027</span>
               </button>
             </>
@@ -442,7 +442,7 @@ export const TopNavigationBar: React.FC<TopNavigationBarProps> = ({
                   activeTab === 'musrenbang_2027' ? 'bg-teal-50 text-[#0F766E]' : 'text-slate-600 hover:text-[#0F766E]'
                 }`}
               >
-                <Sparkles className="w-4 h-4 text-[#D97706]" />
+                <Landmark className="w-4 h-4 text-[#D97706]" />
                 <span>Musrenbang 2027</span>
               </button>
             </>
