@@ -1724,6 +1724,7 @@ export const PortalPublikWarga: React.FC<PortalPublikWargaProps> = ({
                       <option value="Drainase / Banjir" className="text-slate-900 font-semibold">Drainase / Parit Tersumbat / Banjir</option>
                       <option value="Infrastruktur / Jalan / Lampu" className="text-slate-900 font-semibold">Infrastruktur / Jalan Berlubang / Lampu Padam</option>
                       <option value="Keamanan / Kamtibmas" className="text-slate-900 font-semibold">Keamanan / Ketertiban Umum (Kamtibmas)</option>
+                      <option value="Layanan Aparatur Kelurahan" className="text-slate-900 font-semibold">Layanan Aparatur Kelurahan</option>
                       <option value="Sosial / Lainnya" className="text-slate-900 font-semibold">Sosial / Pelayanan Lainnya</option>
                     </select>
                   </div>

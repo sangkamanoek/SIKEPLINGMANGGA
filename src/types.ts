@@ -840,6 +840,7 @@ export type KategoriAduanWarga =
   | 'Drainase / Banjir'
   | 'Infrastruktur / Jalan / Lampu'
   | 'Keamanan / Kamtibmas'
+  | 'Layanan Aparatur Kelurahan'
   | 'Sosial / Lainnya';
 
 export type StatusAduanWarga =

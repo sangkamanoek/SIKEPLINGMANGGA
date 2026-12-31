@@ -51,6 +51,10 @@ const ADUAN_CATEGORIES: {
     slaLabel: 'Estimasi tindak lanjut (SLA): Respon awal < 12 jam oleh Kasi Trantibum & Kepling.',
   },
   {
+    value: 'Layanan Aparatur Kelurahan',
+    slaLabel: 'Estimasi tindak lanjut (SLA): 1–2 hari kerja ditindaklanjuti langsung oleh Lurah / Sekretaris Kelurahan.',
+  },
+  {
     value: 'Sosial / Lainnya',
     slaLabel: 'Estimasi tindak lanjut (SLA): 2 hari kerja setelah verifikasi laporan oleh kelurahan.',
   },

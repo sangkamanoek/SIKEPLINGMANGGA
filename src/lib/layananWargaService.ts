@@ -854,6 +854,15 @@ export async function deleteAduanWarga(id: string): Promise<void> {
 
 export const KATEGORI_ADUAN_PIMPINAN = 'Layanan Aparatur Kelurahan';
 
+export const KATEGORI_ADUAN_ORDERED = [
+  'Kebersihan / Sampah',
+  'Drainase / Banjir',
+  'Infrastruktur / Jalan / Lampu',
+  'Keamanan / Kamtibmas',
+  'Layanan Aparatur Kelurahan',
+  'Sosial / Lainnya',
+] as const;
+
 /**
  * Cek apakah aduan termasuk kategori tertutup khusus pimpinan
  * ("Layanan Aparatur Kelurahan").
