@@ -359,16 +359,21 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         <div className="grid grid-cols-4 gap-1">
           {MOBILE_BOTTOM_ITEMS.map((item) => {
             const Icon = item.icon;
-            const isActive = currentPath === item.path;
+            const isDisabled = item.path === '/layanan';
+            const isActive = !isDisabled && currentPath === item.path;
             return (
               <button
                 key={item.path}
                 type="button"
-                onClick={() => handleNavClick(item.path)}
-                className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                  isActive
-                    ? 'text-[#0F766E] bg-teal-50/70'
-                    : 'text-[#64748B] hover:text-slate-900'
+                disabled={isDisabled}
+                aria-disabled={isDisabled ? 'true' : undefined}
+                onClick={isDisabled ? undefined : () => handleNavClick(item.path)}
+                className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-semibold transition-colors ${
+                  isDisabled
+                    ? 'opacity-45 text-slate-400 pointer-events-none cursor-not-allowed select-none'
+                    : isActive
+                    ? 'text-[#0F766E] bg-teal-50/70 cursor-pointer'
+                    : 'text-[#64748B] hover:text-slate-900 cursor-pointer'
                 }`}
               >
                 <Icon className="w-5 h-5 shrink-0" />
