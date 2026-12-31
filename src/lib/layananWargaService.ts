@@ -852,40 +852,165 @@ export async function deleteAduanWarga(id: string): Promise<void> {
   }
 }
 
+export const KATEGORI_ADUAN_PIMPINAN = 'Layanan Aparatur Kelurahan';
+
+/**
+ * Cek apakah aduan termasuk kategori tertutup khusus pimpinan
+ * ("Layanan Aparatur Kelurahan").
+ */
+export function isAduanKhususPimpinan(
+  aduanOrKategori?: Partial<AduanWarga> | string | null
+): boolean {
+  const rawKategori =
+    typeof aduanOrKategori === 'string'
+      ? aduanOrKategori
+      : aduanOrKategori?.kategori;
+  if (!rawKategori) return false;
+  const normalized = String(rawKategori).trim().toLowerCase().replace(/\s+/g, ' ');
+  return (
+    normalized === 'layanan aparatur kelurahan' ||
+    normalized.includes('layanan aparatur kelurahan')
+  );
+}
+
+/**
+ * Peran pimpinan yang berhak melihat aduan kategori "Layanan Aparatur Kelurahan":
+ * Lurah (super_admin) dan Sekretaris Kelurahan (sekretaris).
+ */
+export function canRoleViewAduanPimpinan(role?: string | null): boolean {
+  return role === 'super_admin' || role === 'sekretaris';
+}
+
+/**
+ * Normalisasi format lingkungan (angka, string angka, angka Romawi, atau "Lingkungan XIV")
+ * menjadi angka integer 1..24 agar pencocokan wilayah Kepling tidak pernah terlewat.
+ */
+export function normalizeLingkunganNumber(raw?: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isInteger(raw) && raw >= 1 && raw <= 24 ? raw : null;
+  }
+  if (raw === null || raw === undefined) return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+
+  const direct = parseLingkunganNumber(str);
+  if (direct >= 1 && direct <= 24) return direct;
+
+  const stripped = str
+    .replace(/^(?:lingkungan|lingk\.?|lk\.?|kepling)\s*(?:no\.?\s*)?[_-]?/i, '')
+    .trim()
+    .toUpperCase();
+
+  const afterStrip = parseLingkunganNumber(stripped);
+  if (afterStrip >= 1 && afterStrip <= 24) return afterStrip;
+
+  const prefixedMatch = str.match(
+    /(?:lingkungan|lingk\.?|lk\.?|kepling)\s*(?:no\.?\s*)?[_-]?\s*([A-Za-z0-9]+)/i
+  );
+  if (prefixedMatch?.[1]) {
+    const fromPrefix = parseLingkunganNumber(prefixedMatch[1]);
+    if (fromPrefix >= 1 && fromPrefix <= 24) return fromPrefix;
+  }
+
+  const tokens = stripped.split(/[^A-Z0-9]+/).filter(Boolean);
+  if (tokens.length === 1) {
+    const parsed = parseLingkunganNumber(tokens[0]);
+    if (parsed >= 1 && parsed <= 24) return parsed;
+  }
+
+  return null;
+}
+
+export function getAduanLingkunganNumber(
+  aduan?: Partial<AduanWarga> | null
+): number | null {
+  if (!aduan) return null;
+  return (
+    normalizeLingkunganNumber(aduan.nomorLingkungan) ??
+    normalizeLingkunganNumber(aduan.lingkungan)
+  );
+}
+
+export interface AduanViewerAccount {
+  id?: string | null;
+  role?: string | null;
+  nomorLingkungan?: number | string | null;
+  lingkungan?: string | null;
+}
+
+export function getAccountLingkunganNumber(
+  account?: AduanViewerAccount | null
+): number | null {
+  if (!account) return null;
+  return (
+    normalizeLingkunganNumber(account.nomorLingkungan) ??
+    normalizeLingkunganNumber(account.lingkungan) ??
+    normalizeLingkunganNumber(account.id)
+  );
+}
+
+/**
+ * Aturan visibilitas pengaduan berdasarkan peran:
+ * 1. "Layanan Aparatur Kelurahan": HANYA tampil untuk Lurah (super_admin) & Sekretaris Kelurahan.
+ *    Disembunyikan 100% dari Kepala Lingkungan dan peran non-pimpinan lainnya.
+ * 2. 5 kategori lainnya: WAJIB tampil untuk Kepling sesuai wilayah lingkungannya
+ *    (normalisasi angka & Romawi), serta tampil untuk Lurah, Sekretaris Kelurahan, & Kasi terkait.
+ */
+export function canAccountViewAduan(
+  aduan: Partial<AduanWarga> | null | undefined,
+  account?: AduanViewerAccount | null
+): boolean {
+  if (!aduan || !account?.role) return false;
+  const role = account.role;
+
+  if (isAduanKhususPimpinan(aduan)) {
+    return canRoleViewAduanPimpinan(role);
+  }
+
+  if (role === 'kepling') {
+    const accountLing = getAccountLingkunganNumber(account);
+    const aduanLing = getAduanLingkunganNumber(aduan);
+    return accountLing !== null && aduanLing !== null && accountLing === aduanLing;
+  }
+
+  return true;
+}
+
+export function filterAduanForAccount(
+  items: AduanWarga[],
+  account?: AduanViewerAccount | null
+): AduanWarga[] {
+  if (!Array.isArray(items)) return [];
+  return items.filter((item) => canAccountViewAduan(item, account));
+}
+
 export function subscribeAduanWarga(
   onUpdate: (items: AduanWarga[]) => void,
-  filterLingkunganNomor?: number,
-  maxItems: number = 40
+  filterLingkunganNomor?: number | string,
+  maxItems: number = 40,
+  viewerRole?: string
 ): () => void {
   if (!db || isFirestoreQuotaCooldownActive()) {
     onUpdate([]);
     return () => {};
   }
 
+  const normalizedFilterLing = normalizeLingkunganNumber(filterLingkunganNomor);
+  const fetchLimit = normalizedFilterLing ? Math.max(maxItems, 100) : maxItems;
+
   let activeUnsub = () => {};
   let disposed = false;
 
-  const attachListener = (useCompositeSort: boolean) => {
+  const attachListener = (useSort: boolean) => {
     if (disposed) return;
     try {
-      const q = filterLingkunganNomor
-        ? useCompositeSort
-          ? query(
-              collection(db, 'aduan_warga'),
-              where('nomorLingkungan', '==', filterLingkunganNomor),
-              orderBy('createdAt', 'desc'),
-              limit(maxItems)
-            )
-          : query(
-              collection(db, 'aduan_warga'),
-              where('nomorLingkungan', '==', filterLingkunganNomor),
-              limit(maxItems)
-            )
-        : query(
+      const q = useSort
+        ? query(
             collection(db, 'aduan_warga'),
             orderBy('createdAt', 'desc'),
-            limit(maxItems)
-          );
+            limit(fetchLimit)
+          )
+        : query(collection(db, 'aduan_warga'), limit(fetchLimit));
       activeUnsub = onSnapshot(
         q,
         (snapshot) => {
@@ -899,14 +1024,27 @@ export function subscribeAduanWarga(
             (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
           );
 
-          if (filterLingkunganNomor) {
-            onUpdate(sorted.filter((a) => a.nomorLingkungan === filterLingkunganNomor));
+          if (viewerRole) {
+            onUpdate(
+              filterAduanForAccount(sorted, {
+                role: viewerRole,
+                nomorLingkungan: normalizedFilterLing ?? undefined,
+              })
+            );
+          } else if (normalizedFilterLing !== null) {
+            onUpdate(
+              sorted.filter(
+                (a) =>
+                  !isAduanKhususPimpinan(a) &&
+                  getAduanLingkunganNumber(a) === normalizedFilterLing
+              )
+            );
           } else {
             onUpdate(sorted);
           }
         },
         (err) => {
-          if (useCompositeSort && err?.code === 'failed-precondition') {
+          if (useSort && err?.code === 'failed-precondition') {
             attachListener(false);
             return;
           }
@@ -917,7 +1055,7 @@ export function subscribeAduanWarga(
         }
       );
     } catch (e) {
-      if (useCompositeSort) {
+      if (useSort) {
         attachListener(false);
       } else {
         console.warn('[AduanWarga] Subscribe failed:', e);

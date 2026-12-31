@@ -112,6 +112,7 @@ import {
   subscribePermohonanSurat,
   subscribeAduanWarga,
   isAduanActive,
+  filterAduanForAccount,
 } from '../lib/layananWargaService';
 import {
   subscribeUmkmItems,
@@ -209,7 +210,9 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
   });
   const [activeAduanCount, setActiveAduanCount] = useState<number>(() => {
     if (initialAdminKpi) return initialAdminKpi.activeAduanCount;
-    return localAduanList.filter((a) => isAduanActive(a.status)).length;
+    return filterAduanForAccount(localAduanList, activeAccount).filter((a) =>
+      isAduanActive(a.status)
+    ).length;
   });
   const [pendingUmkmCount, setPendingUmkmCount] = useState<number>(
     () => initialAdminKpi?.pendingUmkmCount ?? 0
@@ -302,15 +305,22 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
       setIsSuratKpiReady(true);
       persistKpi();
     });
-    const unsubAduan = subscribeAduanWarga((list) => {
-      if (!isMounted) return;
-      hasLiveAduan = true;
-      const active = list.filter((a) => isAduanActive(a.status)).length;
-      kpiSnapshotRef.current.activeAduanCount = active;
-      setActiveAduanCount(active);
-      setIsAduanKpiReady(true);
-      persistKpi();
-    });
+    const unsubAduan = subscribeAduanWarga(
+      (list) => {
+        if (!isMounted) return;
+        hasLiveAduan = true;
+        const active = filterAduanForAccount(list, activeAccount).filter((a) =>
+          isAduanActive(a.status)
+        ).length;
+        kpiSnapshotRef.current.activeAduanCount = active;
+        setActiveAduanCount(active);
+        setIsAduanKpiReady(true);
+        persistKpi();
+      },
+      undefined,
+      40,
+      activeAccount.role
+    );
     const unsubUmkm = subscribeUmkmItems((items) => {
       if (!isMounted) return;
       hasLiveUmkm = true;

@@ -26,6 +26,9 @@ import {
   subscribePermohonanSurat,
   subscribeAduanWarga,
   normalizeAduanStatus,
+  filterAduanForAccount,
+  getAccountLingkunganNumber,
+  isAduanKhususPimpinan,
 } from '../lib/layananWargaService';
 
 const SEEN_AGENDA_KEY = 'sikepling_alert_seen_agenda_ids_v1';
@@ -65,7 +68,7 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
 
   const userId = currentUser?.id || '';
   const userRole = currentUser?.role || '';
-  const userLingkungan = currentUser?.nomorLingkungan;
+  const userLingkungan = getAccountLingkunganNumber(currentUser) ?? undefined;
   const currentUserRef = useRef<UserAccount | null>(currentUser);
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -83,7 +86,9 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
     const stored = safeGetLocalStorage<string[]>(`${ALERTED_PBB_PINDAH_PREFIX}${userId}`, []);
     alertedPbbIdsRef.current = new Set(Array.isArray(stored) ? stored : []);
     // Clear stale floating alert when switching account
-    setActiveAlert((prev) => (prev?.type === 'pbb_pindah' ? null : prev));
+    setActiveAlert((prev) =>
+      prev?.type === 'pbb_pindah' || prev?.type === 'layanan_warga_aduan' ? null : prev
+    );
   }, [userId]);
 
   const saveAlertedPbbIds = useCallback((uid: string) => {
@@ -373,6 +378,14 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
     const handleAduanList = (items: AduanWarga[]) => {
       if (!Array.isArray(items) || items.length === 0) return;
 
+      const scopedItems = filterAduanForAccount(items, {
+        id: uid,
+        role,
+        nomorLingkungan: noLing,
+        lingkungan: currentUserRef.current?.lingkungan,
+      });
+      if (scopedItems.length === 0) return;
+
       const alertedAduan = new Set(
         safeGetLocalStorage<string[]>(`${ALERTED_ADUAN_PREFIX}${uid}`, [])
       );
@@ -380,12 +393,9 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
       const isIncomingAduan = (a: AduanWarga) =>
         normalizeAduanStatus(a.status) === 'baru' || a.status === 'Diterima';
 
-      const unalerted = items.find((a) => {
+      const unalerted = scopedItems.find((a) => {
         if (!a || alertedAduan.has(a.id)) return false;
-        if (isKepling) {
-          return a.nomorLingkungan === noLing && isIncomingAduan(a);
-        }
-        if (isSupervisor) {
+        if (isKepling || isSupervisor) {
           return isIncomingAduan(a);
         }
         return false;
@@ -398,15 +408,19 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
           JSON.stringify(Array.from(alertedAduan).slice(-100))
         );
 
+        const isKhususPimpinan = isAduanKhususPimpinan(unalerted);
+        const alertTitle = isKhususPimpinan
+          ? 'PENGADUAN KHUSUS PIMPINAN'
+          : 'PENGADUAN WARGA MASUK';
         const subTitle = `Aduan ${unalerted.kategori} • ${unalerted.namaPelapor}`;
         const detail = `Tiket: ${unalerted.id} • ${unalerted.lingkungan}. Mohon segera ditindaklanjuti & unggah foto penyelesaian!`;
 
-        notifyLayananWarga('PENGADUAN WARGA MASUK', subTitle);
+        notifyLayananWarga(alertTitle, subTitle);
 
         setActiveAlert({
           id: `alert_aduan_${unalerted.id}`,
           type: 'layanan_warga_aduan',
-          title: 'PENGADUAN WARGA MASUK',
+          title: alertTitle,
           subTitle,
           detail,
           timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
@@ -416,7 +430,12 @@ export function useAgendaTugasRealtimeAlert(currentUser: UserAccount | null) {
     };
 
     const unsubSurat = subscribePermohonanSurat(handleSuratList, isKepling ? noLing : undefined, 15);
-    const unsubAduan = subscribeAduanWarga(handleAduanList, isKepling ? noLing : undefined, 15);
+    const unsubAduan = subscribeAduanWarga(
+      handleAduanList,
+      isKepling ? noLing : undefined,
+      isKepling ? 40 : 15,
+      role
+    );
 
     return () => {
       if (typeof unsubSurat === 'function') unsubSurat();

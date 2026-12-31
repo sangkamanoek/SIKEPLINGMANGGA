@@ -68,6 +68,11 @@ import {
   deleteAduanWarga,
   getAduanStatusMeta,
   normalizeAduanStatus,
+  canRoleViewAduanPimpinan,
+  filterAduanForAccount,
+  getAccountLingkunganNumber,
+  getAduanLingkunganNumber,
+  isAduanKhususPimpinan,
   DEFAULT_PEJABAT_LURAH,
   PEJABAT_PENANDATANGAN_PRESETS,
   resolvePenandatangan,
@@ -120,7 +125,8 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
 
   const isKepling = activeAccount.role === 'kepling';
   const isSuperAdmin = activeAccount.role === 'super_admin';
-  const keplingLingkunganNomor = activeAccount.nomorLingkungan;
+  const isPimpinanAduan = canRoleViewAduanPimpinan(activeAccount.role);
+  const keplingLingkunganNomor = getAccountLingkunganNumber(activeAccount) ?? undefined;
 
   // Data State
   const [permohonanList, setPermohonanList] = useState<PermohonanSurat[]>([]);
@@ -226,8 +232,10 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
     );
 
     const unsubAduan = subscribeAduanWarga(
-      (items) => setAduanList(items),
-      isKepling ? keplingLingkunganNomor : undefined
+      (items) => setAduanList(filterAduanForAccount(items, activeAccount)),
+      isKepling ? keplingLingkunganNomor : undefined,
+      60,
+      activeAccount.role
     );
 
     const unsubMasterSurat = subscribeMasterJenisSurat((items) => setJenisSuratList(items));
@@ -241,7 +249,7 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
       if (typeof unsubMasterSurat === 'function') unsubMasterSurat();
       if (typeof unsubTemplateMappings === 'function') unsubTemplateMappings();
     };
-  }, [isKepling, keplingLingkunganNomor]);
+  }, [isKepling, keplingLingkunganNomor, activeAccount]);
 
   useEffect(() => {
     setVisibleSuratCount(15);
@@ -276,14 +284,17 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
     });
   }, [permohonanList, isKepling, keplingLingkunganNomor, selectedLingkunganFilter, selectedStatusSurat, searchKeyword]);
 
-  // Aduan status counts (respecting Lingkungan filter)
+  // Daftar aduan tersaring sesuai hak akses peran & normalisasi wilayah lingkungan
+  const visibleAduanList = useMemo(
+    () => filterAduanForAccount(aduanList, activeAccount),
+    [aduanList, activeAccount]
+  );
+
+  // Aduan status counts (respecting role visibility & Lingkungan filter)
   const aduanStatusCounts = useMemo(() => {
-    const scoped = aduanList.filter((item) => {
-      if (isKepling && keplingLingkunganNomor) {
-        return item.nomorLingkungan === keplingLingkunganNomor;
-      }
-      if (selectedLingkunganFilter !== 'all') {
-        return item.nomorLingkungan === selectedLingkunganFilter;
+    const scoped = visibleAduanList.filter((item) => {
+      if (!isKepling && selectedLingkunganFilter !== 'all') {
+        return getAduanLingkunganNumber(item) === selectedLingkunganFilter;
       }
       return true;
     });
@@ -296,15 +307,13 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
       else if (norm === 'selesai') counts.selesai += 1;
     }
     return counts;
-  }, [aduanList, isKepling, keplingLingkunganNomor, selectedLingkunganFilter]);
+  }, [visibleAduanList, isKepling, selectedLingkunganFilter]);
 
   // Filtered Aduan
   const filteredAduan = useMemo(() => {
-    return aduanList.filter((item) => {
-      if (isKepling && keplingLingkunganNomor) {
-        if (item.nomorLingkungan !== keplingLingkunganNomor) return false;
-      } else if (selectedLingkunganFilter !== 'all') {
-        if (item.nomorLingkungan !== selectedLingkunganFilter) return false;
+    return visibleAduanList.filter((item) => {
+      if (!isKepling && selectedLingkunganFilter !== 'all') {
+        if (getAduanLingkunganNumber(item) !== selectedLingkunganFilter) return false;
       }
 
       if (selectedStatusAduan !== 'all') {
@@ -316,16 +325,27 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
         const kw = searchKeyword.toLowerCase();
         const matchPelapor = (item.namaPelapor || '').toLowerCase().includes(kw);
         const matchId = (item.id || '').toLowerCase().includes(kw);
+        const matchKategori = (item.kategori || '').toLowerCase().includes(kw);
         const matchDeskripsi = (item.deskripsi || '').toLowerCase().includes(kw);
         const matchAlamat = (item.alamatLokasi || '').toLowerCase().includes(kw);
         const matchPatokan = (item.patokanLokasi || '').toLowerCase().includes(kw);
         const matchInstansi = (item.instansiTujuan || '').toLowerCase().includes(kw);
-        if (!matchPelapor && !matchId && !matchDeskripsi && !matchAlamat && !matchPatokan && !matchInstansi) return false;
+        if (
+          !matchPelapor &&
+          !matchId &&
+          !matchKategori &&
+          !matchDeskripsi &&
+          !matchAlamat &&
+          !matchPatokan &&
+          !matchInstansi
+        ) {
+          return false;
+        }
       }
 
       return true;
     });
-  }, [aduanList, isKepling, keplingLingkunganNomor, selectedLingkunganFilter, selectedStatusAduan, searchKeyword]);
+  }, [visibleAduanList, isKepling, selectedLingkunganFilter, selectedStatusAduan, searchKeyword]);
 
   // Quick Action Kepling: Validasi Berkas
   const handleValidasiBerkasKepling = async (item: PermohonanSurat) => {
@@ -1655,6 +1675,11 @@ export const DashboardLayananInternal: React.FC<DashboardLayananInternalProps> =
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800">
                         {aduan.lingkungan}
                       </span>
+                      {isPimpinanAduan && isAduanKhususPimpinan(aduan) && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                          Khusus Pimpinan
+                        </span>
+                      )}
                       <span className="font-mono text-xs font-bold text-slate-700">
                         Tiket: {aduan.id}
                       </span>
