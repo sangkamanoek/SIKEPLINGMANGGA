@@ -91,7 +91,7 @@ export type PosyanduSpmKey =
   | 'trantibumlinmas'
   | 'sosial';
 
-export type PosyanduPeriodeLaporan = 'Bulanan' | 'Tahunan' | 'Sewaktu-waktu';
+export type PosyanduPeriodeLaporan = 'Harian' | 'Bulanan' | 'Tahunan' | 'Sewaktu-waktu';
 
 export interface PosyanduSpmBidangData {
   aktif: boolean;
@@ -102,13 +102,21 @@ export interface PosyanduSpmBidangData {
 
 export type PosyanduSpmPelayanan = Record<PosyanduSpmKey, PosyanduSpmBidangData>;
 
+export type PosyanduFormatVersion = '2026_LEGACY' | '2027_ILP_6SPM';
+
 export interface PosyanduReport {
   id: string;
-  pkkLingkunganId: string; // ID of the PKK Lingkungan account
+  pkkLingkunganId: string; // ID of the PKK Lingkungan or Posyandu ILP account
   namaPetugas: string;
   lingkungan: string;
   nomorLingkungan: number;
   tanggal: string; // ISO date YYYY-MM-DD
+  bulan?: string; // YYYY-MM
+  tahun?: number; // Number(tanggal.slice(0, 4))
+  versiFormat?: PosyanduFormatVersion;
+  namaPosyandu?: string; // e.g. "Posyandu Mangga I" - "Posyandu Mangga X" (2027+)
+  unitPosyanduId?: string; // e.g. "posyandu1" - "posyandu10"
+  nomorPosyandu?: number; // 1 - 10
   posyanduNama: string;
   posyanduLokasi: string;
   posyanduJumlahPetugasKader: number | string;
@@ -121,6 +129,7 @@ export interface PosyanduReport {
   posyanduLansia60TahunKeatas: number;
   posyanduJenisLayanan: string[];
   posyanduKeterangan: string;
+  foto?: string[]; // Maksimal 2 foto WebP < 120 KB (format baru >= 2027)
   dokumentasiFoto?: FotoDokumentasi[];
   createdAt: string;
   updatedAt?: string;
@@ -196,7 +205,12 @@ export type UserRole =
   | 'ketua_pkk_kelurahan'
   | 'ketua_pokja'
   | 'ketua_pkk_lingkungan'
-  | 'sekretaris_pkk';
+  | 'sekretaris_pkk'
+  | 'posyandu_ilp';
+
+export const isPosyanduIlpRole = (role: UserRole | string | undefined): boolean => {
+  return role === 'posyandu_ilp';
+};
 
 export const isKelurahanAdmin = (role: UserRole | string): boolean => {
   return (
@@ -278,6 +292,8 @@ export interface UserAccount {
   kelurahan: string; // "Kelurahan Mangga"
   kecamatan: string; // "Kecamatan Medan Tuntungan"
   nomorLingkungan?: number; // 1 - 24, undefined for super admin
+  namaPosyandu?: string; // e.g. "Posyandu Mangga I" - "Posyandu Mangga X"
+  nomorPosyandu?: number; // 1 - 10 for posyandu_ilp accounts
   password: string; // Password / PIN akun
   telepon?: string; // Optional contact number
   nip?: string; // NIP Pejabat ASN

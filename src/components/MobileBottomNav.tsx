@@ -90,7 +90,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     );
   };
 
-  if (isBapenda) {
+  if (isBapenda || activeAccount.role === 'posyandu_ilp') {
     return null;
   }
 

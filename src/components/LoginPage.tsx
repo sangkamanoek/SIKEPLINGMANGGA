@@ -216,7 +216,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               />
               <p className="text-[11px] text-[#64748B] leading-relaxed">
                 {roleTab === 'pkk'
-                  ? 'Gunakan kredensial resmi pengurus atau kader TP PKK Kelurahan Mangga.'
+                  ? 'Gunakan kredensial resmi pengurus TP PKK atau akun Posyandu ILP (posyandu1–posyandu10).'
                   : 'Gunakan kredensial resmi pegawai, Kasi, atau Kepala Lingkungan Kelurahan Mangga.'}
               </p>
             </div>

@@ -24,10 +24,11 @@ import {
   Archive,
   Camera,
   CalendarCheck2,
+  Baby,
   X,
 } from 'lucide-react';
 import { AppTabType } from './MobileBottomNav';
-import { UserAccount, isPkkRole } from '../types';
+import { UserAccount, isPkkRole, isPosyanduIlpRole } from '../types';
 import { BrandLogo } from './BrandLogo';
 import { toRomanLingkungan } from '../lib/civicFormatters';
 import { canAccountAccessTab } from '../lib/rolePermissions';
@@ -171,6 +172,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
   const isKepling = role === 'kepling';
   const isBapenda = role === 'petugas_bapenda';
   const isPkk = isPkkRole(role);
+  const isPosyanduIlp = isPosyanduIlpRole(role);
 
   const [openGroups, setOpenGroups] = useState<Record<SidebarGroupKey, boolean>>({
     utama: true,
@@ -199,7 +201,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
     icon: React.ComponentType<{ className?: string }>,
     badgeKey?: string
   ) => {
-    if (isKepling && !canAccountAccessTab(role, tab)) {
+    if ((isKepling || isPosyanduIlp) && !canAccountAccessTab(role, tab)) {
       return null;
     }
 
@@ -252,7 +254,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
     title: string,
     items: React.ReactNode
   ) => {
-    if (isKepling && !hasVisibleSidebarItems(items)) {
+    if ((isKepling || isPosyanduIlp) && !hasVisibleSidebarItems(items)) {
       return null;
     }
     const isOpen = isCollapsed || openGroups[groupKey];
@@ -280,6 +282,8 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
 
   const roleSubtitle = isSuperAdmin
     ? 'Super Admin'
+    : isPosyanduIlp
+    ? activeAccount.namaPosyandu || activeAccount.lingkungan || 'Posyandu ILP 6 SPM'
     : isKepling
     ? `Kepling Lingk. ${toRomanLingkungan(activeAccount.nomorLingkungan || 1)}`
     : (role || '').replace(/_/g, ' ');
@@ -331,58 +335,70 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
 
       {/* Scrollable Navigation Sections */}
       <SidebarScrollPane isCollapsed={collapsedMode} depKey={openGroupDepKey}>
-        {/* Section A: UTAMA */}
-        {renderGroup(
-          'utama',
-          'Utama',
-          renderNavButton('hub', 'Ringkasan Dashboard', Compass)
-        )}
-
-        {/* Section B: LAYANAN WARGA */}
-        {!isBapenda &&
+        {isPosyanduIlp ? (
           renderGroup(
-            'layanan',
-            'Layanan Warga',
-            <>
-              {renderNavButton('layanan_warga', 'Surat & Pengaduan', ClipboardList, 'layanan_warga')}
-              {renderNavButton('musrenbang_2027', 'Musrenbang 2027', Landmark, 'musrenbang_2027')}
-              {renderNavButton('umkm_admin', 'Kelola Portal UMKM', Store, 'umkm_admin')}
-              {isSuperAdmin && renderNavButton('galeri_kegiatan', 'Galeri Kegiatan', Camera)}
-            </>
-          )}
-
-        {/* Section C: WILAYAH & PROGRAM */}
-        {renderGroup(
-          'wilayah',
-          'Wilayah & Program',
+            'wilayah',
+            'Posyandu ILP 6 SPM',
+            renderNavButton('posyandu_pkk', 'Laporan & Arsip Posyandu', Baby)
+          )
+        ) : (
           <>
-            {isKepling && renderNavButton('form', 'Laporan Harian', FileText)}
-            {isKepling && renderNavButton('lapor_poskamling', 'Lapor Poskamling', Shield)}
-            {isKepling && renderNavButton('izin_kepling', 'Izin / Cuti', CalendarCheck2)}
-            {(isSuperAdmin || isSekretaris || isKasi) &&
-              renderNavButton('monitoring', 'Laporan Kepling', ShieldCheck, 'monitoring')}
-            {isSuperAdmin && renderNavButton('rekap_poskamling', 'Rekap Poskamling', Shield)}
-            {isSuperAdmin && renderNavButton('kelola_izin_kepling', 'Izin Kepling', CalendarCheck2)}
-            {renderNavButton('kunjungan', 'Kunjungan Warga', Users)}
-            {renderNavButton('rekap_pbb', 'Realisasi PBB SPPT', FileSpreadsheet)}
-            {renderNavButton('realisasi_pembangunan', 'Realisasi Pembangunan', Wrench)}
-            {(isSuperAdmin || isSekretaris || isPkk) &&
-              renderNavButton('kegiatan_pkk', 'TP PKK Kelurahan', Flower2)}
-          </>
-        )}
+            {/* Section A: UTAMA */}
+            {renderGroup(
+              'utama',
+              'Utama',
+              renderNavButton('hub', 'Ringkasan Dashboard', Compass)
+            )}
 
-        {/* Section D: ADMINISTRASI */}
-        {renderGroup(
-          'administrasi',
-          'Administrasi',
-          <>
-            {renderNavButton('surat_kedinasan', 'Surat Kedinasan', Mail)}
-            {renderNavButton('agenda', 'Agenda & Posko', Calendar)}
-            {renderNavButton('absensi_kepling', 'Absensi Kepling', UserCheck)}
-            {isKepling
-              ? renderNavButton('capaian', 'Capaian Kinerja', Trophy)
-              : renderNavButton('capaian_admin', 'Capaian Kinerja', Trophy)}
-            {renderNavButton('riwayat', 'Arsip Riwayat', Archive)}
+            {/* Section B: LAYANAN WARGA */}
+            {!isBapenda &&
+              renderGroup(
+                'layanan',
+                'Layanan Warga',
+                <>
+                  {renderNavButton('layanan_warga', 'Surat & Pengaduan', ClipboardList, 'layanan_warga')}
+                  {renderNavButton('musrenbang_2027', 'Musrenbang 2027', Landmark, 'musrenbang_2027')}
+                  {renderNavButton('umkm_admin', 'Kelola Portal UMKM', Store, 'umkm_admin')}
+                  {isSuperAdmin && renderNavButton('galeri_kegiatan', 'Galeri Kegiatan', Camera)}
+                </>
+              )}
+
+            {/* Section C: WILAYAH & PROGRAM */}
+            {renderGroup(
+              'wilayah',
+              'Wilayah & Program',
+              <>
+                {isKepling && renderNavButton('form', 'Laporan Harian', FileText)}
+                {isKepling && renderNavButton('lapor_poskamling', 'Lapor Poskamling', Shield)}
+                {isKepling && renderNavButton('izin_kepling', 'Izin / Cuti', CalendarCheck2)}
+                {(isSuperAdmin || isSekretaris || isKasi) &&
+                  renderNavButton('monitoring', 'Laporan Kepling', ShieldCheck, 'monitoring')}
+                {isSuperAdmin && renderNavButton('rekap_poskamling', 'Rekap Poskamling', Shield)}
+                {isSuperAdmin && renderNavButton('kelola_izin_kepling', 'Izin Kepling', CalendarCheck2)}
+                {renderNavButton('kunjungan', 'Kunjungan Warga', Users)}
+                {renderNavButton('rekap_pbb', 'Realisasi PBB SPPT', FileSpreadsheet)}
+                {renderNavButton('realisasi_pembangunan', 'Realisasi Pembangunan', Wrench)}
+                {(isSuperAdmin || isSekretaris || isPkk) &&
+                  renderNavButton('posyandu_pkk', 'Rekap Posyandu', Baby)}
+                {(isSuperAdmin || isSekretaris || isPkk) &&
+                  renderNavButton('kegiatan_pkk', 'TP PKK Kelurahan', Flower2)}
+              </>
+            )}
+
+            {/* Section D: ADMINISTRASI */}
+            {renderGroup(
+              'administrasi',
+              'Administrasi',
+              <>
+                {renderNavButton('surat_kedinasan', 'Surat Kedinasan', Mail)}
+                {renderNavButton('agenda', 'Agenda & Posko', Calendar)}
+                {renderNavButton('absensi_kepling', 'Absensi Kepling', UserCheck)}
+                {isKepling
+                  ? renderNavButton('capaian', 'Capaian Kinerja', Trophy)
+                  : renderNavButton('capaian_admin', 'Capaian Kinerja', Trophy)}
+                {renderNavButton('riwayat', 'Arsip Riwayat', Archive)}
+              </>
+            )}
           </>
         )}
       </SidebarScrollPane>

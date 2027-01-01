@@ -38,7 +38,7 @@ const TAB_TITLES: Record<AppTabType, { title: string; subtitle: string }> = {
   realisasi_pembangunan: { title: 'Realisasi Pembangunan', subtitle: 'Progress fisik sarana & prasarana' },
   keuangan_pkk: { title: 'Buku Keuangan PKK', subtitle: 'Administrasi keuangan TP PKK' },
   kegiatan_pkk: { title: 'Kegiatan TP PKK', subtitle: 'Program kerja pokja PKK' },
-  posyandu_pkk: { title: 'Laporan Posyandu', subtitle: 'Kesehatan ibu & anak' },
+  posyandu_pkk: { title: 'Laporan Posyandu', subtitle: 'Rekapitulasi Posyandu & ILP 6 SPM Kelurahan Mangga' },
   dasa_wisma: { title: 'Data Dasa Wisma', subtitle: 'Pendataan kelompok PKK RT/RW' },
   surat_kedinasan: { title: 'Surat Kedinasan', subtitle: 'Arsip persuratan resmi kantor lurah' },
   buku_pkk: { title: '6 Buku Wajib PKK', subtitle: 'Standar administrasi PKK' },

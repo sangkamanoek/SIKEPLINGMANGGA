@@ -224,13 +224,15 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
   }, [initialAccount]);
 
   const [activeTab, setActiveTab] = useState<AppTabType>(() => {
+    const defaultTab: AppTabType =
+      activeAccount?.role === 'posyandu_ilp' ? 'posyandu_pkk' : 'hub';
     try {
       const savedTab = localStorage.getItem(ACTIVE_TAB_STORAGE_KEY) as AppTabType;
       if (savedTab && canAccountAccessTab(activeAccount?.role, savedTab)) {
         return savedTab;
       }
     } catch {}
-    return 'hub';
+    return defaultTab;
   });
 
   // Data States (hanya berjalan setelah petugas login karena komponen ini lazy-loaded & mounted hanya saat isLoggedIn)
@@ -663,9 +665,11 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
   const handleTabChange = useCallback(
     (tab: AppTabType) => {
       if (activeAccount && !canAccountAccessTab(activeAccount.role, tab)) {
+        const fallbackTab: AppTabType =
+          activeAccount.role === 'posyandu_ilp' ? 'posyandu_pkk' : 'hub';
         showToast(getAccessDeniedMessage(activeAccount.role, tab), 'info');
-        setActiveTab('hub');
-        safeSetLocalStorage(ACTIVE_TAB_STORAGE_KEY, 'hub');
+        setActiveTab(fallbackTab);
+        safeSetLocalStorage(ACTIVE_TAB_STORAGE_KEY, fallbackTab);
         return;
       }
       setActiveTab(tab);
@@ -679,9 +683,13 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
   useEffect(() => {
     if (!activeAccount) return;
     if (!canAccountAccessTab(activeAccount.role, activeTab)) {
-      showToast(getAccessDeniedMessage(activeAccount.role, activeTab), 'info');
-      setActiveTab('hub');
-      safeSetLocalStorage(ACTIVE_TAB_STORAGE_KEY, 'hub');
+      const fallbackTab: AppTabType =
+        activeAccount.role === 'posyandu_ilp' ? 'posyandu_pkk' : 'hub';
+      if (activeAccount.role !== 'posyandu_ilp' || activeTab !== 'hub') {
+        showToast(getAccessDeniedMessage(activeAccount.role, activeTab), 'info');
+      }
+      setActiveTab(fallbackTab);
+      safeSetLocalStorage(ACTIVE_TAB_STORAGE_KEY, fallbackTab);
     }
   }, [activeAccount, activeTab, showToast]);
 
@@ -693,7 +701,7 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
         localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, acc.id);
       } catch {}
       setIsAccountModalOpen(false);
-      handleTabChange('hub');
+      handleTabChange(effective.role === 'posyandu_ilp' ? 'posyandu_pkk' : 'hub');
     },
     [handleTabChange]
   );

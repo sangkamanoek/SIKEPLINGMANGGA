@@ -270,6 +270,49 @@ export const KETUA_PKK_LINGKUNGAN_ACCOUNTS: UserAccount[] = Array.from({ length:
   };
 });
 
+export const POSYANDU_ILP_UNITS: {
+  id: string;
+  nomor: number;
+  roman: string;
+  username: string;
+  namaPosyandu: string;
+}[] = Array.from({ length: 10 }, (_, i) => {
+  const nomor = i + 1;
+  const roman = ROMAN_NUMERALS[i];
+  const username = `posyandu${nomor}`;
+  return {
+    id: username,
+    nomor,
+    roman,
+    username,
+    namaPosyandu: `Posyandu Mangga ${roman}`,
+  };
+});
+
+export const POSYANDU_ILP_ACCOUNTS: UserAccount[] = POSYANDU_ILP_UNITS.map((unit) => {
+  const padNomor = String(unit.nomor).padStart(2, '0');
+  const romanLower = unit.roman.toLowerCase();
+  return {
+    id: unit.username,
+    aliases: [
+      `posyandu_${unit.nomor}`,
+      `posyandu_${romanLower}`,
+      `posyandu_mangga_${unit.nomor}`,
+      `posyandu_mangga_${romanLower}`,
+    ],
+    role: 'posyandu_ilp',
+    lingkungan: unit.namaPosyandu,
+    namaPosyandu: unit.namaPosyandu,
+    nomorPosyandu: unit.nomor,
+    nama: `Ketua ${unit.namaPosyandu}`,
+    jabatan: `Ketua ${unit.namaPosyandu}`,
+    kelurahan: 'Kelurahan Mangga',
+    kecamatan: 'Kecamatan Medan Tuntungan',
+    password: `posyandu${padNomor}`,
+    legacyPasswords: [`posyandu${unit.nomor}_2027`, `posyandu${unit.nomor}2027`],
+  };
+});
+
 export const ALL_ACCOUNTS: UserAccount[] = [
   SUPER_ADMIN_ACCOUNT,
   SEKRETARIS_ACCOUNT,
@@ -280,6 +323,7 @@ export const ALL_ACCOUNTS: UserAccount[] = [
   ...KETUA_POKJA_ACCOUNTS,
   ...KEPLING_ACCOUNTS,
   ...KETUA_PKK_LINGKUNGAN_ACCOUNTS,
+  ...POSYANDU_ILP_ACCOUNTS,
 ];
 
 export const KEPLING_LIST: KeplingInfo[] = KEPLING_DATA_RESMI.map((k, i) => ({
@@ -696,6 +740,13 @@ export const findAccountByUsername = (username: string): UserAccount | undefined
     return KETUA_PKK_LINGKUNGAN_ACCOUNTS.find((p) => p.nomorLingkungan === num);
   }
 
+  // Handle Posyandu ILP 6 SPM accounts: posyandu1..posyandu10, posyandu_1..posyandu_10
+  const posyanduMatch = q.match(/^posyandu[_\-\s]?(?:mangga[_\-\s]?)?(\d+)$/);
+  if (posyanduMatch) {
+    const num = parseInt(posyanduMatch[1], 10);
+    return POSYANDU_ILP_ACCOUNTS.find((p) => p.nomorPosyandu === num);
+  }
+
   return undefined;
 };
 
@@ -955,6 +1006,108 @@ export const syncProfilesWithServer = async (force = false): Promise<void> => {
   })();
 
   return inFlightProfilesSync;
+};
+
+const POSYANDU_ILP_SEEDED_KEY = 'simangga_posyandu_ilp_accounts_seeded_v1';
+let inFlightPosyanduIlpSeed: Promise<{ createdAccounts: number; createdPasswords: number }> | null = null;
+
+/**
+ * Seeder aman & idempoten untuk 10 akun Posyandu ILP 6 SPM (`posyandu1` s.d. `posyandu10`)
+ * pada koleksi `user_accounts` dan `account_passwords`.
+ * - Menggunakan `getDocs` (tanpa `onSnapshot`) untuk memeriksa dokumen yang sudah ada.
+ * - TIDAK PERNAH menimpa akun maupun kata sandi yang sudah ada di Firestore.
+ * - Tidak mengirim nilai `undefined`.
+ */
+export const ensurePosyanduIlpAccountsSeeded = async (
+  forceCheck = false
+): Promise<{ createdAccounts: number; createdPasswords: number }> => {
+  if (!db || isFirestoreQuotaCooldownActive()) {
+    return { createdAccounts: 0, createdPasswords: 0 };
+  }
+  if (!forceCheck) {
+    try {
+      if (localStorage.getItem(POSYANDU_ILP_SEEDED_KEY) === '1') {
+        return { createdAccounts: 0, createdPasswords: 0 };
+      }
+    } catch {}
+  }
+  if (inFlightPosyanduIlpSeed) return inFlightPosyanduIlpSeed;
+
+  inFlightPosyanduIlpSeed = (async () => {
+    let createdAccounts = 0;
+    let createdPasswords = 0;
+    try {
+      const [accountsSnap, passwordsSnap] = await Promise.all([
+        getDocs(collection(db, 'user_accounts')),
+        getDocs(collection(db, 'account_passwords')),
+      ]);
+
+      const existingAccountIds = new Set<string>();
+      accountsSnap.forEach((docSnap) => {
+        existingAccountIds.add(docSnap.id);
+        const d = docSnap.data() as Record<string, unknown>;
+        if (typeof d?.id === 'string' && d.id) existingAccountIds.add(d.id);
+        if (typeof d?.username === 'string' && d.username) existingAccountIds.add(d.username);
+      });
+
+      const existingPasswordIds = new Set<string>();
+      passwordsSnap.forEach((docSnap) => {
+        existingPasswordIds.add(docSnap.id);
+        const d = docSnap.data() as Record<string, unknown>;
+        if (typeof d?.accountId === 'string' && d.accountId) existingPasswordIds.add(d.accountId);
+      });
+
+      const nowIso = new Date().toISOString();
+
+      for (const acc of POSYANDU_ILP_ACCOUNTS) {
+        if (!existingAccountIds.has(acc.id)) {
+          await setDoc(doc(db, 'user_accounts', acc.id), {
+            id: acc.id,
+            username: acc.id,
+            role: 'posyandu_ilp',
+            namaPosyandu: acc.namaPosyandu || acc.lingkungan,
+            nomorPosyandu: acc.nomorPosyandu || 0,
+            lingkungan: acc.namaPosyandu || acc.lingkungan,
+            nama: acc.nama,
+            jabatan: acc.jabatan,
+            kelurahan: acc.kelurahan,
+            kecamatan: acc.kecamatan,
+            telepon: acc.telepon || '',
+            password: acc.password || '',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+          createdAccounts += 1;
+        }
+
+        if (!existingPasswordIds.has(acc.id)) {
+          await setDoc(doc(db, 'account_passwords', acc.id), {
+            accountId: acc.id,
+            username: acc.id,
+            password: acc.password || '',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+          createdPasswords += 1;
+        }
+      }
+
+      try {
+        localStorage.setItem(POSYANDU_ILP_SEEDED_KEY, '1');
+      } catch {}
+    } catch (err) {
+      if (isQuotaExhaustedError(err)) {
+        markFirestoreQuotaExhausted(err);
+      } else {
+        console.warn('[keplingList] ensurePosyanduIlpAccountsSeeded warning:', err);
+      }
+    } finally {
+      inFlightPosyanduIlpSeed = null;
+    }
+    return { createdAccounts, createdPasswords };
+  })();
+
+  return inFlightPosyanduIlpSeed;
 };
 
 export type { UserAccount };

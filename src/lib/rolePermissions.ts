@@ -45,6 +45,7 @@ const SEKRETARIS_TABS: AppTabType[] = [
   'rekap_pbb',
   'surat_kedinasan',
   'kunjungan',
+  'posyandu_pkk',
   'riwayat',
 ];
 
@@ -108,6 +109,8 @@ const PKK_TABS: AppTabType[] = [
   'buku_pkk',
 ];
 
+const POSYANDU_ILP_TABS: AppTabType[] = ['posyandu_pkk'];
+
 export function getAllowedTabsForRole(role: UserRole | string | undefined): AppTabType[] {
   if (!role) return ['hub'];
   if (role === 'super_admin') return SUPER_ADMIN_TABS;
@@ -117,6 +120,7 @@ export function getAllowedTabsForRole(role: UserRole | string | undefined): AppT
   if (role === 'kasi_trantibum') return KASI_TRANTIBUM_TABS;
   if (role === 'petugas_bapenda') return PETUGAS_BAPENDA_TABS;
   if (role === 'kepling') return KEPLING_TABS;
+  if (role === 'posyandu_ilp') return POSYANDU_ILP_TABS;
   if (isPkkRole(role)) return PKK_TABS;
   return ['hub'];
 }
@@ -168,6 +172,9 @@ export function getAccessDeniedMessage(
   }
   if (role === 'kepling' && tab === 'monitoring') {
     return 'Akses Dibatasi: Halaman Monitoring Laporan 24 Lingkungan khusus untuk Superadmin & Seklur.';
+  }
+  if (role === 'posyandu_ilp') {
+    return 'Akses Dibatasi: Akun Posyandu ILP hanya dapat mengakses Input & Arsip Laporan Posyandu unit sendiri.';
   }
   if (isPkkRole(role || '')) {
     return 'Akses Dibatasi: Halaman ini khusus untuk Aparatur Kelurahan.';
