@@ -73,7 +73,6 @@ import {
   generateMusrenbangItemDocxBlob,
   generateMusrenbangItemPdfBlob,
 } from '../lib/musrenbangDriveService';
-import { SURAT_PRINT_DRIVE_FOLDER_URL } from '../lib/driveService';
 import { triggerBlobDownload } from '../lib/suratDriveArchiveService';
 import {
   googleSignIn,
@@ -577,7 +576,7 @@ export const MusrenbangInternalPanel: React.FC<MusrenbangInternalPanelProps> = (
           </button>
 
           <a
-            href={SURAT_PRINT_DRIVE_FOLDER_URL}
+            href="https://drive.google.com/drive/folders/1Z1cejQi3lrd1WzJEBToKELURVIbrb2bL"
             target="_blank"
             rel="noopener noreferrer"
             className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
