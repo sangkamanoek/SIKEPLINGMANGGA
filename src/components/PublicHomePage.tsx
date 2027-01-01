@@ -236,7 +236,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
               </div>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E]">
-              <span>Buka Portal Kemensos</span>
+              <span>Buka Portal Perlinsos</span>
               <ArrowUpRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
             </span>
           </a>
