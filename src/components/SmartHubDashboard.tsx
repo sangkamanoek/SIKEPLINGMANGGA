@@ -49,6 +49,7 @@ import {
   Megaphone,
   PhoneCall,
   CalendarCheck2,
+  CalendarOff,
 } from 'lucide-react';
 import { saveReportToFirestore } from '../lib/firestoreService';
 import { fetchAllReports } from '../lib/reportsApi';
@@ -2617,7 +2618,13 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div
+                className={
+                  isKepling
+                    ? 'grid grid-cols-1 sm:grid-cols-3 gap-3'
+                    : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3'
+                }
+              >
                 {canAccountAccessTab(activeAccount.role, 'agenda') && (
                   <button
                     type="button"
@@ -2647,6 +2654,24 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                       <h4 className="text-xs font-black text-slate-900 truncate">Jadwal Posko</h4>
                       <p className="text-[11px] text-amber-900 font-semibold truncate">
                         Trantibum, Siaga Banjir &amp; Bersih Sampah Malam
+                      </p>
+                    </div>
+                  </button>
+                )}
+
+                {isKepling && canAccountAccessTab(activeAccount.role, 'izin_kepling') && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('izin_kepling')}
+                    className="p-3.5 rounded-2xl border border-sky-200 bg-sky-50/70 hover:bg-sky-50 text-left transition-all cursor-pointer group flex items-center gap-3"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                      <CalendarOff className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-black text-slate-900 truncate">Izin / Cuti</h4>
+                      <p className="text-[11px] text-sky-900/80 font-medium truncate">
+                        Ajukan cuti &amp; izin keluar wilayah
                       </p>
                     </div>
                   </button>

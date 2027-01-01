@@ -358,7 +358,7 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
           <>
             {isKepling && renderNavButton('form', 'Laporan Harian', FileText)}
             {isKepling && renderNavButton('lapor_poskamling', 'Lapor Poskamling', Shield)}
-            {isKepling && renderNavButton('izin_kepling', 'Ajukan Izin', CalendarCheck2)}
+            {isKepling && renderNavButton('izin_kepling', 'Izin / Cuti', CalendarCheck2)}
             {(isSuperAdmin || isSekretaris || isKasi) &&
               renderNavButton('monitoring', 'Laporan Kepling', ShieldCheck, 'monitoring')}
             {isSuperAdmin && renderNavButton('rekap_poskamling', 'Rekap Poskamling', Shield)}
