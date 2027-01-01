@@ -3,7 +3,7 @@
  * Complies with Google Chrome offline requirements by listening to 'fetch'.
  */
 
-const CACHE_NAME = 'si-mangga-cache-v14';
+const CACHE_NAME = 'si-mangga-cache-v15';
 const ASSETS = [
   '/logo-pemko-terbaru.png',
   '/logo-pemko-96.png',
@@ -45,11 +45,21 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests and exclude Firestore/API/external calls from caching
+  // Only handle GET requests and exclude Firestore/API/dev-server/module calls from SW interception
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.endsWith('.tsx') ||
+    url.pathname.endsWith('.ts') ||
+    event.request.destination === 'script'
+  ) {
+    return;
+  }
 
   const isHtmlNav =
     event.request.mode === 'navigate' ||
@@ -59,9 +69,10 @@ self.addEventListener('fetch', (event) => {
 
   if (isHtmlNav) {
     event.respondWith(
-      fetch(new Request(event.request, { cache: 'no-store' })).catch(() =>
-        caches.match('/index.html')
-      )
+      fetch(new Request(event.request, { cache: 'no-store' })).catch(async () => {
+        const cached = await caches.match('/index.html');
+        return cached || Response.error();
+      })
     );
     return;
   }
@@ -77,6 +88,9 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        return cached || Response.error();
+      })
   );
 });

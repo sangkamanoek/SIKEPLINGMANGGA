@@ -99,7 +99,7 @@ export function buildKontakWaHref(key: KontakPilarKey, item: KontakPilarItem): s
     babinsa:
       'Halo Babinsa Kelurahan Mangga, saya warga ingin menyampaikan informasi kewilayahan/keamanan.',
     bhabinkamtibmas:
-      'Halo Bhabinkamtibmas Kelurahan Mangga, saya warga ingin melaporkan/berkoordinasi terkait kamtibmas.',
+      'Halo Bapak Bhabinkamtibmas Kelurahan Mangga, saya menghubungi melalui Aplikasi SI-MANGGA sebagai warga untuk menyampaikan informasi terkait kamtibmas/keadaan darurat. Terima kasih.',
   };
   const pesan = greetingMap[key] || 'Halo, saya warga Kelurahan Mangga.';
   return `https://wa.me/${normalized}?text=${encodeURIComponent(pesan)}`;

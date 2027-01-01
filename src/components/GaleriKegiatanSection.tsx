@@ -24,6 +24,8 @@ import {
   Copy,
   Check,
   Link2,
+  Clock,
+  Shield,
 } from 'lucide-react';
 import {
   collection,
@@ -61,15 +63,29 @@ import {
   setCachedPublicData,
 } from '../lib/publicCache';
 import { copyTextWithFallback, getPublicBaseUrl } from '../lib/musrenbangService';
+import { formatTanggalIndonesia } from '../lib/formatter';
+import { POSKAMLING_COLLECTION } from '../lib/poskamlingService';
 
 export { formatJudulKegiatan };
 
-type GaleriSource = 'Kelurahan' | 'Pembangunan' | 'Posyandu';
+type GaleriSource = 'Kelurahan' | 'Pembangunan' | 'Posyandu' | 'Poskamling';
 type GaleriFilter = 'Semua' | GaleriSource;
 type GaleriCollectionName =
   | 'kegiatan_kelurahan'
   | 'realisasi_pembangunan'
-  | 'pkk_posyandu_reports';
+  | 'pkk_posyandu_reports'
+  | 'laporan_poskamling';
+
+interface PoskamlingPhotoEntry {
+  docId: string;
+  lingkungan: number;
+  lingkunganLabel: string;
+  namaKepling: string;
+  jamRonda: string;
+  statusKondisi: string;
+  catatan: string;
+  foto: string;
+}
 
 interface GaleriItemNormalized {
   id: string;
@@ -83,11 +99,13 @@ interface GaleriItemNormalized {
   createdAtMs: number;
   keterangan: string;
   lokasi: string;
+  coverPhoto?: string;
   photos: string[];
   jumlahFoto: number;
   fullPhotosLoaded: boolean;
   linkInstagram: string;
   linkPostingan: string;
+  poskamlingEntries?: PoskamlingPhotoEntry[];
 }
 
 interface PublicGaleriApiItem {
@@ -116,11 +134,13 @@ const FILTER_OPTIONS: GaleriFilter[] = [
   'Kelurahan',
   'Pembangunan',
   'Posyandu',
+  'Poskamling',
 ];
 
 const ITEMS_PER_PAGE = 8;
 const PUBLIC_GALLERY_FETCH_LIMIT = 16;
 const PUBLIC_PEMBANGUNAN_FETCH_LIMIT = 50;
+const PUBLIC_POSKAMLING_FETCH_LIMIT = 48;
 const MAX_PUBLIC_PEMBANGUNAN_PHOTOS = 2;
 const PUBLIC_GALLERY_CACHE_TTL_MS = 3 * 60 * 1000;
 const PUBLIC_GALLERY_TIMEOUT_MS = 15000;
@@ -133,6 +153,7 @@ interface PublicGalleryCacheEntry {
   kelurahanItems: GaleriItemNormalized[];
   pembangunanItems: GaleriItemNormalized[];
   posyanduItems: GaleriItemNormalized[];
+  poskamlingItems?: GaleriItemNormalized[];
 }
 
 // Cache memori sinkron di publicCache (0 ms) + IndexedDB persisten lintas reload
@@ -293,6 +314,8 @@ function getSourceBadgeClass(sumber: GaleriSource): string {
       return 'bg-blue-50 text-blue-700 border-blue-200/80';
     case 'Posyandu':
       return 'bg-cyan-50 text-cyan-800 border-cyan-200/80';
+    case 'Poskamling':
+      return 'bg-indigo-50 text-indigo-700 border-indigo-200/80';
   }
 }
 
@@ -304,6 +327,8 @@ function getFilterActiveClass(filter: GaleriFilter): string {
       return 'bg-blue-600 text-white border-blue-600 shadow-xs';
     case 'Posyandu':
       return 'bg-cyan-700 text-white border-cyan-700 shadow-xs';
+    case 'Poskamling':
+      return 'bg-indigo-600 text-white border-indigo-600 shadow-xs';
     default:
       return 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs';
   }
@@ -859,6 +884,132 @@ async function fetchGalleryFromEdgeApi(): Promise<{
   return { kelurahanItems, pembangunanItems, posyanduItems };
 }
 
+function randomizePoskamlingCovers(
+  items: GaleriItemNormalized[]
+): GaleriItemNormalized[] {
+  return items.map((item) => {
+    const pool =
+      item.poskamlingEntries && item.poskamlingEntries.length > 0
+        ? item.poskamlingEntries.map((e) => e.foto).filter(isValidPhotoUrl)
+        : item.photos.filter(isValidPhotoUrl);
+    if (pool.length === 0) return item;
+    const picked = pool[Math.floor(Math.random() * pool.length)] || pool[0];
+    return {
+      ...item,
+      coverPhoto: picked,
+    };
+  });
+}
+
+function groupPoskamlingSnapshotToCards(
+  snap: QuerySnapshot<DocumentData>
+): GaleriItemNormalized[] {
+  const byDate = new Map<
+    string,
+    { entries: PoskamlingPhotoEntry[]; maxWaktuMs: number }
+  >();
+
+  snap.forEach((docSnap) => {
+    const raw = (docSnap.data() || {}) as Record<string, any>;
+    const foto = typeof raw.foto === 'string' ? raw.foto.trim() : '';
+    if (!isValidPhotoUrl(foto)) return;
+
+    const tanggalRaw =
+      typeof raw.tanggal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.tanggal.trim())
+        ? raw.tanggal.trim()
+        : typeof docSnap.id === 'string' && /^\d{4}-\d{2}-\d{2}/.test(docSnap.id)
+        ? docSnap.id.slice(0, 10)
+        : '';
+    if (!tanggalRaw) return;
+
+    const lkNum = Math.max(1, Math.min(24, Math.floor(Number(raw.lingkungan) || 1)));
+    const roman = ROMAN_NUMERALS[lkNum - 1] || String(lkNum);
+    const statusKondisi =
+      raw.statusKondisi === 'Ada Catatan'
+        ? 'Ada Catatan'
+        : 'Terlaksana, Aman & Kondusif';
+
+    const entry: PoskamlingPhotoEntry = {
+      docId: docSnap.id,
+      lingkungan: lkNum,
+      lingkunganLabel: `Lingkungan ${roman}`,
+      namaKepling: typeof raw.namaKepling === 'string' ? raw.namaKepling.trim() : '',
+      jamRonda: typeof raw.jamRonda === 'string' ? raw.jamRonda.trim() : '',
+      statusKondisi,
+      catatan: typeof raw.catatan === 'string' ? raw.catatan.trim() : '',
+      foto,
+    };
+
+    const waktuMs = raw.waktuKirim ? Date.parse(String(raw.waktuKirim)) : 0;
+    const safeWaktuMs = Number.isFinite(waktuMs) ? waktuMs : 0;
+
+    const bucket = byDate.get(tanggalRaw);
+    if (bucket) {
+      // Hindari duplikasi lingkungan pada tanggal yang sama
+      if (!bucket.entries.some((e) => e.lingkungan === entry.lingkungan)) {
+        bucket.entries.push(entry);
+      }
+      if (safeWaktuMs > bucket.maxWaktuMs) {
+        bucket.maxWaktuMs = safeWaktuMs;
+      }
+    } else {
+      byDate.set(tanggalRaw, {
+        entries: [entry],
+        maxWaktuMs: safeWaktuMs,
+      });
+    }
+  });
+
+  const cards: GaleriItemNormalized[] = [];
+  byDate.forEach((group, tanggalIso) => {
+    if (group.entries.length === 0) return;
+    const sortedEntries = [...group.entries].sort(
+      (a, b) => a.lingkungan - b.lingkungan
+    );
+    const randomCover =
+      sortedEntries[Math.floor(Math.random() * sortedEntries.length)]?.foto ||
+      sortedEntries[0].foto;
+
+    const [y, m, d] = tanggalIso.split('-').map(Number);
+    const tsMs =
+      y && m && d ? new Date(y, m - 1, d, 23, 55, 0).getTime() : group.maxWaktuMs;
+
+    cards.push({
+      id: `poskamling_${tanggalIso}`,
+      docId: tanggalIso,
+      collectionName: 'laporan_poskamling',
+      sumber: 'Poskamling',
+      badgeLabel: 'Poskamling',
+      judul: 'Kegiatan Poskamling',
+      tanggal: formatTanggalIndonesia(tanggalIso) || tanggalIso,
+      timestampMs: tsMs,
+      createdAtMs: group.maxWaktuMs || tsMs,
+      keterangan: `${sortedEntries.length} Lingkungan terdokumentasi`,
+      lokasi: `${sortedEntries.length} Lingkungan`,
+      coverPhoto: randomCover,
+      photos: sortedEntries.map((e) => e.foto),
+      jumlahFoto: sortedEntries.length,
+      fullPhotosLoaded: true,
+      linkInstagram: '',
+      linkPostingan: '',
+      poskamlingEntries: sortedEntries,
+    });
+  });
+
+  return sortGalleryNewestFirst(cards);
+}
+
+async function fetchPoskamlingGalleryCards(): Promise<GaleriItemNormalized[]> {
+  if (!db || isFirestoreQuotaCooldownActive()) return [];
+  const snap = await fetchCollectionLatestLimited(
+    POSKAMLING_COLLECTION,
+    'tanggal',
+    'waktuKirim',
+    PUBLIC_POSKAMLING_FETCH_LIMIT
+  );
+  return groupPoskamlingSnapshotToCards(snap);
+}
+
 function sortGalleryNewestFirst(items: GaleriItemNormalized[]): GaleriItemNormalized[] {
   return [...items].sort((a, b) => {
     if (b.timestampMs !== a.timestampMs) return b.timestampMs - a.timestampMs;
@@ -878,11 +1029,15 @@ export const GaleriKegiatanSection: React.FC = () => {
   const [posyanduItems, setPosyanduItems] = useState<GaleriItemNormalized[]>(
     () => initialCache?.posyanduItems ?? []
   );
+  const [poskamlingItems, setPoskamlingItems] = useState<GaleriItemNormalized[]>(
+    () => randomizePoskamlingCovers(initialCache?.poskamlingItems ?? [])
+  );
 
   const hasInitialItems =
     (initialCache?.kelurahanItems?.length ?? 0) +
       (initialCache?.pembangunanItems?.length ?? 0) +
-      (initialCache?.posyanduItems?.length ?? 0) >
+      (initialCache?.posyanduItems?.length ?? 0) +
+      (initialCache?.poskamlingItems?.length ?? 0) >
     0;
   const [isLoading, setIsLoading] = useState<boolean>(() => !hasInitialItems);
   const [loadError, setLoadError] = useState('');
@@ -890,11 +1045,14 @@ export const GaleriKegiatanSection: React.FC = () => {
   const sectionRef = useRef<HTMLElement | null>(null);
   const isMountedRef = useRef(true);
   const requestIdRef = useRef(0);
-  const hasLiveDataRef = useRef<boolean>(Boolean(getFreshGalleryCache()));
+  const hasLiveDataRef = useRef<boolean>(
+    Boolean(getFreshGalleryCache()?.poskamlingItems !== undefined && getFreshGalleryCache())
+  );
   const hasHydratedItemsRef = useRef<boolean>(hasInitialItems);
   const [activeFilter, setActiveFilter] = useState<GaleriFilter>('Semua');
   const [currentPage, setCurrentPage] = useState(1);
   const [lightboxItem, setLightboxItem] = useState<GaleriItemNormalized | null>(null);
+  const [poskamlingZoomIndex, setPoskamlingZoomIndex] = useState<number | null>(null);
   const [isLoadingFullPhotos, setIsLoadingFullPhotos] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -938,10 +1096,11 @@ export const GaleriKegiatanSection: React.FC = () => {
   const loadGalleryData = useCallback(async (forceRefresh: boolean = false) => {
     if (!forceRefresh) {
       const freshMem = getFreshGalleryCache();
-      if (freshMem) {
+      if (freshMem && Array.isArray(freshMem.poskamlingItems)) {
         setKelurahanItems(freshMem.kelurahanItems);
         setPembangunanItems(freshMem.pembangunanItems);
         setPosyanduItems(freshMem.posyanduItems);
+        setPoskamlingItems(randomizePoskamlingCovers(freshMem.poskamlingItems));
         hasHydratedItemsRef.current = true;
         hasLiveDataRef.current = true;
         setLoadError('');
@@ -957,11 +1116,15 @@ export const GaleriKegiatanSection: React.FC = () => {
             const totalCached =
               (idbEntry.kelurahanItems?.length ?? 0) +
               (idbEntry.pembangunanItems?.length ?? 0) +
-              (idbEntry.posyanduItems?.length ?? 0);
+              (idbEntry.posyanduItems?.length ?? 0) +
+              (idbEntry.poskamlingItems?.length ?? 0);
             if (totalCached > 0) {
               setKelurahanItems(idbEntry.kelurahanItems || []);
               setPembangunanItems(idbEntry.pembangunanItems || []);
               setPosyanduItems(idbEntry.posyanduItems || []);
+              if (Array.isArray(idbEntry.poskamlingItems)) {
+                setPoskamlingItems(randomizePoskamlingCovers(idbEntry.poskamlingItems));
+              }
               hasHydratedItemsRef.current = true;
               setLoadError('');
               setIsLoading(false);
@@ -977,16 +1140,23 @@ export const GaleriKegiatanSection: React.FC = () => {
     }
     setLoadError('');
 
-    // 1. Jalur cepat Production Edge Cache Vercel (/api/public-galeri)
+    // 1. Jalur cepat Production Edge Cache Vercel (/api/public-galeri) + Poskamling (getDocs limit 48)
     if (shouldUseEdgeGaleriApi()) {
       try {
-        const edgeData = await fetchGalleryFromEdgeApi();
+        const [edgeData, nextPoskamling] = await Promise.all([
+          fetchGalleryFromEdgeApi(),
+          fetchPoskamlingGalleryCards().catch((err) => {
+            if (isQuotaExhaustedError(err)) markFirestoreQuotaExhausted(err);
+            return [] as GaleriItemNormalized[];
+          }),
+        ]);
         if (!isMountedRef.current || reqId !== requestIdRef.current) return;
         hasLiveDataRef.current = true;
         hasHydratedItemsRef.current = true;
         setKelurahanItems(edgeData.kelurahanItems);
         setPembangunanItems(edgeData.pembangunanItems);
         setPosyanduItems(edgeData.posyanduItems);
+        setPoskamlingItems(nextPoskamling);
         setLoadError('');
         setIsLoading(false);
         saveGalleryCache({
@@ -994,6 +1164,7 @@ export const GaleriKegiatanSection: React.FC = () => {
           kelurahanItems: edgeData.kelurahanItems,
           pembangunanItems: edgeData.pembangunanItems,
           posyanduItems: edgeData.posyanduItems,
+          poskamlingItems: nextPoskamling,
         });
         return;
       } catch (edgeErr) {
@@ -1009,7 +1180,7 @@ export const GaleriKegiatanSection: React.FC = () => {
       return;
     }
 
-    const [kelRes, pbRes, posRes] = await Promise.allSettled([
+    const [kelRes, pbRes, posRes, poskamlingRes] = await Promise.allSettled([
       fetchCollectionLatestLimited(
         KEGIATAN_KELURAHAN_COLLECTION,
         'tanggal',
@@ -1028,6 +1199,7 @@ export const GaleriKegiatanSection: React.FC = () => {
         'createdAt',
         PUBLIC_GALLERY_FETCH_LIMIT
       ),
+      fetchPoskamlingGalleryCards(),
     ]);
 
     if (!isMountedRef.current || reqId !== requestIdRef.current) return;
@@ -1079,6 +1251,15 @@ export const GaleriKegiatanSection: React.FC = () => {
       handleErr(posRes.reason, 'pkk_posyandu_reports');
     }
 
+    let nextPoskamling: GaleriItemNormalized[] = [];
+    if (poskamlingRes.status === 'fulfilled') {
+      succeededCount += 1;
+      nextPoskamling = poskamlingRes.value;
+    } else {
+      failedCount += 1;
+      handleErr(poskamlingRes.reason, POSKAMLING_COLLECTION);
+    }
+
     if (succeededCount === 0) {
       if (!hasHydratedItemsRef.current) {
         setLoadError('Koneksi lambat, gagal memuat data');
@@ -1092,6 +1273,7 @@ export const GaleriKegiatanSection: React.FC = () => {
     setKelurahanItems(nextKelurahan);
     setPembangunanItems(nextPembangunan);
     setPosyanduItems(nextPosyandu);
+    setPoskamlingItems(nextPoskamling);
     setLoadError('');
     setIsLoading(false);
 
@@ -1102,6 +1284,7 @@ export const GaleriKegiatanSection: React.FC = () => {
         kelurahanItems: nextKelurahan,
         pembangunanItems: nextPembangunan,
         posyanduItems: nextPosyandu,
+        poskamlingItems: nextPoskamling,
       });
     }
   }, []);
@@ -1116,8 +1299,9 @@ export const GaleriKegiatanSection: React.FC = () => {
         ...kelurahanItems,
         ...pembangunanItems,
         ...posyanduItems,
+        ...poskamlingItems,
       ]),
-    [kelurahanItems, pembangunanItems, posyanduItems]
+    [kelurahanItems, pembangunanItems, posyanduItems, poskamlingItems]
   );
 
   const filterCounts = useMemo<Record<GaleriFilter, number>>(
@@ -1126,12 +1310,14 @@ export const GaleriKegiatanSection: React.FC = () => {
       Kelurahan: kelurahanItems.length,
       Pembangunan: pembangunanItems.length,
       Posyandu: posyanduItems.length,
+      Poskamling: poskamlingItems.length,
     }),
     [
       allItems.length,
       kelurahanItems.length,
       pembangunanItems.length,
       posyanduItems.length,
+      poskamlingItems.length,
     ]
   );
 
@@ -1300,6 +1486,7 @@ export const GaleriKegiatanSection: React.FC = () => {
   const closeLightbox = () => {
     activeLightboxIdRef.current = null;
     setLightboxItem(null);
+    setPoskamlingZoomIndex(null);
     setIsLoadingFullPhotos(false);
     setCopiedLightboxId(null);
   };
@@ -1307,6 +1494,7 @@ export const GaleriKegiatanSection: React.FC = () => {
   const openLightbox = async (item: GaleriItemNormalized) => {
     activeLightboxIdRef.current = item.id;
     setLightboxItem(item);
+    setPoskamlingZoomIndex(null);
     setActivePhotoIndex(0);
 
     const needsFullPhotos =
@@ -1552,8 +1740,9 @@ export const GaleriKegiatanSection: React.FC = () => {
           {/* Grid Responsif Simetris: HP 2 Kolom x 4 Baris | Desktop 4 Kolom x 2 Baris (8 Kartu/Halaman) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {paginatedItems.map((item) => {
-            const coverPhoto = item.photos[0] || '';
+            const coverPhoto = item.coverPhoto || item.photos[0] || '';
             const totalPhotoCount = Math.max(item.jumlahFoto, item.photos.length);
+            const isPoskamlingCard = item.sumber === 'Poskamling';
             const imgFailed = Boolean(brokenImages[item.id]);
 
             return (
@@ -1593,11 +1782,15 @@ export const GaleriKegiatanSection: React.FC = () => {
                     </div>
                   )}
 
-                  {totalPhotoCount > 1 && (
+                  {isPoskamlingCard ? (
+                    <span className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-semibold shadow-sm tabular-nums">
+                      📷 {totalPhotoCount} Lingkungan
+                    </span>
+                  ) : totalPhotoCount > 1 ? (
                     <span className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-semibold shadow-sm tabular-nums">
                       📷 {totalPhotoCount} Foto
                     </span>
-                  )}
+                  ) : null}
                 </div>
 
                 {/* Konten Kartu Kompak */}
@@ -1724,7 +1917,14 @@ export const GaleriKegiatanSection: React.FC = () => {
                 >
                   {lightboxItem.badgeLabel}
                 </span>
-                {Math.max(lightboxPhotos.length, lightboxItem.jumlahFoto) > 1 && (
+                {lightboxItem.sumber === 'Poskamling' && lightboxItem.poskamlingEntries ? (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className="font-semibold text-slate-700 tabular-nums">
+                      {lightboxItem.poskamlingEntries.length} Lingkungan
+                    </span>
+                  </>
+                ) : Math.max(lightboxPhotos.length, lightboxItem.jumlahFoto) > 1 ? (
                   <>
                     <span aria-hidden="true" className="text-slate-300">·</span>
                     <span className="font-semibold text-slate-700 tabular-nums inline-flex items-center gap-1.5">
@@ -1739,7 +1939,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                       )}
                     </span>
                   </>
-                )}
+                ) : null}
               </div>
 
               <button
@@ -1754,6 +1954,173 @@ export const GaleriKegiatanSection: React.FC = () => {
 
             {/* Area Scroll Isi Modal */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              {lightboxItem.sumber === 'Poskamling' &&
+              lightboxItem.poskamlingEntries &&
+              lightboxItem.poskamlingEntries.length > 0 ? (
+                <div className="bg-white">
+                  {poskamlingZoomIndex !== null &&
+                  lightboxItem.poskamlingEntries[poskamlingZoomIndex] ? (
+                    (() => {
+                      const entries = lightboxItem.poskamlingEntries!;
+                      const currentEntry = entries[poskamlingZoomIndex];
+                      return (
+                        <div>
+                          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setPoskamlingZoomIndex(null)}
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F766E] hover:underline cursor-pointer"
+                            >
+                              <ChevronLeft className="w-4 h-4" />
+                              <span>Kembali ke Semua Lingkungan ({entries.length})</span>
+                            </button>
+                            <span className="text-xs font-bold text-slate-700 tabular-nums">
+                              {poskamlingZoomIndex + 1} / {entries.length}
+                            </span>
+                          </div>
+                          <div className="relative flex items-center justify-center bg-slate-900/95 p-2 sm:p-3">
+                            <img
+                              src={currentEntry.foto}
+                              alt={`Kegiatan Poskamling ${currentEntry.lingkunganLabel}`}
+                              className="object-contain max-h-[60dvh] w-full mx-auto select-none"
+                            />
+                            {entries.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPoskamlingZoomIndex(
+                                      (poskamlingZoomIndex - 1 + entries.length) %
+                                        entries.length
+                                    )
+                                  }
+                                  aria-label="Lingkungan sebelumnya"
+                                  className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 min-h-[42px] min-w-[42px] rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center cursor-pointer transition-colors shadow-lg"
+                                >
+                                  <ChevronLeft className="w-5 h-5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPoskamlingZoomIndex(
+                                      (poskamlingZoomIndex + 1) % entries.length
+                                    )
+                                  }
+                                  aria-label="Lingkungan berikutnya"
+                                  className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 min-h-[42px] min-w-[42px] rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center cursor-pointer transition-colors shadow-lg"
+                                >
+                                  <ChevronRight className="w-5 h-5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                          <div className="p-4 sm:p-5 space-y-2 border-t border-slate-100">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h4 className="font-display text-base font-bold text-slate-900">
+                                {currentEntry.lingkunganLabel}
+                              </h4>
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                  currentEntry.statusKondisi === 'Ada Catatan'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}
+                              >
+                                {currentEntry.statusKondisi}
+                              </span>
+                            </div>
+                            {currentEntry.jamRonda && (
+                              <p className="text-xs text-slate-600 inline-flex items-center gap-1.5">
+                                <Clock className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                                <span>Jam Ronda: {currentEntry.jamRonda}</span>
+                              </p>
+                            )}
+                            {currentEntry.catatan && (
+                              <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
+                                {currentEntry.catatan}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <div className="p-4 sm:p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div className="space-y-0.5">
+                          <h3 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] leading-snug inline-flex items-center gap-2">
+                            <Shield className="w-5 h-5 text-indigo-600 shrink-0" />
+                            <span>{lightboxItem.judul}</span>
+                          </h3>
+                          <p className="text-xs text-slate-500">
+                            {lightboxItem.tanggal} ·{' '}
+                            <strong className="text-slate-700">
+                              {lightboxItem.poskamlingEntries.length} Lingkungan
+                            </strong>{' '}
+                            terdokumentasi
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        {lightboxItem.poskamlingEntries.map((entry, idx) => (
+                          <div
+                            key={entry.docId || `${entry.lingkungan}-${idx}`}
+                            className="rounded-xl border border-slate-200/90 bg-white overflow-hidden shadow-2xs flex flex-col"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setPoskamlingZoomIndex(idx)}
+                              className="relative h-44 w-full bg-slate-100 flex items-center justify-center overflow-hidden cursor-pointer group"
+                              title={`Perbesar foto ${entry.lingkunganLabel}`}
+                            >
+                              <img
+                                src={entry.foto}
+                                alt={`Poskamling ${entry.lingkunganLabel}`}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform"
+                              />
+                            </button>
+                            <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
+                              <div className="space-y-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="text-xs font-extrabold text-slate-900">
+                                    {entry.lingkunganLabel}
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border leading-tight ${
+                                      entry.statusKondisi === 'Ada Catatan'
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    }`}
+                                  >
+                                    {entry.statusKondisi}
+                                  </span>
+                                </div>
+
+                                {entry.jamRonda && (
+                                  <p className="text-[11px] text-slate-600 inline-flex items-center gap-1">
+                                    <Clock className="w-3 h-3 text-[#0F766E] shrink-0" />
+                                    <span>Jam Ronda: {entry.jamRonda}</span>
+                                  </p>
+                                )}
+
+                                {entry.catatan && (
+                                  <p className="text-[11px] text-slate-500 line-clamp-2 italic">
+                                    &ldquo;{entry.catatan}&rdquo;
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
               {/* Foto Besar Aktif + Tombol Navigasi Panah */}
               {lightboxPhotos.length === 0 && isLoadingFullPhotos ? (
                 <div className="bg-slate-900/95 h-56 sm:h-72 flex flex-col items-center justify-center gap-2 text-slate-300">
@@ -1913,6 +2280,8 @@ export const GaleriKegiatanSection: React.FC = () => {
                   );
                 })()}
               </div>
+                </>
+              )}
             </div>
           </div>
         </div>

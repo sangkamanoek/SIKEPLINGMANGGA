@@ -6,46 +6,47 @@ import { UmkmFocusLayout } from './components/UmkmFocusLayout';
 import { ComponentLoader } from './components/ComponentLoader';
 import { FloatingSocialButtons } from './components/FloatingSocialButtons';
 import { clearInternalCaches } from './lib/publicCache';
+import { lazyWithRetry } from './lib/lazyWithRetry';
 
 // Lazy-loaded Staff Dashboard & Login (warga di Beranda / `/umkm` tidak ikut mengunduh kode Dashboard Petugas)
-const StaffAppShell = React.lazy(() =>
+const StaffAppShell = lazyWithRetry(() =>
   import('./components/StaffAppShell').then((m) => ({ default: m.StaffAppShell }))
 );
-const LoginPage = React.lazy(() =>
+const LoginPage = lazyWithRetry(() =>
   import('./components/LoginPage').then((m) => ({ default: m.LoginPage }))
 );
 
 // Lazy-loaded Public Pages (Formulir Surat, Pengaduan, Musrenbang, UMKM, Lacak)
-const PublicSuratPage = React.lazy(() =>
+const PublicSuratPage = lazyWithRetry(() =>
   import('./components/PublicSuratPage').then((m) => ({ default: m.PublicSuratPage }))
 );
-const PublicPengaduanPage = React.lazy(() =>
+const PublicPengaduanPage = lazyWithRetry(() =>
   import('./components/PublicPengaduanPage').then((m) => ({ default: m.PublicPengaduanPage }))
 );
-const PublicLacakPage = React.lazy(() =>
+const PublicLacakPage = lazyWithRetry(() =>
   import('./components/PublicLacakPage').then((m) => ({ default: m.PublicLacakPage }))
 );
-const MusrenbangPortalPage = React.lazy(() =>
+const MusrenbangPortalPage = lazyWithRetry(() =>
   import('./components/MusrenbangPortalPage').then((m) => ({ default: m.MusrenbangPortalPage }))
 );
-const PublicUmkmPage = React.lazy(() =>
+const PublicUmkmPage = lazyWithRetry(() =>
   import('./components/PublicUmkmPage').then((m) => ({ default: m.PublicUmkmPage }))
 );
-const PublicDaftarUmkmPage = React.lazy(() =>
+const PublicDaftarUmkmPage = lazyWithRetry(() =>
   import('./components/PublicDaftarUmkmPage').then((m) => ({ default: m.PublicDaftarUmkmPage }))
 );
-const KelolaTokoPage = React.lazy(() =>
+const KelolaTokoPage = lazyWithRetry(() =>
   import('./components/KelolaTokoPage').then((m) => ({ default: m.KelolaTokoPage }))
 );
 
 // Lazy-loaded Public Modals
-const PrivacyPolicyModal = React.lazy(() =>
+const PrivacyPolicyModal = lazyWithRetry(() =>
   import('./components/PrivacyPolicyModal').then((m) => ({ default: m.PrivacyPolicyModal }))
 );
-const PanduanSyaratModal = React.lazy(() =>
+const PanduanSyaratModal = lazyWithRetry(() =>
   import('./components/PanduanSyaratModal').then((m) => ({ default: m.PanduanSyaratModal }))
 );
-const PWAInstallModal = React.lazy(() =>
+const PWAInstallModal = lazyWithRetry(() =>
   import('./components/PWAInstallModal').then((m) => ({ default: m.PWAInstallModal }))
 );
 

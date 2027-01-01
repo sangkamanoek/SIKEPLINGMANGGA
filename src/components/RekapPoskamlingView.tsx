@@ -112,7 +112,7 @@ export const RekapPoskamlingView: React.FC<{
   } | null>(null);
   const [manualJamRonda, setManualJamRonda] = useState<string>('');
   const [manualStatusKondisi, setManualStatusKondisi] =
-    useState<StatusKondisiPoskamling>('Aman & Kondusif');
+    useState<StatusKondisiPoskamling>('Terlaksana, Aman & Kondusif');
   const [manualCatatan, setManualCatatan] = useState<string>('');
   const [manualFoto, setManualFoto] = useState<string>('');
   const [manualFotoSizeKb, setManualFotoSizeKb] = useState<number>(0);
@@ -307,7 +307,11 @@ export const RekapPoskamlingView: React.FC<{
         todayItem ? 'Sudah Lapor' : 'Belum Lapor',
         todayItem ? formatWaktuWib(todayItem.waktuKirim) : '-',
         todayItem?.jamRonda || '-',
-        todayItem?.statusKondisi || '-',
+        todayItem
+          ? todayItem.statusKondisi === 'Ada Catatan'
+            ? 'Ada Catatan'
+            : 'Terlaksana, Aman & Kondusif'
+          : '-',
         ...dayCells,
         row.totalHari,
         `${row.persen}%`,
@@ -344,7 +348,7 @@ export const RekapPoskamlingView: React.FC<{
   }) => {
     setManualTarget(row);
     setManualJamRonda('');
-    setManualStatusKondisi('Aman & Kondusif');
+    setManualStatusKondisi('Terlaksana, Aman & Kondusif');
     setManualCatatan('');
     setManualFoto('');
     setManualFotoSizeKb(0);
@@ -372,13 +376,11 @@ export const RekapPoskamlingView: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [manualTarget, isSavingManual]);
 
-  const handleManualPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processManualImageBlob = useCallback(async (fileOrBlob: File | Blob) => {
     setManualError('');
     setIsCompressingManualPhoto(true);
     try {
-      const { dataUrl, sizeKb } = await compressPoskamlingPhotoToWebp(file, 115);
+      const { dataUrl, sizeKb } = await compressPoskamlingPhotoToWebp(fileOrBlob, 119);
       setManualFoto(dataUrl || '');
       setManualFotoSizeKb(sizeKb || 0);
     } catch (err: any) {
@@ -389,6 +391,48 @@ export const RekapPoskamlingView: React.FC<{
         manualFileInputRef.current.value = '';
       }
     }
+  }, []);
+
+  useEffect(() => {
+    if (!manualTarget) return;
+    const onPaste = (e: ClipboardEvent) => {
+      if (isSavingManual || isCompressingManualPhoto) return;
+      const clipboardData = e.clipboardData;
+      if (!clipboardData) return;
+
+      let imageFile: File | null = null;
+      if (clipboardData.items && clipboardData.items.length > 0) {
+        for (let i = 0; i < clipboardData.items.length; i++) {
+          const item = clipboardData.items[i];
+          if (item.type && item.type.startsWith('image/')) {
+            imageFile = item.getAsFile();
+            if (imageFile) break;
+          }
+        }
+      }
+      if (!imageFile && clipboardData.files && clipboardData.files.length > 0) {
+        for (let i = 0; i < clipboardData.files.length; i++) {
+          const f = clipboardData.files[i];
+          if (f.type && f.type.startsWith('image/')) {
+            imageFile = f;
+            break;
+          }
+        }
+      }
+
+      if (imageFile) {
+        e.preventDefault();
+        processManualImageBlob(imageFile);
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [manualTarget, isSavingManual, isCompressingManualPhoto, processManualImageBlob]);
+
+  const handleManualPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processManualImageBlob(file);
   };
 
   const handleRemoveManualPhoto = () => {
@@ -429,7 +473,9 @@ export const RekapPoskamlingView: React.FC<{
     const waktuKirim = new Date().toISOString();
 
     const statusKondisi: StatusKondisiPoskamling =
-      manualStatusKondisi === 'Ada Catatan' ? 'Ada Catatan' : 'Aman & Kondusif';
+      manualStatusKondisi === 'Ada Catatan'
+        ? 'Ada Catatan'
+        : 'Terlaksana, Aman & Kondusif';
 
     const payload = sanitizeFirestorePayload({
       tanggal,
@@ -736,18 +782,20 @@ export const RekapPoskamlingView: React.FC<{
                           className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-col justify-between gap-2.5 transition-all hover:border-emerald-300"
                         >
                           <div className="space-y-1.5">
-                            <div className="flex items-start justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <span className="text-xs font-extrabold text-emerald-900">
                                 {row.lingkunganLabel}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold leading-tight ${
                                   report.statusKondisi === 'Ada Catatan'
                                     ? 'bg-amber-100 text-amber-800 border border-amber-200'
                                     : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                                 }`}
                               >
-                                {report.statusKondisi === 'Ada Catatan' ? 'Ada Catatan' : 'Aman'}
+                                {report.statusKondisi === 'Ada Catatan'
+                                  ? 'Ada Catatan'
+                                  : 'Terlaksana, Aman & Kondusif'}
                               </span>
                             </div>
 
@@ -1133,7 +1181,9 @@ export const RekapPoskamlingView: React.FC<{
                         : 'text-[#059669]'
                     }`}
                   >
-                    {selectedPreview.statusKondisi}
+                    {selectedPreview.statusKondisi === 'Ada Catatan'
+                      ? 'Ada Catatan'
+                      : 'Terlaksana, Aman & Kondusif'}
                   </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
@@ -1257,20 +1307,20 @@ export const RekapPoskamlingView: React.FC<{
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setManualStatusKondisi('Aman & Kondusif')}
-                    className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      manualStatusKondisi === 'Aman & Kondusif'
+                    onClick={() => setManualStatusKondisi('Terlaksana, Aman & Kondusif')}
+                    className={`min-h-[40px] py-1.5 px-2.5 rounded-xl border text-[11.5px] font-bold flex items-center justify-center gap-1.5 text-center leading-tight transition-colors cursor-pointer ${
+                      manualStatusKondisi !== 'Ada Catatan'
                         ? 'border-[#059669] bg-emerald-50 text-[#059669]'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     }`}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Aman &amp; Kondusif</span>
+                    <span>Terlaksana, Aman &amp; Kondusif</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setManualStatusKondisi('Ada Catatan')}
-                    className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    className={`min-h-[40px] py-1.5 px-2.5 rounded-xl border text-[11.5px] font-bold flex items-center justify-center gap-1.5 text-center leading-tight transition-colors cursor-pointer ${
                       manualStatusKondisi === 'Ada Catatan'
                         ? 'border-amber-500 bg-amber-50 text-amber-800'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -1337,16 +1387,18 @@ export const RekapPoskamlingView: React.FC<{
                     <img
                       src={manualFoto}
                       alt="Pratinjau foto poskamling manual"
-                      className="w-14 h-14 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                      className="w-16 h-16 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
                     />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="text-xs font-semibold text-slate-800 truncate">
-                        Foto siap disimpan
-                      </p>
-                      <p className="text-[11px] text-[#059669] font-medium">
-                        Ukuran terkompresi: ~{manualFotoSizeKb} KB
-                      </p>
-                      <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-[#059669] text-[10.5px] font-bold tabular-nums">
+                          Terkompres: {manualFotoSizeKb} KB
+                        </span>
+                        <span className="text-[10.5px] text-slate-500">
+                          {manualFoto.startsWith('data:image/webp') ? 'WebP' : 'JPEG'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
                         <button
                           type="button"
                           onClick={() => manualFileInputRef.current?.click()}
@@ -1372,17 +1424,22 @@ export const RekapPoskamlingView: React.FC<{
                     type="button"
                     onClick={() => manualFileInputRef.current?.click()}
                     disabled={isCompressingManualPhoto || isSavingManual}
-                    className="w-full py-3 px-3 rounded-xl border border-dashed border-slate-300 hover:border-[#059669] hover:bg-emerald-50/40 text-slate-600 flex items-center justify-center gap-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full py-3.5 px-3 rounded-xl border border-dashed border-slate-300 hover:border-[#059669] hover:bg-emerald-50/40 text-slate-600 flex flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {isCompressingManualPhoto ? (
-                      <>
+                      <span className="inline-flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#059669]" />
-                        <span>Mengompres foto ke WebP...</span>
-                      </>
+                        <span>Mengompres foto ke WebP (&lt; 120 KB)...</span>
+                      </span>
                     ) : (
                       <>
-                        <Upload className="w-4 h-4 text-[#059669]" />
-                        <span>Pilih Foto Kegiatan (Boleh Kosong)</span>
+                        <span className="inline-flex items-center gap-1.5 text-slate-700">
+                          <Upload className="w-4 h-4 text-[#059669]" />
+                          <span>Pilih Foto atau Tempel Langsung (Ctrl+V)</span>
+                        </span>
+                        <span className="text-[10.5px] font-normal text-slate-400">
+                          Opsional · Otomatis ubah ukuran &amp; kompres WebP &lt; 120 KB
+                        </span>
                       </>
                     )}
                   </button>

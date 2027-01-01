@@ -67,7 +67,9 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
 
   const [tanggal, setTanggal] = useState<string>(hariIni);
   const [jamRonda, setJamRonda] = useState<string>('');
-  const [statusKondisi, setStatusKondisi] = useState<StatusKondisiPoskamling>('Aman & Kondusif');
+  const [statusKondisi, setStatusKondisi] = useState<StatusKondisiPoskamling>(
+    'Terlaksana, Aman & Kondusif'
+  );
   const [catatan, setCatatan] = useState<string>('');
   const [foto, setFoto] = useState<string>('');
   const [fotoSizeKb, setFotoSizeKb] = useState<number>(0);
@@ -96,13 +98,17 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
         setExistingReport(found);
         if (found) {
           setJamRonda(found.jamRonda || '');
-          setStatusKondisi(found.statusKondisi || 'Aman & Kondusif');
+          setStatusKondisi(
+            found.statusKondisi === 'Ada Catatan'
+              ? 'Ada Catatan'
+              : 'Terlaksana, Aman & Kondusif'
+          );
           setCatatan(found.catatan || '');
           setFoto(found.foto || '');
           setFotoSizeKb(found.foto ? estimateBase64Kb(found.foto) : 0);
         } else {
           setJamRonda('');
-          setStatusKondisi('Aman & Kondusif');
+          setStatusKondisi('Terlaksana, Aman & Kondusif');
           setCatatan('');
           setFoto('');
           setFotoSizeKb(0);
@@ -365,15 +371,15 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={() => setStatusKondisi('Aman & Kondusif')}
-              className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                statusKondisi === 'Aman & Kondusif'
+              onClick={() => setStatusKondisi('Terlaksana, Aman & Kondusif')}
+              className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 text-center leading-tight transition-all cursor-pointer ${
+                statusKondisi !== 'Ada Catatan'
                   ? 'bg-emerald-50 border-[#059669] text-[#059669] shadow-2xs ring-2 ring-emerald-500/15'
                   : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
               }`}
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Aman &amp; Kondusif</span>
+              <span>Terlaksana, Aman &amp; Kondusif</span>
             </button>
 
             <button
@@ -571,7 +577,9 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
                             : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                         }`}
                       >
-                        {item.statusKondisi}
+                        {item.statusKondisi === 'Ada Catatan'
+                          ? 'Ada Catatan'
+                          : 'Terlaksana, Aman & Kondusif'}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-500 mt-0.5 truncate">

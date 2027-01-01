@@ -35,7 +35,7 @@ export const buildPoskamlingDocId = (tanggal: string, nomorLingkungan: number): 
 };
 
 const normalizeStatusKondisi = (val: unknown): StatusKondisiPoskamling => {
-  return val === 'Ada Catatan' ? 'Ada Catatan' : 'Aman & Kondusif';
+  return val === 'Ada Catatan' ? 'Ada Catatan' : 'Terlaksana, Aman & Kondusif';
 };
 
 const normalizeDoc = (id: string, raw: Record<string, any>): LaporanPoskamlingItem => {
@@ -67,23 +67,27 @@ const normalizeDoc = (id: string, raw: Record<string, any>): LaporanPoskamlingIt
 };
 
 /**
- * Estimasi ukuran byte aktual dari Base64 Data URL dalam KB.
+ * Estimasi ukuran Base64 Data URL dalam KB.
  */
 export const estimateBase64Kb = (dataUrl: string): number => {
   if (!dataUrl) return 0;
-  const commaIdx = dataUrl.indexOf(',');
-  const base64Body = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-  return Math.ceil((base64Body.length * 3) / 4 / 1024);
+  return Math.max(1, Math.ceil(dataUrl.length / 1024));
 };
 
 /**
- * Kompres foto ke format Base64 WebP dengan batas ketat < 120 KB
- * menggunakan HTML5 Canvas dan membersihkan memori Canvas secara eksplisit.
+ * Kompres foto (File / Blob dari unggah file maupun paste clipboard) ke Base64 WebP
+ * menggunakan Canvas murni:
+ * - Resize sisi terpanjang maks. 1024 px (jaga rasio)
+ * - Kualitas mulai 0.78, turun bertahap -0.08 (min 0.40) hingga Base64 akhir < 120 KB
+ * - Bila masih >= 120 KB, kecilkan sisi terpanjang ke 800 px (dengan jaring pengaman 640 / 480 px)
+ * - Fallback otomatis ke image/jpeg bila WebP tidak didukung browser
  */
 export async function compressPoskamlingPhotoToWebp(
-  file: File,
-  targetMaxKb = 115
+  file: File | Blob,
+  targetMaxKb = 119
 ): Promise<{ dataUrl: string; sizeKb: number }> {
+  const maxBytes = Math.min(120 * 1024 - 1, Math.max(32, targetMaxKb) * 1024);
+
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Gagal membaca file foto.'));
@@ -106,14 +110,14 @@ export async function compressPoskamlingPhotoToWebp(
         };
 
         try {
-          const dimensionSteps = [960, 800, 640, 520, 420];
-          const qualitySteps = [0.78, 0.65, 0.52, 0.4, 0.3];
+          const dimensionSteps = [1024, 800, 640, 480];
+          const qualitySteps = [0.78, 0.7, 0.62, 0.54, 0.46, 0.4];
           let bestDataUrl = '';
-          let bestSizeKb = Number.POSITIVE_INFINITY;
+          let bestBytes = Number.POSITIVE_INFINITY;
 
           const drawAtDimension = (maxDim: number) => {
-            let width = img.width;
-            let height = img.height;
+            let width = img.naturalWidth || img.width || 1;
+            let height = img.naturalHeight || img.height || 1;
             if (width > maxDim || height > maxDim) {
               if (width >= height) {
                 height = Math.max(1, Math.round((height * maxDim) / width));
@@ -132,10 +136,12 @@ export async function compressPoskamlingPhotoToWebp(
             ctx.drawImage(img, 0, 0, width, height);
           };
 
-          // Cek dukungan WebP pada browser; fallback ke JPEG hanya bila browser tidak mendukung WebP
+          // Cek dukungan WebP pada browser; fallback ke JPEG bila browser tidak mendukung WebP
           drawAtDimension(dimensionSteps[0]);
           const webpProbe = canvas.toDataURL('image/webp', 0.78);
-          const mimeType = webpProbe.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+          const mimeType = webpProbe.startsWith('data:image/webp')
+            ? 'image/webp'
+            : 'image/jpeg';
 
           outer: for (let dIdx = 0; dIdx < dimensionSteps.length; dIdx++) {
             if (dIdx > 0) {
@@ -143,21 +149,24 @@ export async function compressPoskamlingPhotoToWebp(
             }
             for (const q of qualitySteps) {
               const candidate = canvas.toDataURL(mimeType, q);
-              const sizeKb = estimateBase64Kb(candidate);
-              if (sizeKb < bestSizeKb) {
+              const bytes = candidate.length;
+              if (bytes < bestBytes) {
                 bestDataUrl = candidate;
-                bestSizeKb = sizeKb;
+                bestBytes = bytes;
               }
-              if (sizeKb <= targetMaxKb) {
+              if (bytes <= maxBytes) {
                 break outer;
               }
             }
           }
 
           cleanup();
+          const finalSizeKb = Number.isFinite(bestBytes)
+            ? Math.max(1, Math.ceil(bestBytes / 1024))
+            : 0;
           resolve({
             dataUrl: bestDataUrl,
-            sizeKb: Number.isFinite(bestSizeKb) ? bestSizeKb : 0,
+            sizeKb: finalSizeKb,
           });
         } catch (err) {
           cleanup();

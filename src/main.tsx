@@ -5,12 +5,22 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import './index.css';
 
 if (typeof window !== 'undefined') {
+  const host = String(window.location.hostname || '').toLowerCase();
+  const isDevPreviewHost =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.run.app');
+
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker
       .getRegistrations()
       .then((regs) => {
         regs.forEach((reg) => {
-          reg.update().catch(() => {});
+          if (isDevPreviewHost) {
+            reg.unregister().catch(() => {});
+          } else {
+            reg.update().catch(() => {});
+          }
         });
       })
       .catch(() => {});
@@ -20,7 +30,10 @@ if (typeof window !== 'undefined') {
       .keys()
       .then((keys) => {
         keys.forEach((k) => {
-          if (k.startsWith('si-mangga-cache-') && k !== 'si-mangga-cache-v11') {
+          if (
+            k.startsWith('si-mangga-cache-') &&
+            (isDevPreviewHost || k !== 'si-mangga-cache-v15')
+          ) {
             caches.delete(k).catch(() => {});
           }
         });

@@ -1092,7 +1092,10 @@ export interface KegiatanKelurahanItem {
   updatedAt?: string;
 }
 
-export type StatusKondisiPoskamling = 'Aman & Kondusif' | 'Ada Catatan';
+export type StatusKondisiPoskamling =
+  | 'Terlaksana, Aman & Kondusif'
+  | 'Aman & Kondusif'
+  | 'Ada Catatan';
 
 export interface LaporanPoskamlingItem {
   id: string; // Deterministik: YYYY-MM-DD_LK01 .. YYYY-MM-DD_LK24

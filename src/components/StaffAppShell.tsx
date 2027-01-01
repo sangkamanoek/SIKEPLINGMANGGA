@@ -13,121 +13,122 @@ import { AppUpdateToastBanner } from './AppUpdateToastBanner';
 import { StaffSidebar } from './StaffSidebar';
 import { StaffTopHeader } from './StaffTopHeader';
 import { ComponentLoader } from './ComponentLoader';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
 // Dashboard Hub & Staff Modals - Lazy loaded
-const SmartHubDashboard = React.lazy(() =>
+const SmartHubDashboard = lazyWithRetry(() =>
   import('./SmartHubDashboard').then((m) => ({ default: m.SmartHubDashboard }))
 );
-const AccountSelectorModal = React.lazy(() =>
+const AccountSelectorModal = lazyWithRetry(() =>
   import('./AccountSelectorModal').then((m) => ({ default: m.AccountSelectorModal }))
 );
-const UbahPasswordModal = React.lazy(() =>
+const UbahPasswordModal = lazyWithRetry(() =>
   import('./UbahPasswordModal').then((m) => ({ default: m.UbahPasswordModal }))
 );
-const EditProfileModal = React.lazy(() =>
+const EditProfileModal = lazyWithRetry(() =>
   import('./EditProfileModal').then((m) => ({ default: m.EditProfileModal }))
 );
-const AppUpdateModal = React.lazy(() =>
+const AppUpdateModal = lazyWithRetry(() =>
   import('./AppUpdateModal').then((m) => ({ default: m.AppUpdateModal }))
 );
-const PWAInstallModal = React.lazy(() =>
+const PWAInstallModal = lazyWithRetry(() =>
   import('./PWAInstallModal').then((m) => ({ default: m.PWAInstallModal }))
 );
-const NotifikasiSoundSettingsModal = React.lazy(() =>
+const NotifikasiSoundSettingsModal = lazyWithRetry(() =>
   import('./NotifikasiSoundSettingsModal').then((m) => ({ default: m.NotifikasiSoundSettingsModal }))
 );
 
 // Heavy Modals - Lazy loaded
-const PanduanPPTModal = React.lazy(() =>
+const PanduanPPTModal = lazyWithRetry(() =>
   import('./PanduanPPTModal').then((m) => ({ default: m.PanduanPPTModal }))
 );
-const SyncVerificationModal = React.lazy(() =>
+const SyncVerificationModal = lazyWithRetry(() =>
   import('./SyncVerificationModal').then((m) => ({ default: m.SyncVerificationModal }))
 );
-const DetailLaporanModal = React.lazy(() =>
+const DetailLaporanModal = lazyWithRetry(() =>
   import('./DetailLaporanModal').then((m) => ({ default: m.DetailLaporanModal }))
 );
 
 // Heavy Views & Modules - Lazy loaded
-const FormLaporan = React.lazy(() =>
+const FormLaporan = lazyWithRetry(() =>
   import('./FormLaporan').then((m) => ({ default: m.FormLaporan }))
 );
-const MonitoringSuperAdmin = React.lazy(() =>
+const MonitoringSuperAdmin = lazyWithRetry(() =>
   import('./MonitoringSuperAdmin').then((m) => ({ default: m.MonitoringSuperAdmin }))
 );
-const RiwayatLaporan = React.lazy(() =>
+const RiwayatLaporan = lazyWithRetry(() =>
   import('./RiwayatLaporan').then((m) => ({ default: m.RiwayatLaporan }))
 );
-const RekapPbbView = React.lazy(() =>
+const RekapPbbView = lazyWithRetry(() =>
   import('./RekapPbbView').then((m) => ({ default: m.RekapPbbView }))
 );
-const DashboardCapaianKepling = React.lazy(() =>
+const DashboardCapaianKepling = lazyWithRetry(() =>
   import('./DashboardCapaianKepling').then((m) => ({ default: m.DashboardCapaianKepling }))
 );
-const SuratKedinasanView = React.lazy(() =>
+const SuratKedinasanView = lazyWithRetry(() =>
   import('./SuratKedinasanView').then((m) => ({ default: m.SuratKedinasanView }))
 );
-const RealisasiPembangunanView = React.lazy(() =>
+const RealisasiPembangunanView = lazyWithRetry(() =>
   import('./RealisasiPembangunanView').then((m) => ({ default: m.RealisasiPembangunanView }))
 );
-const AgendaKelurahanView = React.lazy(() =>
+const AgendaKelurahanView = lazyWithRetry(() =>
   import('./AgendaKelurahanView').then((m) => ({ default: m.AgendaKelurahanView }))
 );
-const JadwalPoskoView = React.lazy(() =>
+const JadwalPoskoView = lazyWithRetry(() =>
   import('./JadwalPoskoView').then((m) => ({ default: m.JadwalPoskoView }))
 );
-const KegiatanLurahView = React.lazy(() =>
+const KegiatanLurahView = lazyWithRetry(() =>
   import('./KegiatanLurahView').then((m) => ({ default: m.KegiatanLurahView }))
 );
-const AbsensiAgendaKeplingView = React.lazy(() =>
+const AbsensiAgendaKeplingView = lazyWithRetry(() =>
   import('./AbsensiAgendaKeplingView').then((m) => ({ default: m.AbsensiAgendaKeplingView }))
 );
-const KunjunganHarianView = React.lazy(() =>
+const KunjunganHarianView = lazyWithRetry(() =>
   import('./KunjunganHarianView').then((m) => ({ default: m.KunjunganHarianView }))
 );
-const DashboardPbbKasi = React.lazy(() =>
+const DashboardPbbKasi = lazyWithRetry(() =>
   import('./DashboardPbbKasi').then((m) => ({ default: m.DashboardPbbKasi }))
 );
-const DashboardPerlinsosKasi = React.lazy(() =>
+const DashboardPerlinsosKasi = lazyWithRetry(() =>
   import('./DashboardPerlinsosKasi').then((m) => ({ default: m.DashboardPerlinsosKasi }))
 );
-const DashboardTrantibumKasi = React.lazy(() =>
+const DashboardTrantibumKasi = lazyWithRetry(() =>
   import('./DashboardTrantibumKasi').then((m) => ({ default: m.DashboardTrantibumKasi }))
 );
-const PkkHubDashboard = React.lazy(() =>
+const PkkHubDashboard = lazyWithRetry(() =>
   import('./PkkHubDashboard').then((m) => ({ default: m.PkkHubDashboard }))
 );
-const PkkBukuAdministrasiView = React.lazy(() =>
+const PkkBukuAdministrasiView = lazyWithRetry(() =>
   import('./PkkBukuAdministrasiView').then((m) => ({ default: m.PkkBukuAdministrasiView }))
 );
-const PkkKegiatanView = React.lazy(() =>
+const PkkKegiatanView = lazyWithRetry(() =>
   import('./PkkKegiatanView').then((m) => ({ default: m.PkkKegiatanView }))
 );
-const PkkPosyanduView = React.lazy(() =>
+const PkkPosyanduView = lazyWithRetry(() =>
   import('./PkkPosyanduView').then((m) => ({ default: m.PkkPosyanduView }))
 );
-const PkkDasaWismaView = React.lazy(() =>
+const PkkDasaWismaView = lazyWithRetry(() =>
   import('./PkkDasaWismaView').then((m) => ({ default: m.PkkDasaWismaView }))
 );
-const LaporanKeuanganPkkView = React.lazy(() =>
+const LaporanKeuanganPkkView = lazyWithRetry(() =>
   import('./LaporanKeuanganPkkView').then((m) => ({ default: m.LaporanKeuanganPkkView }))
 );
-const DashboardLayananInternal = React.lazy(() =>
+const DashboardLayananInternal = lazyWithRetry(() =>
   import('./DashboardLayananInternal').then((m) => ({ default: m.DashboardLayananInternal }))
 );
-const MusrenbangInternalPanel = React.lazy(() =>
+const MusrenbangInternalPanel = lazyWithRetry(() =>
   import('./MusrenbangInternalPanel').then((m) => ({ default: m.MusrenbangInternalPanel }))
 );
-const UmkmInternalPanel = React.lazy(() =>
+const UmkmInternalPanel = lazyWithRetry(() =>
   import('./UmkmInternalPanel').then((m) => ({ default: m.UmkmInternalPanel }))
 );
-const GaleriKegiatanPanel = React.lazy(() =>
+const GaleriKegiatanPanel = lazyWithRetry(() =>
   import('./GaleriKegiatanPanel').then((m) => ({ default: m.GaleriKegiatanPanel }))
 );
-const FormPoskamlingKepling = React.lazy(() =>
+const FormPoskamlingKepling = lazyWithRetry(() =>
   import('./FormPoskamlingKepling').then((m) => ({ default: m.FormPoskamlingKepling }))
 );
-const RekapPoskamlingView = React.lazy(() =>
+const RekapPoskamlingView = lazyWithRetry(() =>
   import('./RekapPoskamlingView').then((m) => ({ default: m.RekapPoskamlingView }))
 );
 

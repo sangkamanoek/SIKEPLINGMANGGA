@@ -1,36 +1,59 @@
 import React from 'react';
 
+const CHUNK_RELOAD_GUARD_KEY = 'simangga_chunk_reload_at';
+
+function isDynamicImportFetchError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return (
+    msg.includes('failed to fetch dynamically imported module') ||
+    msg.includes('importing a module script failed') ||
+    msg.includes('loading chunk') ||
+    msg.includes('chunkloaderror') ||
+    msg.includes('error loading dynamically imported module')
+  );
+}
+
 /**
- * Enhanced React.lazy with automatic retry mechanism for network resilience.
- * Handles transient module loading failures caused by network drops, dev server
- * restarts, or PWA cache updates.
+ * Wrapper React.lazy dengan retry otomatis saat gagal memuat modul dinamis
+ * (misalnya karena sinyal sesaat terputus atau setelah pembaruan versi aplikasi).
  */
 export function lazyWithRetry<T extends React.ComponentType<any>>(
-  factory: () => Promise<any>,
-  namedExport?: string,
-  retries = 3,
-  interval = 1000
+  importer: () => Promise<{ default: T }>,
+  retries = 2
 ): React.LazyExoticComponent<T> {
-  return React.lazy(() => {
-    return new Promise<{ default: T }>((resolve, reject) => {
-      const attempt = (remaining: number) => {
-        factory()
-          .then((module) => {
-            const comp = namedExport ? module[namedExport] : (module?.default || module);
-            resolve({ default: comp });
-          })
-          .catch((error) => {
-            console.warn(`[lazyWithRetry] Module import failed, retrying (${remaining - 1} left)...`, error);
-            if (remaining <= 1) {
-              reject(error);
-              return;
-            }
-            setTimeout(() => {
-              attempt(remaining - 1);
-            }, interval);
-          });
-      };
-      attempt(retries);
-    });
+  return React.lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await importer();
+      } catch (err) {
+        lastError = err;
+        if (!isDynamicImportFetchError(err)) {
+          throw err;
+        }
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+        }
+      }
+    }
+
+    // Pemulihan otomatis 1 kali via reload jika hash chunk lama sudah tidak tersedia di server
+    if (typeof window !== 'undefined' && isDynamicImportFetchError(lastError)) {
+      try {
+        const lastReloadRaw = sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY);
+        const lastReloadAt = lastReloadRaw ? Number(lastReloadRaw) : 0;
+        const now = Date.now();
+        if (!lastReloadAt || now - lastReloadAt > 15000) {
+          sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(now));
+          window.location.reload();
+          // Tahan promise sementara browser memuat ulang agar ErrorBoundary tidak berkedip
+          return new Promise<{ default: T }>(() => {});
+        }
+      } catch {
+        // Abaikan jika sessionStorage tidak tersedia
+      }
+    }
+
+    throw lastError;
   });
 }
