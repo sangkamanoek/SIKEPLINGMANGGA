@@ -19,6 +19,7 @@ import {
   Store,
 } from 'lucide-react';
 import { UserAccount, isPkkRole } from '../types';
+import { canAccountAccessTab } from '../lib/rolePermissions';
 
 export type AppTabType =
   | 'hub'
@@ -77,6 +78,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const isKasiTrantib = activeAccount.role === 'kasi_trantibum';
   const isBapenda = activeAccount.role === 'petugas_bapenda';
   const isPkk = isPkkRole(activeAccount.role);
+  const canKeplingSee = (tab: AppTabType) => !isKepling || canAccountAccessTab(activeAccount.role, tab);
 
   const renderBadge = (key: string) => {
     const count = unreadCounts?.[key] || 0;
@@ -188,24 +190,26 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     >
       <nav className="flex items-center justify-around max-w-lg mx-auto">
         {/* Tab 1: Beranda / Hub */}
-        <button
-          id="btn-mobile-nav-hub"
-          type="button"
-          onClick={() => onSelectTab('hub')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-            activeTab === 'hub'
-              ? 'text-[#059669] font-bold'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <div className="relative">
-            <Home className={`w-5 h-5 ${activeTab === 'hub' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
-            {isKepling && !hasLaporToday && (
-              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-            )}
-          </div>
-          <span className="text-[10px] mt-0.5 tracking-tight">Beranda</span>
-        </button>
+        {canKeplingSee('hub') && (
+          <button
+            id="btn-mobile-nav-hub"
+            type="button"
+            onClick={() => onSelectTab('hub')}
+            className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
+              activeTab === 'hub'
+                ? 'text-[#059669] font-bold'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <div className="relative">
+              <Home className={`w-5 h-5 ${activeTab === 'hub' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
+              {isKepling && !hasLaporToday && (
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+              )}
+            </div>
+            <span className="text-[10px] mt-0.5 tracking-tight">Beranda</span>
+          </button>
+        )}
 
         {/* 1. SEKSI TATA PEMERINTAHAN NAV BUTTONS */}
         {isKasiPem && (
@@ -450,7 +454,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         {/* 5. SUPER ADMIN & KEPLING (DEFAULT) */}
         {!isKasiPem && !isKasiBang && !isKasiTrantib && !isSeklur && (
           <>
-            {isKepling && (
+            {isKepling && canKeplingSee('kunjungan') && (
               <button
                 id="btn-mobile-nav-kunjungan"
                 type="button"
@@ -489,55 +493,59 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             )}
 
             {/* Center Action Button */}
-            <div className="flex-1 flex justify-center -mt-4">
-              {isAdmin ? (
-                <button
-                  id="btn-mobile-nav-umkm-center"
-                  type="button"
-                  onClick={() => onOpenPublicUmkm?.()}
-                  className="w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white bg-[#059669] hover:bg-[#047857] text-white"
-                  title="Portal UMKM"
-                  aria-label="Portal UMKM"
-                >
-                  <Store className="w-4 h-4 stroke-[2.4]" />
-                  <span className="text-[9px] font-bold leading-none mt-0.5 tracking-tight">UMKM</span>
-                </button>
-              ) : (
-                <button
-                  id="btn-mobile-nav-lapor-center"
-                  type="button"
-                  onClick={() => onSelectTab('form')}
-                  className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white ${
-                    activeTab === 'form'
-                      ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
-                      : 'bg-[#059669] hover:bg-[#047857] text-white'
-                  }`}
-                  title="Formulir Laporan Harian Kepling"
-                >
-                  <Plus className="w-6 h-6 stroke-[3]" />
-                  <span className="sr-only">Lapor</span>
-                </button>
-              )}
-            </div>
-
-            <button
-              id="btn-mobile-nav-pbb"
-              type="button"
-              onClick={() => onSelectTab('rekap_pbb')}
-              className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
-                activeTab === 'rekap_pbb'
-                  ? 'text-[#059669] font-bold'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <div className="relative">
-                <Landmark className={`w-5 h-5 ${activeTab === 'rekap_pbb' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
-                {renderBadge('rekap_pbb')}
+            {(isAdmin || canKeplingSee('form')) && (
+              <div className="flex-1 flex justify-center -mt-4">
+                {isAdmin ? (
+                  <button
+                    id="btn-mobile-nav-umkm-center"
+                    type="button"
+                    onClick={() => onOpenPublicUmkm?.()}
+                    className="w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white bg-[#059669] hover:bg-[#047857] text-white"
+                    title="Portal UMKM"
+                    aria-label="Portal UMKM"
+                  >
+                    <Store className="w-4 h-4 stroke-[2.4]" />
+                    <span className="text-[9px] font-bold leading-none mt-0.5 tracking-tight">UMKM</span>
+                  </button>
+                ) : (
+                  <button
+                    id="btn-mobile-nav-lapor-center"
+                    type="button"
+                    onClick={() => onSelectTab('form')}
+                    className={`w-12 h-12 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer border-2 border-white ${
+                      activeTab === 'form'
+                        ? 'bg-[#047857] text-white ring-2 ring-[#059669] ring-offset-2'
+                        : 'bg-[#059669] hover:bg-[#047857] text-white'
+                    }`}
+                    title="Formulir Laporan Harian Kepling"
+                  >
+                    <Plus className="w-6 h-6 stroke-[3]" />
+                    <span className="sr-only">Lapor</span>
+                  </button>
+                )}
               </div>
-              <span className="text-[10px] mt-0.5 tracking-tight">PBB</span>
-            </button>
+            )}
 
-            {isKepling && (
+            {canKeplingSee('rekap_pbb') && (
+              <button
+                id="btn-mobile-nav-pbb"
+                type="button"
+                onClick={() => onSelectTab('rekap_pbb')}
+                className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer ${
+                  activeTab === 'rekap_pbb'
+                    ? 'text-[#059669] font-bold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <div className="relative">
+                  <Landmark className={`w-5 h-5 ${activeTab === 'rekap_pbb' ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
+                  {renderBadge('rekap_pbb')}
+                </div>
+                <span className="text-[10px] mt-0.5 tracking-tight">PBB</span>
+              </button>
+            )}
+
+            {isKepling && canKeplingSee('capaian') && (
               <button
                 id="btn-mobile-nav-capaian"
                 type="button"

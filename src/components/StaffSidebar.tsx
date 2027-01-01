@@ -30,6 +30,23 @@ import { AppTabType } from './MobileBottomNav';
 import { UserAccount, isPkkRole } from '../types';
 import { BrandLogo } from './BrandLogo';
 import { toRomanLingkungan } from '../lib/civicFormatters';
+import { canAccountAccessTab } from '../lib/rolePermissions';
+
+const hasVisibleSidebarItems = (node: React.ReactNode): boolean => {
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return false;
+  }
+  if (Array.isArray(node)) {
+    return node.some((child) => hasVisibleSidebarItems(child));
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    if (node.type === React.Fragment) {
+      return hasVisibleSidebarItems(node.props.children);
+    }
+    return true;
+  }
+  return Boolean(node);
+};
 
 interface StaffSidebarProps {
   activeTab: AppTabType;
@@ -182,6 +199,10 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
     icon: React.ComponentType<{ className?: string }>,
     badgeKey?: string
   ) => {
+    if (isKepling && !canAccountAccessTab(role, tab)) {
+      return null;
+    }
+
     const Icon = icon;
     const isActive = activeTab === tab;
     const badgeCount = badgeKey ? unreadCounts?.[badgeKey] || 0 : 0;
@@ -231,6 +252,9 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
     title: string,
     items: React.ReactNode
   ) => {
+    if (isKepling && !hasVisibleSidebarItems(items)) {
+      return null;
+    }
     const isOpen = isCollapsed || openGroups[groupKey];
     return (
       <div className="space-y-0.5">
@@ -355,7 +379,9 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
             {renderNavButton('surat_kedinasan', 'Surat Kedinasan', Mail)}
             {renderNavButton('agenda', 'Agenda & Posko', Calendar)}
             {renderNavButton('absensi_kepling', 'Absensi Kepling', UserCheck)}
-            {renderNavButton('capaian_admin', 'Capaian Kinerja', Trophy)}
+            {isKepling
+              ? renderNavButton('capaian', 'Capaian Kinerja', Trophy)
+              : renderNavButton('capaian_admin', 'Capaian Kinerja', Trophy)}
             {renderNavButton('riwayat', 'Arsip Riwayat', Archive)}
           </>
         )}
