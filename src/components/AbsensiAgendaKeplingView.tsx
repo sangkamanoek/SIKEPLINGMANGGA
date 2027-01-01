@@ -69,6 +69,13 @@ import {
 } from '../lib/absensiApelService';
 import { KopSuratResmi } from './KopSuratResmi';
 import { downloadPdfDocument, printOfficialDocument } from '../utils/printHelper';
+import {
+  IzinKeplingAktif,
+  fetchApprovedIzinKepling,
+  getCachedApprovedIzinKepling,
+  getIzinAktifPadaTanggal,
+  getIzinBadgeLabel,
+} from '../lib/izinKeplingHelper';
 
 interface AbsensiAgendaKeplingViewProps {
   currentUser: UserAccount;
@@ -173,6 +180,13 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveErrorDetail, setSaveErrorDetail] = useState<string | null>(null);
 
+  // Data Izin / Cuti / Sakit Kepling berstatus "Disetujui" (read-only cache sekali muat)
+  const [approvedIzinList, setApprovedIzinList] = useState<IzinKeplingAktif[]>(() =>
+    getCachedApprovedIzinKepling()
+  );
+  const [manualApelOverrides, setManualApelOverrides] = useState<Record<string, true>>({});
+  const [manualAgendaOverrides, setManualAgendaOverrides] = useState<Record<string, true>>({});
+
   // Header Aksi dropdown & Pembersihan Foto Absen Lama (Khusus Lurah / super_admin)
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState<boolean>(false);
   const actionsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -244,6 +258,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     if (!isAuthorized) return;
 
     fetchAbsensiApelFromFirestore().then(setApelList).catch(() => {});
+    fetchApprovedIzinKepling().then(setApprovedIzinList).catch(() => {});
     const unsubApel = subscribeAbsensiApelFromFirestore(setApelList);
     const handleApelUpdated = () => setApelList(getLocalAbsensiApelList());
     window.addEventListener('absensi-apel-updated', handleApelUpdated);
@@ -293,6 +308,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     setApelWaktu(existing?.waktuApel || '07.30 - 08.00 WIB');
     setApelLokasi(existing?.lokasi || 'Halaman Kantor Lurah Mangga');
     setHasUnsavedApelChanges(false);
+    setManualApelOverrides({});
   }, [apelDate, savedApelForDate?.updatedAt]);
 
   // Map absensi records by agendaId
@@ -345,11 +361,13 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     if (!activeAgenda) {
       setDraftEntries({});
       setHasUnsavedChanges(false);
+      setManualAgendaOverrides({});
       return;
     }
     const existing = recordsByAgendaId[activeAgenda.id] || null;
     setDraftEntries(buildMergedEntriesForAgenda(existing, 'Hadir'));
     setHasUnsavedChanges(false);
+    setManualAgendaOverrides({});
   }, [activeAgenda?.id, savedRecordForActiveAgenda?.updatedAt]);
 
   const keplingMasterList = useMemo(() => getEffectiveKeplingList(), []);
@@ -366,6 +384,101 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     });
   }, [keplingMasterList, searchKepling]);
 
+  // Helper resolve status efektif (read-only) dengan prioritas Hadir/Terlambat sebelum izin_kepling Disetujui
+  const resolveApelDisplayForKepling = (keplingId: string, nomorLingkungan: number) => {
+    const draftEntry = draftApelEntries[keplingId];
+    const savedEntry = savedApelForDate?.entries?.[keplingId];
+    const izinAktif = getIzinAktifPadaTanggal(approvedIzinList, nomorLingkungan, apelDate);
+
+    if (manualApelOverrides[keplingId]) {
+      const manualStatus: StatusApelPagi = draftEntry?.status || 'Hadir';
+      const showIzinInfo =
+        Boolean(izinAktif) && manualStatus !== 'Hadir' && manualStatus !== 'Terlambat';
+      return {
+        effectiveStatus: manualStatus,
+        izinAktif: showIzinInfo ? izinAktif : null,
+        badgeLabel: showIzinInfo && izinAktif ? getIzinBadgeLabel(izinAktif.jenisIzin) : null,
+        isFromApprovedIzin: false,
+      };
+    }
+
+    if (
+      savedApelForDate &&
+      (savedEntry?.status === 'Hadir' || savedEntry?.status === 'Terlambat')
+    ) {
+      return {
+        effectiveStatus: savedEntry.status,
+        izinAktif: null,
+        badgeLabel: null,
+        isFromApprovedIzin: false,
+      };
+    }
+
+    if (izinAktif) {
+      const badgeLabel = getIzinBadgeLabel(izinAktif.jenisIzin);
+      const effectiveStatus: StatusApelPagi = badgeLabel === 'Sakit' ? 'Sakit' : 'Izin';
+      return {
+        effectiveStatus,
+        izinAktif,
+        badgeLabel,
+        isFromApprovedIzin: true,
+      };
+    }
+
+    return {
+      effectiveStatus: (draftEntry?.status || 'Hadir') as StatusApelPagi,
+      izinAktif: null,
+      badgeLabel: null,
+      isFromApprovedIzin: false,
+    };
+  };
+
+  const resolveAgendaDisplayForKepling = (keplingId: string, nomorLingkungan: number) => {
+    const draftEntry = draftEntries[keplingId];
+    const savedEntry = savedRecordForActiveAgenda?.entries?.[keplingId];
+    const izinAktif = activeAgenda
+      ? getIzinAktifPadaTanggal(approvedIzinList, nomorLingkungan, activeAgenda.tanggalKegiatan)
+      : null;
+
+    if (manualAgendaOverrides[keplingId]) {
+      const manualStatus: StatusKehadiranKepling = draftEntry?.status || 'Hadir';
+      const showIzinInfo = Boolean(izinAktif) && manualStatus !== 'Hadir';
+      return {
+        effectiveStatus: manualStatus,
+        izinAktif: showIzinInfo ? izinAktif : null,
+        badgeLabel: showIzinInfo && izinAktif ? getIzinBadgeLabel(izinAktif.jenisIzin) : null,
+        isFromApprovedIzin: false,
+      };
+    }
+
+    if (savedRecordForActiveAgenda && savedEntry?.status === 'Hadir') {
+      return {
+        effectiveStatus: 'Hadir' as StatusKehadiranKepling,
+        izinAktif: null,
+        badgeLabel: null,
+        isFromApprovedIzin: false,
+      };
+    }
+
+    if (izinAktif) {
+      const badgeLabel = getIzinBadgeLabel(izinAktif.jenisIzin);
+      const effectiveStatus: StatusKehadiranKepling = badgeLabel === 'Sakit' ? 'Sakit' : 'Izin';
+      return {
+        effectiveStatus,
+        izinAktif,
+        badgeLabel,
+        isFromApprovedIzin: true,
+      };
+    }
+
+    return {
+      effectiveStatus: (draftEntry?.status || 'Hadir') as StatusKehadiranKepling,
+      izinAktif: null,
+      badgeLabel: null,
+      isFromApprovedIzin: false,
+    };
+  };
+
   // Live stats for active daily agenda
   const activeDailyStats = useMemo(() => {
     let hadir = 0;
@@ -373,7 +486,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     let sakit = 0;
     let izin = 0;
     keplingMasterList.forEach((k) => {
-      const status = draftEntries[k.keplingId]?.status || 'Hadir';
+      const status = resolveAgendaDisplayForKepling(k.keplingId, k.nomorLingkungan).effectiveStatus;
       if (status === 'Hadir') hadir += 1;
       else if (status === 'Tidak Hadir') tidakHadir += 1;
       else if (status === 'Sakit') sakit += 1;
@@ -382,7 +495,15 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     const total = keplingMasterList.length || 24;
     const pct = total > 0 ? (hadir / total) * 100 : 0;
     return { hadir, tidakHadir, sakit, izin, total, pct };
-  }, [keplingMasterList, draftEntries]);
+  }, [
+    keplingMasterList,
+    draftEntries,
+    approvedIzinList,
+    activeAgenda?.id,
+    activeAgenda?.tanggalKegiatan,
+    savedRecordForActiveAgenda,
+    manualAgendaOverrides,
+  ]);
 
   // Weekly Range & Agendas
   const weekRange = useMemo(
@@ -418,9 +539,46 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
 
   // Aggregate 24-Kepling Recap for Weekly / Monthly
   const buildPeriodRecap = (periodAgendas: AgendaKelurahanItem[]) => {
-    const agendaSummaries = periodAgendas.map((ag) =>
-      computeAttendanceSummaryForAgenda(ag, recordsByAgendaId[ag.id] || null)
-    );
+    const agendaSummaries = periodAgendas.map((ag) => {
+      const rec = recordsByAgendaId[ag.id] || null;
+      if (!rec) {
+        return computeAttendanceSummaryForAgenda(ag, null);
+      }
+      let hadir = 0;
+      let tidakHadir = 0;
+      let sakit = 0;
+      let izin = 0;
+      keplingMasterList.forEach((k) => {
+        const savedSt = rec.entries?.[k.keplingId]?.status;
+        let effectiveSt: StatusKehadiranKepling = savedSt || 'Hadir';
+        if (!savedSt || savedSt === 'Tidak Hadir') {
+          const izinAktif = getIzinAktifPadaTanggal(
+            approvedIzinList,
+            k.nomorLingkungan,
+            ag.tanggalKegiatan
+          );
+          if (izinAktif) {
+            effectiveSt = getIzinBadgeLabel(izinAktif.jenisIzin) === 'Sakit' ? 'Sakit' : 'Izin';
+          }
+        }
+        if (effectiveSt === 'Hadir') hadir += 1;
+        else if (effectiveSt === 'Tidak Hadir') tidakHadir += 1;
+        else if (effectiveSt === 'Sakit') sakit += 1;
+        else if (effectiveSt === 'Izin') izin += 1;
+      });
+      const totalKepling = keplingMasterList.length || 24;
+      return {
+        agenda: ag,
+        record: rec,
+        hasSavedRecord: true,
+        hadir,
+        tidakHadir,
+        sakit,
+        izin,
+        totalKepling,
+        persentaseHadir: totalKepling > 0 ? (hadir / totalKepling) * 100 : 0,
+      };
+    });
     const recordedAgendas = periodAgendas.filter((ag) => Boolean(recordsByAgendaId[ag.id]));
 
     const keplingRecap = keplingMasterList.map((k, idx) => {
@@ -431,7 +589,18 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
 
       recordedAgendas.forEach((ag) => {
         const rec = recordsByAgendaId[ag.id];
-        const st = rec?.entries?.[k.keplingId]?.status || 'Hadir';
+        const savedSt = rec?.entries?.[k.keplingId]?.status;
+        let st: StatusKehadiranKepling = savedSt || 'Hadir';
+        if (!savedSt || savedSt === 'Tidak Hadir') {
+          const izinAktif = getIzinAktifPadaTanggal(
+            approvedIzinList,
+            k.nomorLingkungan,
+            ag.tanggalKegiatan
+          );
+          if (izinAktif) {
+            st = getIzinBadgeLabel(izinAktif.jenisIzin) === 'Sakit' ? 'Sakit' : 'Izin';
+          }
+        }
         if (st === 'Hadir') hadir += 1;
         else if (st === 'Tidak Hadir') tidakHadir += 1;
         else if (st === 'Sakit') sakit += 1;
@@ -484,12 +653,12 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
 
   const weeklyRecap = useMemo(
     () => buildPeriodRecap(weeklyAgendas),
-    [weeklyAgendas, recordsByAgendaId, keplingMasterList]
+    [weeklyAgendas, recordsByAgendaId, keplingMasterList, approvedIzinList]
   );
 
   const monthlyRecap = useMemo(
     () => buildPeriodRecap(monthlyAgendas),
-    [monthlyAgendas, recordsByAgendaId, keplingMasterList]
+    [monthlyAgendas, recordsByAgendaId, keplingMasterList, approvedIzinList]
   );
 
   // Live stats for active daily Apel Pagi
@@ -501,7 +670,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     let alpa = 0;
     let scoreSum = 0;
     keplingMasterList.forEach((k) => {
-      const status = draftApelEntries[k.keplingId]?.status || 'Hadir';
+      const status = resolveApelDisplayForKepling(k.keplingId, k.nomorLingkungan).effectiveStatus;
       if (status === 'Hadir') hadir += 1;
       else if (status === 'Terlambat') terlambat += 1;
       else if (status === 'Izin') izin += 1;
@@ -512,7 +681,14 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     const total = keplingMasterList.length || 24;
     const pct = total > 0 ? (scoreSum / total) * 100 : 0;
     return { hadir, terlambat, izin, sakit, alpa, total, pct };
-  }, [keplingMasterList, draftApelEntries]);
+  }, [
+    keplingMasterList,
+    draftApelEntries,
+    approvedIzinList,
+    apelDate,
+    savedApelForDate,
+    manualApelOverrides,
+  ]);
 
   // Weekly & Monthly Apel Pagi Records
   const weeklyApelRecords = useMemo(() => {
@@ -544,7 +720,17 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
               e.nomorLingkungan === k.nomorLingkungan ||
               e.namaKepling?.trim().toLowerCase() === k.namaKepling.trim().toLowerCase()
           );
-        const st: StatusApelPagi = entry?.status || 'Hadir';
+        let st: StatusApelPagi = entry?.status || 'Hadir';
+        if (!entry || entry.status === 'Alpa') {
+          const izinAktif = getIzinAktifPadaTanggal(
+            approvedIzinList,
+            k.nomorLingkungan,
+            rec.tanggal
+          );
+          if (izinAktif) {
+            st = getIzinBadgeLabel(izinAktif.jenisIzin) === 'Sakit' ? 'Sakit' : 'Izin';
+          }
+        }
         if (st === 'Hadir') hadir += 1;
         else if (st === 'Terlambat') terlambat += 1;
         else if (st === 'Izin') izin += 1;
@@ -588,15 +774,16 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
 
   const weeklyApelRecap = useMemo(
     () => buildApelPeriodRecap(weeklyApelRecords),
-    [weeklyApelRecords, keplingMasterList]
+    [weeklyApelRecords, keplingMasterList, approvedIzinList]
   );
 
   const monthlyApelRecap = useMemo(
     () => buildApelPeriodRecap(monthlyApelRecords),
-    [monthlyApelRecords, keplingMasterList]
+    [monthlyApelRecords, keplingMasterList, approvedIzinList]
   );
 
   const handleApelStatusChange = (keplingId: string, status: StatusApelPagi) => {
+    setManualApelOverrides((prev) => ({ ...prev, [keplingId]: true }));
     setDraftApelEntries((prev) => {
       const existing = prev[keplingId];
       if (!existing) return prev;
@@ -634,9 +821,11 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
   };
 
   const handleMarkAllApelStatus = (status: StatusApelPagi) => {
+    const allOverride: Record<string, true> = {};
     setDraftApelEntries((prev) => {
       const next: Record<string, AbsensiApelEntry> = {};
       Object.entries(prev).forEach(([id, entry]) => {
+        allOverride[id] = true;
         next[id] = {
           ...entry,
           status,
@@ -645,6 +834,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
       });
       return next;
     });
+    setManualApelOverrides(allOverride);
     setHasUnsavedApelChanges(true);
   };
 
@@ -689,6 +879,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
   };
 
   const handleStatusChange = (keplingId: string, status: StatusKehadiranKepling) => {
+    setManualAgendaOverrides((prev) => ({ ...prev, [keplingId]: true }));
     setDraftEntries((prev) => {
       const existing = prev[keplingId];
       if (!existing) return prev;
@@ -719,13 +910,16 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
   };
 
   const handleMarkAllStatus = (status: StatusKehadiranKepling) => {
+    const allOverride: Record<string, true> = {};
     setDraftEntries((prev) => {
       const next: Record<string, AbsensiKeplingEntry> = {};
       Object.entries(prev).forEach(([id, entry]) => {
+        allOverride[id] = true;
         next[id] = { ...entry, status };
       });
       return next;
     });
+    setManualAgendaOverrides(allOverride);
     setHasUnsavedChanges(true);
   };
 
@@ -779,7 +973,10 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
     setIsSyncing(true);
     setSaveErrorDetail(null);
     try {
-      const tasks: Promise<any>[] = [fetchAbsensiApelFromFirestore().then(setApelList)];
+      const tasks: Promise<any>[] = [
+        fetchAbsensiApelFromFirestore().then(setApelList),
+        fetchApprovedIzinKepling(true).then(setApprovedIzinList),
+      ];
       if (canAccessAgendaAbsensi) {
         tasks.push(fetchAgendaFromFirestore().then(setAgendaList));
         tasks.push(fetchAbsensiAgendaFromFirestore().then(setAbsensiList));
@@ -1686,13 +1883,41 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                       jamHadir: '07:45 WIB',
                       catatan: '',
                     };
+                    const resolved = resolveApelDisplayForKepling(k.keplingId, k.nomorLingkungan);
+                    const displayStatus = resolved.effectiveStatus;
+                    const izinAktif = resolved.izinAktif;
+                    const badgeLabel = resolved.badgeLabel;
+                    const isBlueIzinRow = Boolean(izinAktif && badgeLabel);
+                    const displayedJam =
+                      isBlueIzinRow && !manualApelOverrides[k.keplingId]
+                        ? ''
+                        : entry.jamHadir || '';
                     return (
-                      <tr key={k.keplingId} className="hover:bg-slate-50/80 transition-colors">
+                      <tr
+                        key={k.keplingId}
+                        className={`transition-colors ${
+                          isBlueIzinRow
+                            ? 'bg-sky-50/55 hover:bg-sky-50/85'
+                            : 'hover:bg-slate-50/80'
+                        }`}
+                      >
                         <td className="py-2.5 px-3 text-center font-bold text-slate-500 tabular-nums">
                           {k.nomorLingkungan}
                         </td>
-                        <td className="py-2.5 px-3 font-black text-slate-900 whitespace-nowrap">
-                          {k.namaKepling}
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="font-black text-slate-900">{k.namaKepling}</div>
+                          {isBlueIzinRow && izinAktif && badgeLabel && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-extrabold">
+                                {badgeLabel} (Disetujui)
+                              </span>
+                              {izinAktif.penggantiSementara && (
+                                <span className="text-[10.5px] font-semibold text-blue-700">
+                                  Pengganti: {izinAktif.penggantiSementara}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 font-semibold text-slate-700 whitespace-nowrap">
                           {k.jabatan}
@@ -1700,7 +1925,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                         <td className="py-2.5 px-3">
                           <div className="flex items-center justify-center gap-1 flex-wrap">
                             {STATUS_APEL_OPTIONS.map((st) => {
-                              const active = entry.status === st;
+                              const active = displayStatus === st;
                               const activeClass =
                                 st === 'Hadir'
                                   ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
@@ -1709,8 +1934,14 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                                   : st === 'Izin'
                                   ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
                                   : st === 'Sakit'
-                                  ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
+                                  ? isBlueIzinRow
+                                    ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
+                                    : 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
                                   : 'bg-rose-600 text-white border-rose-700 shadow-xs';
+                              const buttonLabel =
+                                active && isBlueIzinRow && badgeLabel === 'Cuti' && st === 'Izin'
+                                  ? 'Cuti'
+                                  : st;
                               return (
                                 <button
                                   key={st}
@@ -1722,7 +1953,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                                       : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
                                   }`}
                                 >
-                                  {st}
+                                  {buttonLabel}
                                 </button>
                               );
                             })}
@@ -1731,9 +1962,9 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                         <td className="py-2 px-3">
                           <input
                             type="text"
-                            value={entry.jamHadir || ''}
+                            value={displayedJam}
                             onChange={(e) => handleApelJamChange(k.keplingId, e.target.value)}
-                            placeholder="07:45 WIB"
+                            placeholder={isBlueIzinRow ? '-' : '07:45 WIB'}
                             className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
                           />
                         </td>
@@ -1742,7 +1973,13 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                             type="text"
                             value={entry.catatan || ''}
                             onChange={(e) => handleApelCatatanChange(k.keplingId, e.target.value)}
-                            placeholder="Alasan / keterangan singkat..."
+                            placeholder={
+                              isBlueIzinRow && izinAktif
+                                ? izinAktif.penggantiSementara
+                                  ? `${badgeLabel} · Pengganti: ${izinAktif.penggantiSementara}`
+                                  : `${badgeLabel} disetujui`
+                                : 'Alasan / keterangan singkat...'
+                            }
                             className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
                           />
                         </td>
@@ -1968,13 +2205,40 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                       status: 'Hadir' as StatusKehadiranKepling,
                       catatan: '',
                     };
+                    const resolved = resolveAgendaDisplayForKepling(
+                      k.keplingId,
+                      k.nomorLingkungan
+                    );
+                    const displayStatus = resolved.effectiveStatus;
+                    const izinAktif = resolved.izinAktif;
+                    const badgeLabel = resolved.badgeLabel;
+                    const isBlueIzinRow = Boolean(izinAktif && badgeLabel);
                     return (
-                      <tr key={k.keplingId} className="hover:bg-slate-50/80 transition-colors">
+                      <tr
+                        key={k.keplingId}
+                        className={`transition-colors ${
+                          isBlueIzinRow
+                            ? 'bg-sky-50/55 hover:bg-sky-50/85'
+                            : 'hover:bg-slate-50/80'
+                        }`}
+                      >
                         <td className="py-2.5 px-3 text-center font-bold text-slate-500 tabular-nums">
                           {k.nomorLingkungan}
                         </td>
-                        <td className="py-2.5 px-3 font-black text-slate-900 whitespace-nowrap">
-                          {k.namaKepling}
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="font-black text-slate-900">{k.namaKepling}</div>
+                          {isBlueIzinRow && izinAktif && badgeLabel && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-extrabold">
+                                {badgeLabel} (Disetujui)
+                              </span>
+                              {izinAktif.penggantiSementara && (
+                                <span className="text-[10.5px] font-semibold text-blue-700">
+                                  Pengganti: {izinAktif.penggantiSementara}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 font-semibold text-slate-700 whitespace-nowrap">
                           {k.jabatan}
@@ -1982,15 +2246,21 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                         <td className="py-2.5 px-3">
                           <div className="flex items-center justify-center gap-1 flex-wrap">
                             {STATUS_OPTIONS.map((st) => {
-                              const active = entry.status === st;
+                              const active = displayStatus === st;
                               const activeClass =
                                 st === 'Hadir'
                                   ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
                                   : st === 'Tidak Hadir'
                                   ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
                                   : st === 'Sakit'
-                                  ? 'bg-amber-500 text-slate-950 border-amber-600 shadow-xs'
+                                  ? isBlueIzinRow
+                                    ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
+                                    : 'bg-amber-500 text-slate-950 border-amber-600 shadow-xs'
                                   : 'bg-blue-600 text-white border-blue-700 shadow-xs';
+                              const buttonLabel =
+                                active && isBlueIzinRow && badgeLabel === 'Cuti' && st === 'Izin'
+                                  ? 'Cuti'
+                                  : st;
                               return (
                                 <button
                                   key={st}
@@ -2002,7 +2272,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                                       : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
                                   }`}
                                 >
-                                  {st}
+                                  {buttonLabel}
                                 </button>
                               );
                             })}
@@ -2013,7 +2283,13 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                             type="text"
                             value={entry.catatan || ''}
                             onChange={(e) => handleCatatanChange(k.keplingId, e.target.value)}
-                            placeholder="Alasan / keterangan singkat..."
+                            placeholder={
+                              isBlueIzinRow && izinAktif
+                                ? izinAktif.penggantiSementara
+                                  ? `${badgeLabel} · Pengganti: ${izinAktif.penggantiSementara}`
+                                  : `${badgeLabel} disetujui`
+                                : 'Alasan / keterangan singkat...'
+                            }
                             className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                           />
                         </td>
@@ -2555,9 +2831,23 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                       <tbody>
                         {keplingMasterList.map((k, idx) => {
                           const entry = draftApelEntries[k.keplingId];
-                          const status = entry?.status || 'Hadir';
-                          const jam = (entry?.jamHadir || '').trim() || '-';
-                          const catatan = (entry?.catatan || '').trim();
+                          const resolved = resolveApelDisplayForKepling(
+                            k.keplingId,
+                            k.nomorLingkungan
+                          );
+                          const statusLabel =
+                            resolved.izinAktif && resolved.badgeLabel
+                              ? resolved.badgeLabel
+                              : resolved.effectiveStatus;
+                          const jam =
+                            resolved.izinAktif && !manualApelOverrides[k.keplingId]
+                              ? '-'
+                              : (entry?.jamHadir || '').trim() || '-';
+                          const fallbackCatatan =
+                            resolved.izinAktif?.penggantiSementara
+                              ? `Pengganti: ${resolved.izinAktif.penggantiSementara}`
+                              : '';
+                          const catatan = (entry?.catatan || '').trim() || fallbackCatatan;
                           return (
                             <tr key={k.keplingId}>
                               <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center' }}>{idx + 1}.</td>
@@ -2565,7 +2855,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                               <td style={{ border: '1px solid #000', padding: '2px 6px' }}>{k.jabatan}</td>
                               <td style={{ border: '1px solid #000', padding: '2px 6px', textAlign: 'center' }}>{jam}</td>
                               <td style={{ border: '1px solid #000', padding: '2px 6px', textAlign: 'center', fontWeight: 'bold' }}>
-                                {status}
+                                {statusLabel}
                                 {catatan ? <span style={{ fontWeight: 'normal', fontSize: '7.5pt' }}> ({catatan})</span> : null}
                               </td>
                             </tr>
@@ -2694,8 +2984,19 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                       <tbody>
                         {keplingMasterList.map((k, idx) => {
                           const entry = draftEntries[k.keplingId];
-                          const status = entry?.status || 'Hadir';
-                          const catatan = (entry?.catatan || '').trim();
+                          const resolved = resolveAgendaDisplayForKepling(
+                            k.keplingId,
+                            k.nomorLingkungan
+                          );
+                          const statusLabel =
+                            resolved.izinAktif && resolved.badgeLabel
+                              ? resolved.badgeLabel
+                              : resolved.effectiveStatus;
+                          const fallbackCatatan =
+                            resolved.izinAktif?.penggantiSementara
+                              ? `Pengganti: ${resolved.izinAktif.penggantiSementara}`
+                              : '';
+                          const catatan = (entry?.catatan || '').trim() || fallbackCatatan;
                           return (
                             <tr key={k.keplingId}>
                               <td
@@ -2727,7 +3028,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                                   fontWeight: 'bold',
                                 }}
                               >
-                                {status}
+                                {statusLabel}
                                 {catatan ? (
                                   <span style={{ fontWeight: 'normal', fontSize: '7.5pt' }}>
                                     {' '}
@@ -2881,7 +3182,22 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                                   <tbody>
                                     {keplingMasterList.map((k, kIdx) => {
                                       const entry = entries[k.keplingId];
-                                      const cat = (entry?.catatan || '').trim();
+                                      const rawStatus = entry?.status || 'Hadir';
+                                      const izinAktif =
+                                        rawStatus !== 'Hadir'
+                                          ? getIzinAktifPadaTanggal(
+                                              approvedIzinList,
+                                              k.nomorLingkungan,
+                                              ag.tanggalKegiatan
+                                            )
+                                          : null;
+                                      const statusLabel = izinAktif
+                                        ? getIzinBadgeLabel(izinAktif.jenisIzin)
+                                        : rawStatus;
+                                      const fallbackCat = izinAktif?.penggantiSementara
+                                        ? `Pengganti: ${izinAktif.penggantiSementara}`
+                                        : '';
+                                      const cat = (entry?.catatan || '').trim() || fallbackCat;
                                       return (
                                         <tr key={k.keplingId}>
                                           <td style={{ border: '1px solid #000', padding: '3px 4px', textAlign: 'center' }}>
@@ -2894,7 +3210,7 @@ export const AbsensiAgendaKeplingView: React.FC<AbsensiAgendaKeplingViewProps> =
                                             {k.jabatan}
                                           </td>
                                           <td style={{ border: '1px solid #000', padding: '3px 6px', textAlign: 'center', fontWeight: 'bold' }}>
-                                            {entry?.status || 'Hadir'}
+                                            {statusLabel}
                                             {cat ? ` (${cat})` : ''}
                                           </td>
                                         </tr>

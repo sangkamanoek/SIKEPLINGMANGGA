@@ -57,6 +57,13 @@ import {
 import { KONTAK_WA_KEPLING } from '../constants/kontakKepling';
 import { formatTanggalIndonesia, getTodayLocalIso } from '../lib/formatter';
 import { LollipopBarShape } from './LollipopBarShape';
+import {
+  IzinKeplingAktif,
+  fetchApprovedIzinKepling,
+  getCachedApprovedIzinKepling,
+  getIzinAktifPadaTanggal,
+  getIzinBadgeLabel,
+} from '../lib/izinKeplingHelper';
 
 type RekapTabType = 'hari_ini' | 'bulanan' | 'grafik';
 
@@ -99,6 +106,9 @@ export const RekapPoskamlingView: React.FC<{
 
   const [monthReports, setMonthReports] = useState<LaporanPoskamlingItem[]>([]);
   const [dailyReportsExtra, setDailyReportsExtra] = useState<LaporanPoskamlingItem[] | null>(null);
+  const [approvedIzinList, setApprovedIzinList] = useState<IzinKeplingAktif[]>(() =>
+    getCachedApprovedIzinKepling()
+  );
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [selectedPreview, setSelectedPreview] = useState<LaporanPoskamlingItem | null>(null);
@@ -147,12 +157,16 @@ export const RekapPoskamlingView: React.FC<{
     });
   }, []);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (forceRefreshIzin = false) => {
     setIsLoading(true);
     setErrorMsg('');
     try {
-      const bulanList = await fetchPoskamlingByBulan(selectedMonthPrefix);
+      const [bulanList, izinList] = await Promise.all([
+        fetchPoskamlingByBulan(selectedMonthPrefix),
+        fetchApprovedIzinKepling(forceRefreshIzin),
+      ]);
       setMonthReports(bulanList);
+      setApprovedIzinList(izinList);
 
       // Hemat kuota: jika tanggal terpilih masih di dalam bulan terpilih, tidak perlu query kedua
       if (selectedDate.slice(0, 7) !== selectedMonthPrefix) {
@@ -169,7 +183,7 @@ export const RekapPoskamlingView: React.FC<{
   }, [selectedMonthPrefix, selectedDate]);
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, [loadData]);
 
   // Sinkronkan filter bulan/tahun ketika date picker dipindahkan ke bulan lain
@@ -229,24 +243,42 @@ export const RekapPoskamlingView: React.FC<{
   const monthlySummaryByKepling = useMemo(() => {
     return keplingRows.map((row) => {
       let totalHari = 0;
+      let izinHari = 0;
       for (let d = 1; d <= daysInSelectedMonth; d++) {
-        if (monthlyMatrixMap.has(`${row.nomor}_${d}`)) {
+        const hasReport = monthlyMatrixMap.has(`${row.nomor}_${d}`);
+        if (hasReport) {
           totalHari += 1;
+        } else if (d <= elapsedDaysInMonth) {
+          const cellIso = `${selectedMonthPrefix}-${String(d).padStart(2, '0')}`;
+          if (getIzinAktifPadaTanggal(approvedIzinList, row.nomor, cellIso)) {
+            izinHari += 1;
+          }
         }
       }
+      const effectiveElapsedDays = Math.max(0, elapsedDaysInMonth - izinHari);
       const persen =
-        elapsedDaysInMonth > 0
-          ? Math.min(100, Math.round((totalHari / elapsedDaysInMonth) * 1000) / 10)
+        effectiveElapsedDays > 0
+          ? Math.min(100, Math.round((totalHari / effectiveElapsedDays) * 1000) / 10)
+          : izinHari > 0 && elapsedDaysInMonth > 0
+          ? 100
           : 0;
       return {
         ...row,
         totalHari,
-        elapsedDays: elapsedDaysInMonth,
+        izinHari,
+        elapsedDays: effectiveElapsedDays,
         persen,
         color: getComplianceColor(persen),
       };
     });
-  }, [keplingRows, daysInSelectedMonth, elapsedDaysInMonth, monthlyMatrixMap]);
+  }, [
+    keplingRows,
+    daysInSelectedMonth,
+    elapsedDaysInMonth,
+    monthlyMatrixMap,
+    selectedMonthPrefix,
+    approvedIzinList,
+  ]);
 
   // Urutan grafik: dari % tertinggi ke terendah
   const chartDataSorted = useMemo(() => {
@@ -257,7 +289,18 @@ export const RekapPoskamlingView: React.FC<{
 
   // 3 KPI ringkas
   const sudahLaporCount = dailyReportMap.size;
-  const belumLaporCount = Math.max(0, 24 - sudahLaporCount);
+  const izinHariIniCount = useMemo(() => {
+    let count = 0;
+    keplingRows.forEach((row) => {
+      if (!dailyReportMap.has(row.nomor)) {
+        if (getIzinAktifPadaTanggal(approvedIzinList, row.nomor, selectedDate)) {
+          count += 1;
+        }
+      }
+    });
+    return count;
+  }, [keplingRows, dailyReportMap, approvedIzinList, selectedDate]);
+  const belumLaporCount = Math.max(0, 24 - sudahLaporCount - izinHariIniCount);
   const rataRataKepatuhanBulan = useMemo(() => {
     if (monthlySummaryByKepling.length === 0) return 0;
     const sum = monthlySummaryByKepling.reduce((acc, item) => acc + item.persen, 0);
@@ -293,24 +336,35 @@ export const RekapPoskamlingView: React.FC<{
 
     const rows = monthlySummaryByKepling.map((row) => {
       const todayItem = dailyReportMap.get(row.nomor);
+      const todayIzin = !todayItem
+        ? getIzinAktifPadaTanggal(approvedIzinList, row.nomor, selectedDate)
+        : null;
       const dayCells = Array.from({ length: 31 }, (_, idx) => {
         const d = idx + 1;
         if (d > daysInSelectedMonth) return '-';
         const cellDate = `${selectedMonthPrefix}-${String(d).padStart(2, '0')}`;
         if (cellDate > hariIni) return '-';
-        return monthlyMatrixMap.has(`${row.nomor}_${d}`) ? 'V' : 'X';
+        if (monthlyMatrixMap.has(`${row.nomor}_${d}`)) return 'V';
+        if (getIzinAktifPadaTanggal(approvedIzinList, row.nomor, cellDate)) return 'I';
+        return 'X';
       });
       return [
         row.nomor,
         row.lingkunganLabel,
         row.namaKepling,
-        todayItem ? 'Sudah Lapor' : 'Belum Lapor',
+        todayItem
+          ? 'Sudah Lapor'
+          : todayIzin
+          ? `Izin / Cuti (${getIzinBadgeLabel(todayIzin.jenisIzin)})`
+          : 'Belum Lapor',
         todayItem ? formatWaktuWib(todayItem.waktuKirim) : '-',
         todayItem?.jamRonda || '-',
         todayItem
           ? todayItem.statusKondisi === 'Ada Catatan'
             ? 'Ada Catatan'
             : 'Terlaksana, Aman & Kondusif'
+          : todayIzin?.penggantiSementara
+          ? `Pengganti: ${todayIzin.penggantiSementara}`
           : '-',
         ...dayCells,
         row.totalHari,
@@ -576,7 +630,7 @@ export const RekapPoskamlingView: React.FC<{
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={loadData}
+              onClick={() => loadData(true)}
               disabled={isLoading}
               className="h-10 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
             >
@@ -692,6 +746,12 @@ export const RekapPoskamlingView: React.FC<{
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5">
               Perlu pengingat WhatsApp
+              {izinHariIniCount > 0 && (
+                <span className="text-sky-700 font-semibold">
+                  {' '}
+                  · {izinHariIniCount} Izin / Cuti
+                </span>
+              )}
             </p>
           </div>
           <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
@@ -834,6 +894,55 @@ export const RekapPoskamlingView: React.FC<{
                       );
                     }
 
+                    const izinAktif = getIzinAktifPadaTanggal(
+                      approvedIzinList,
+                      row.nomor,
+                      selectedDate
+                    );
+
+                    if (izinAktif) {
+                      const jenisLabel = getIzinBadgeLabel(izinAktif.jenisIzin);
+                      return (
+                        <div
+                          key={row.nomor}
+                          className="rounded-xl border border-sky-200/90 bg-sky-50/60 p-3.5 flex flex-col justify-between gap-2.5 transition-all hover:border-sky-300"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-extrabold text-sky-900">
+                                {row.lingkunganLabel}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200 shrink-0">
+                                Izin / Cuti
+                              </span>
+                            </div>
+                            <p className="text-xs font-semibold text-slate-800 truncate">
+                              {row.namaKepling}
+                            </p>
+                            <p className="text-[11px] text-sky-800 font-medium">
+                              Status: <strong>{jenisLabel}</strong> (Disetujui)
+                            </p>
+                            {izinAktif.penggantiSementara && (
+                              <p className="text-[11px] text-slate-600 truncate">
+                                Pengganti: <span className="font-semibold text-slate-800">{izinAktif.penggantiSementara}</span>
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="pt-2 border-t border-sky-200/70">
+                            <button
+                              type="button"
+                              onClick={() => openManualModal(row)}
+                              className="w-full h-8 px-2.5 rounded-lg bg-white hover:bg-sky-100/70 border border-sky-200 text-sky-800 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <PencilLine className="w-3.5 h-3.5 shrink-0" />
+                              <span>Isi Manual</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={row.nomor}
@@ -896,9 +1005,12 @@ export const RekapPoskamlingView: React.FC<{
                       Matriks Kepatuhan <strong>{selectedMonthLabel}</strong> (klik tanda{' '}
                       <strong className="text-[#059669]">✓</strong> untuk melihat detail/foto).
                     </span>
-                    <div className="flex items-center gap-3 text-[11px] font-semibold">
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
                       <span className="inline-flex items-center gap-1 text-[#059669]">
                         <span className="font-black">✓</span> Lapor
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-sky-700">
+                        <span className="font-black">I</span> Izin / Cuti
                       </span>
                       <span className="inline-flex items-center gap-1 text-rose-600">
                         <span className="font-black">✗</span> Kosong
@@ -975,6 +1087,30 @@ export const RekapPoskamlingView: React.FC<{
                                     >
                                       ✓
                                     </button>
+                                  </td>
+                                );
+                              }
+
+                              const izinCell = getIzinAktifPadaTanggal(
+                                approvedIzinList,
+                                row.nomor,
+                                cellIso
+                              );
+
+                              if (izinCell) {
+                                const jenisLabel = getIzinBadgeLabel(izinCell.jenisIzin);
+                                return (
+                                  <td key={dayNum} className="px-1 py-2 text-center">
+                                    <span
+                                      title={`${row.lingkunganLabel} · ${cellIso} · ${jenisLabel} (Disetujui)${
+                                        izinCell.penggantiSementara
+                                          ? ` · Pengganti: ${izinCell.penggantiSementara}`
+                                          : ''
+                                      }`}
+                                      className="w-6 h-6 rounded-md bg-sky-50 border border-sky-200 text-sky-700 font-black inline-flex items-center justify-center select-none"
+                                    >
+                                      I
+                                    </span>
                                   </td>
                                 );
                               }
