@@ -665,6 +665,86 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
     todayReportsList.map((r) => r.keplingId || r.namaKepling || String(r.lingkungan))
   ).size;
 
+  const todayReportsCountWib = useMemo(() => {
+    const formatDateToWibIso = (dateInput: Date): string => {
+      try {
+        return new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Jakarta',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(dateInput);
+      } catch {
+        const wib = new Date(dateInput.getTime() + 7 * 60 * 60 * 1000);
+        return wib.toISOString().slice(0, 10);
+      }
+    };
+
+    const todayWibIso = formatDateToWibIso(new Date());
+    const bulanIdMap: Record<string, string> = {
+      januari: '01',
+      februari: '02',
+      maret: '03',
+      april: '04',
+      mei: '05',
+      juni: '06',
+      juli: '07',
+      agustus: '08',
+      september: '09',
+      oktober: '10',
+      november: '11',
+      desember: '12',
+    };
+
+    const parseDateStringToIso = (raw?: string): string | null => {
+      if (!raw || typeof raw !== 'string') return null;
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return trimmed;
+      }
+      if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+        const parsed = new Date(trimmed);
+        if (!isNaN(parsed.getTime())) return formatDateToWibIso(parsed);
+        return trimmed.slice(0, 10);
+      }
+
+      const dmy = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+      if (dmy) {
+        return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+      }
+
+      const cleaned = trimmed.includes(',') ? trimmed.split(',').slice(1).join(',').trim() : trimmed;
+      const parts = cleaned.split(/\s+/);
+      if (parts.length >= 3) {
+        const dayNum = parseInt(parts[0], 10);
+        const monthStr = bulanIdMap[parts[1].toLowerCase()];
+        const yearStr = parts[2];
+        if (!isNaN(dayNum) && dayNum >= 1 && dayNum <= 31 && monthStr && /^\d{4}$/.test(yearStr)) {
+          return `${yearStr}-${monthStr}-${String(dayNum).padStart(2, '0')}`;
+        }
+      }
+
+      return null;
+    };
+
+    return reports.filter((r) => {
+      if (!r) return false;
+      const explicitDate = parseDateStringToIso(r.tanggalLaporan) || parseDateStringToIso(r.tanggal);
+      if (explicitDate) {
+        return explicitDate === todayWibIso;
+      }
+      if (r.createdAt) {
+        const parsedCreated = new Date(r.createdAt);
+        if (!isNaN(parsedCreated.getTime())) {
+          return formatDateToWibIso(parsedCreated) === todayWibIso;
+        }
+      }
+      return false;
+    }).length;
+  }, [reports]);
+
   const [apelRecords, setApelRecords] = useState<AbsensiApelHarian[]>(() => getLocalAbsensiApelList());
 
   useEffect(() => {
@@ -3125,7 +3205,17 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                       <span className="text-[9px] uppercase font-black tracking-widest text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200">
                         👤 Keaktifan &amp; Agenda
                       </span>
-                      {unreadCounts?.['riwayat'] && unreadCounts['riwayat'] > 0 ? (
+                      {isAdmin ? (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            todayReportsCountWib > 0
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {todayReportsCountWib} Laporan Hari Ini
+                        </span>
+                      ) : unreadCounts?.['riwayat'] && unreadCounts['riwayat'] > 0 ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white shadow-xs animate-pulse ring-1 ring-white/50">
                           {unreadCounts['riwayat']} Laporan Baru
                         </span>
