@@ -370,7 +370,7 @@ export const MusrenbangInternalPanel: React.FC<MusrenbangInternalPanelProps> = (
     if (!deleteTarget) return;
     const targetId = deleteTarget.id;
     try {
-      await deleteMusrenbangItem(targetId);
+      await deleteMusrenbangItem(targetId, sheetsConfig.webhookUrl);
       setItems((prev) => prev.filter((i) => i.id !== targetId));
       setNoticeToast({
         type: 'info',
@@ -1044,18 +1044,26 @@ export const MusrenbangInternalPanel: React.FC<MusrenbangInternalPanelProps> = (
                         <div>
                           <span className="text-slate-400 block">Koordinat Google Maps</span>
                           <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                            <span className="font-mono text-slate-700">{item.koordinatGps}</span>
-                            {mapsHref && (
-                              <a
-                                href={mapsHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 underline underline-offset-2"
-                              >
-                                <MapPin className="w-3.5 h-3.5" />
-                                <span>Buka di Google Maps</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
+                            {item.koordinatGps?.trim() ? (
+                              <>
+                                <span className="font-mono text-slate-700">
+                                  {item.koordinatGps.trim()}
+                                </span>
+                                {mapsHref && (
+                                  <a
+                                    href={mapsHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 underline underline-offset-2"
+                                  >
+                                    <MapPin className="w-3.5 h-3.5" />
+                                    <span>Buka di Google Maps</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-slate-400 italic">Belum diisi</span>
                             )}
                           </div>
                         </div>

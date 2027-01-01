@@ -186,9 +186,6 @@ export const MusrenbangWargaSection: React.FC = () => {
     if (!judulUsulan.trim()) errors.judulUsulan = 'Nama / judul usulan kegiatan wajib diisi.';
     if (!permasalahan.trim()) errors.permasalahan = 'Permasalahan / alasan pengusulan wajib diisi.';
     if (!lokasiSpesifik.trim()) errors.lokasiSpesifik = 'Lokasi spesifik usulan wajib diisi.';
-    if (!koordinatGps.trim()) {
-      errors.koordinatGps = 'Koordinat Google Maps wajib diisi atau diambil melalui tombol GPS.';
-    }
     if (!tingkatUrgensi) {
       errors.tingkatUrgensi = 'Pilih tingkat urgensi atau prioritas kegiatan.';
     }
@@ -392,7 +389,7 @@ export const MusrenbangWargaSection: React.FC = () => {
         judulUsulan: judulUsulan.trim(),
         permasalahan: permasalahan.trim(),
         lokasiSpesifik: lokasiSpesifik.trim(),
-        koordinatGps: koordinatGps.trim(),
+        koordinatGps: (koordinatGps || '').trim(),
         volumeKegiatan: (volumeKegiatan || '').trim(),
         penerimaManfaat: (penerimaManfaat || '').trim(),
         tingkatUrgensi: tingkatUrgensi as UrgensiMusrenbang,
@@ -985,7 +982,8 @@ export const MusrenbangWargaSection: React.FC = () => {
                     htmlFor="mrb-koordinat"
                     className="block text-xs font-bold text-slate-700 mb-1.5"
                   >
-                    5. Koordinat Google Maps <span className="text-rose-600">*</span>
+                    5. Koordinat Google Maps{' '}
+                    <span className="text-slate-400 font-normal">(Opsional)</span>
                   </label>
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <input
@@ -996,7 +994,7 @@ export const MusrenbangWargaSection: React.FC = () => {
                         setKoordinatGps(e.target.value);
                         clearError('koordinatGps');
                       }}
-                      placeholder="Contoh: 3.516240, 98.625190"
+                      placeholder="Contoh: 3.5194, 98.6272 (boleh dikosongkan)"
                       className={`flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl border font-mono text-base sm:text-sm focus:outline-none focus:ring-2 ${
                         fieldErrors.koordinatGps
                           ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500'
@@ -1590,18 +1588,26 @@ export const MusrenbangWargaSection: React.FC = () => {
                         <div>
                           <span className="text-slate-400 block">Koordinat Google Maps</span>
                           <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                            <span className="font-mono text-slate-700">{item.koordinatGps}</span>
-                            {mapsHref && (
-                              <a
-                                href={mapsHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 underline underline-offset-2"
-                              >
-                                <MapPin className="w-3.5 h-3.5" />
-                                <span>Buka di Google Maps</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
+                            {item.koordinatGps?.trim() ? (
+                              <>
+                                <span className="font-mono text-slate-700">
+                                  {item.koordinatGps.trim()}
+                                </span>
+                                {mapsHref && (
+                                  <a
+                                    href={mapsHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 underline underline-offset-2"
+                                  >
+                                    <MapPin className="w-3.5 h-3.5" />
+                                    <span>Buka di Google Maps</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-slate-400 italic">Belum diisi</span>
                             )}
                           </div>
                         </div>

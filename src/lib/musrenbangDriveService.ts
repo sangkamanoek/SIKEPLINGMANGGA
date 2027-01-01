@@ -207,7 +207,7 @@ export async function generateMusrenbangItemPdfBlob(
   addRow('Judul Usulan Kegiatan', item.judulUsulan);
   addRow('Permasalahan / Alasan', item.permasalahan);
   addRow('Lokasi Spesifik Usulan', item.lokasiSpesifik);
-  addRow('Koordinat GPS', item.koordinatGps);
+  addRow('Koordinat GPS', item.koordinatGps?.trim() || '-');
   addRow('Tautan Google Maps', buildGoogleMapsLink(item.koordinatGps) || '-');
   addRow('Perkiraan Volume / Ukuran', item.volumeKegiatan);
   addRow('Perkiraan Penerima Manfaat', item.penerimaManfaat);
@@ -352,7 +352,7 @@ export async function generateMusrenbangItemDocxBlob(
         makeRow('Judul Usulan Kegiatan', item.judulUsulan),
         makeRow('Permasalahan / Alasan', item.permasalahan),
         makeRow('Lokasi Spesifik Usulan', item.lokasiSpesifik),
-        makeRow('Koordinat Google Maps', item.koordinatGps),
+        makeRow('Koordinat Google Maps', item.koordinatGps?.trim() || '-'),
         makeRow('Tautan Google Maps', buildGoogleMapsLink(item.koordinatGps) || '-'),
         makeRow('Perkiraan Volume', item.volumeKegiatan),
         makeRow('Perkiraan Penerima Manfaat', item.penerimaManfaat),
@@ -501,7 +501,7 @@ export async function generateMusrenbangRekapPdfBlob(
         `${item.judulUsulan}\n[${item.bidangUsulan}]\nMasalah: ${item.permasalahan}`,
         cols[3].w - 3
       ),
-      doc.splitTextToSize(`${item.lokasiSpesifik}\nGPS: ${item.koordinatGps}`, cols[4].w - 3),
+      doc.splitTextToSize(`${item.lokasiSpesifik}\nGPS: ${item.koordinatGps?.trim() || '-'}`, cols[4].w - 3),
       doc.splitTextToSize(
         `Vol: ${item.volumeKegiatan}\nManfaat: ${item.penerimaManfaat}\nAngg: ${item.perkiraanAnggaran || '-'}`,
         cols[5].w - 3
@@ -587,7 +587,7 @@ export async function generateMusrenbangRekapDocxBlob(
       `${item.id}\n${item.lingkungan}\n${formatTanggalId(item.createdAt)}`,
       `${item.namaPengusul}\n${unsur}\n${item.alamatDomisili}`,
       `${item.judulUsulan}\n(${item.bidangUsulan})\nMasalah: ${item.permasalahan}`,
-      `${item.lokasiSpesifik}\nGPS: ${item.koordinatGps}`,
+      `${item.lokasiSpesifik}\nGPS: ${item.koordinatGps?.trim() || '-'}`,
       `Vol: ${item.volumeKegiatan}\nManfaat: ${item.penerimaManfaat}\nUrgensi: ${item.tingkatUrgensi}\nAnggaran: ${item.perkiraanAnggaran || '-'}`,
     ];
 

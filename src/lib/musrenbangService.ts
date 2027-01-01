@@ -119,8 +119,8 @@ export const URGENSI_OPTIONS: {
   },
 ];
 
-export function buildGoogleMapsLink(coords: string): string {
-  const cleaned = coords.trim();
+export function buildGoogleMapsLink(coords?: string | null): string {
+  const cleaned = String(coords || '').trim();
   if (!cleaned) return '';
   if (/^https?:\/\//i.test(cleaned)) return cleaned;
   return `https://www.google.com/maps?q=${encodeURIComponent(cleaned)}`;
@@ -468,6 +468,7 @@ export async function submitMusrenbangProposal(
   const ticketId = generateNextMusrenbangTicket(existingItems);
   const proposalItem: UsulanMusrenbangItem = {
     ...draft,
+    koordinatGps: (draft.koordinatGps || '').trim(),
     id: ticketId,
     sheetsSyncStatus: 'lokal',
     createdAt: nowIso,
@@ -539,7 +540,10 @@ export async function updateMusrenbangItemMetadata(
   }
 }
 
-export async function deleteMusrenbangItem(id: string): Promise<void> {
+export async function deleteMusrenbangItem(
+  id: string,
+  webhookUrl?: string
+): Promise<void> {
   if (!db) {
     throw new Error('Koneksi Cloud Firestore belum tersedia (firestore-unavailable).');
   }
@@ -562,6 +566,29 @@ export async function deleteMusrenbangItem(id: string): Promise<void> {
     await fetch(`/api/musrenbang/${encodeURIComponent(id)}`, { method: 'DELETE' });
   } catch {
     // ignore optional server mirror failure
+  }
+
+  try {
+    let targetWebhook = (webhookUrl || getMusrenbangSheetsConfig().webhookUrl || '').trim();
+    if (!targetWebhook) {
+      const loadedConfig = await fetchMusrenbangSheetsConfig();
+      targetWebhook = (loadedConfig.webhookUrl || '').trim();
+    }
+    if (targetWebhook) {
+      await fetch(targetWebhook, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
+        body: JSON.stringify({
+          action: 'delete',
+          nomorTiket: id,
+        }),
+      });
+    }
+  } catch {
+    // Jangan gagalkan penghapusan Firestore bila webhook Google Sheets sedang offline/gagal
   }
 }
 
@@ -738,7 +765,7 @@ export async function sendMusrenbangToWebhook(
     judulUsulan: item.judulUsulan,
     permasalahan: item.permasalahan,
     lokasiSpesifik: item.lokasiSpesifik,
-    koordinatGps: item.koordinatGps,
+    koordinatGps: (item.koordinatGps || '').trim(),
     tautanGoogleMaps: buildGoogleMapsLink(item.koordinatGps),
     volumeKegiatan: item.volumeKegiatan,
     penerimaManfaat: item.penerimaManfaat,
@@ -883,7 +910,7 @@ export function exportMusrenbangToCsv(items: UsulanMusrenbangItem[]): void {
       item.judulUsulan,
       item.permasalahan,
       item.lokasiSpesifik,
-      item.koordinatGps,
+      (item.koordinatGps || '').trim(),
       buildGoogleMapsLink(item.koordinatGps),
       item.volumeKegiatan,
       item.penerimaManfaat,
@@ -949,7 +976,7 @@ export function printMusrenbangRekap(items: UsulanMusrenbangItem[]): void {
         </td>
         <td>
           ${escapeHtml(item.lokasiSpesifik)}<br/>
-          <span style="font-family:monospace; font-size:10px; color:#334155;">GPS: ${escapeHtml(item.koordinatGps)}</span>
+          <span style="font-family:monospace; font-size:10px; color:#334155;">GPS: ${escapeHtml(item.koordinatGps?.trim() || '-')}</span>
         </td>
         <td>
           Vol: ${escapeHtml(item.volumeKegiatan)}<br/>
