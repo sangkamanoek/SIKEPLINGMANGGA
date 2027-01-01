@@ -81,6 +81,9 @@ export interface LaporanHarianItem {
   updatedAt?: string;
   sheetRowIndex?: number;
   spreadsheetUrl?: string;
+  inputManualLurah?: boolean;
+  sumberInput?: 'kepling' | 'manual_lurah' | string;
+  isVirtualPoskamling?: boolean;
 }
 
 export type PosyanduSpmKey =
@@ -1127,6 +1130,9 @@ export interface LaporanPoskamlingItem {
   foto: string; // Base64 WebP terkompres < 120 KB, atau ""
   waktuKirim: string; // ISO string
   diinputOleh?: string;
+  inputManualLurah?: boolean;
+  sumberInput?: 'kepling' | 'manual_lurah' | string;
+  kodeLingkungan?: string;
 }
 
 

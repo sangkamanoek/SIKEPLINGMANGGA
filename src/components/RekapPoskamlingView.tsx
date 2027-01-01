@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { doc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import {
   Shield,
   Calendar,
@@ -45,8 +45,6 @@ import {
   POSKAMLING_UPDATED_EVENT,
   buildPoskamlingDocId,
   compressPoskamlingPhotoToWebp,
-  fetchPoskamlingByBulan,
-  fetchPoskamlingByTanggal,
   formatWaktuWib,
 } from '../lib/poskamlingService';
 import {
@@ -85,6 +83,137 @@ const getComplianceColor = (persen: number): string => {
   return '#E11D48'; // Rose
 };
 
+// Stale-while-revalidate in-memory & localStorage caches (keyed by filter & year/month/date)
+const poskamlingMonthMemCache = new Map<string, LaporanPoskamlingItem[]>();
+const poskamlingDayMemCache = new Map<string, LaporanPoskamlingItem[]>();
+const MONTH_CACHE_PREFIX = 'simangga_rekap_poskamling_month_v1_';
+const DAY_CACHE_PREFIX = 'simangga_rekap_poskamling_day_v1_';
+const FETCH_TIMEOUT_MS = 12000;
+
+const normalizePoskamlingDoc = (
+  id: string,
+  raw: Record<string, any>
+): LaporanPoskamlingItem => {
+  const tanggal = typeof raw.tanggal === 'string' ? raw.tanggal.trim() : '';
+  const bulan =
+    typeof raw.bulan === 'string' && raw.bulan.trim().length >= 7
+      ? raw.bulan.trim().slice(0, 7)
+      : tanggal.slice(0, 7);
+  const lingkungan = Math.max(1, Math.min(24, Number(raw.lingkungan) || 1));
+  const diinputOleh =
+    typeof raw.diinputOleh === 'string' && raw.diinputOleh.trim()
+      ? raw.diinputOleh.trim()
+      : '';
+  const inputManualLurah =
+    raw.inputManualLurah === true ||
+    (typeof raw.sumberInput === 'string' &&
+      raw.sumberInput.trim().toLowerCase() === 'manual_lurah') ||
+    diinputOleh.toLowerCase() === 'lurah';
+  const sumberInput: 'kepling' | 'manual_lurah' = inputManualLurah
+    ? 'manual_lurah'
+    : 'kepling';
+
+  return {
+    id,
+    tanggal,
+    bulan,
+    lingkungan,
+    namaKepling: typeof raw.namaKepling === 'string' ? raw.namaKepling : '',
+    jamRonda: typeof raw.jamRonda === 'string' ? raw.jamRonda : '',
+    catatan: typeof raw.catatan === 'string' ? raw.catatan : '',
+    statusKondisi:
+      raw.statusKondisi === 'Ada Catatan'
+        ? 'Ada Catatan'
+        : 'Terlaksana, Aman & Kondusif',
+    foto: typeof raw.foto === 'string' ? raw.foto : '',
+    waktuKirim: typeof raw.waktuKirim === 'string' ? raw.waktuKirim : '',
+    ...(diinputOleh ? { diinputOleh } : {}),
+    inputManualLurah,
+    sumberInput,
+  };
+};
+
+const readPoskamlingCache = (
+  memMap: Map<string, LaporanPoskamlingItem[]>,
+  storageKey: string,
+  key: string
+): LaporanPoskamlingItem[] | null => {
+  if (memMap.has(key)) {
+    return memMap.get(key) || [];
+  }
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      memMap.set(key, parsed);
+      return parsed;
+    }
+  } catch {
+    // Abaikan jika localStorage tidak tersedia atau rusak
+  }
+  return null;
+};
+
+const writePoskamlingCache = (
+  memMap: Map<string, LaporanPoskamlingItem[]>,
+  storageKey: string,
+  key: string,
+  items: LaporanPoskamlingItem[]
+) => {
+  memMap.set(key, items);
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(items));
+  } catch {
+    // Fallback jika ukuran base64 foto melebihi kuota localStorage
+    try {
+      const compact = items.map((it) => ({ ...it, foto: '' }));
+      localStorage.setItem(storageKey, JSON.stringify(compact));
+    } catch {
+      // Abaikan jika kuota penuh
+    }
+  }
+};
+
+const withFetchTimeout = <T,>(promise: Promise<T>, ms = FETCH_TIMEOUT_MS): Promise<T> => {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error('Permintaan data melewati batas waktu. Periksa koneksi lalu coba lagi.'));
+    }, ms);
+    promise
+      .then((val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      });
+  });
+};
+
+// Single-field where query + client-side sort (tanpa composite index)
+const queryPoskamlingByField = async (
+  field: 'bulan' | 'tanggal',
+  value: string
+): Promise<LaporanPoskamlingItem[]> => {
+  if (!db) {
+    throw new Error('Koneksi database belum siap.');
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    throw new Error('Batas penggunaan harian sementara tercapai. Silakan coba lagi nanti.');
+  }
+  const q = query(collection(db, POSKAMLING_COLLECTION), where(field, '==', value.trim()));
+  const snap = await withFetchTimeout(getDocs(q));
+  const list: LaporanPoskamlingItem[] = [];
+  snap.forEach((docSnap) => {
+    list.push(normalizePoskamlingDoc(docSnap.id, docSnap.data() as Record<string, any>));
+  });
+  return field === 'bulan'
+    ? list.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || a.lingkungan - b.lingkungan)
+    : list.sort((a, b) => a.lingkungan - b.lingkungan);
+};
+
 export const RekapPoskamlingView: React.FC<{
   onShowToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }> = ({ onShowToast }) => {
@@ -97,11 +226,27 @@ export const RekapPoskamlingView: React.FC<{
   const [selectedMonthNum, setSelectedMonthNum] = useState<string>(defaultMonth);
   const [activeSubTab, setActiveSubTab] = useState<RekapTabType>('hari_ini');
 
-  const [monthReports, setMonthReports] = useState<LaporanPoskamlingItem[]>([]);
+  const initialMonthPrefix = `${defaultYear}-${defaultMonth}`;
+  const initialCachedMonth = useMemo(
+    () =>
+      readPoskamlingCache(
+        poskamlingMonthMemCache,
+        `${MONTH_CACHE_PREFIX}${initialMonthPrefix}`,
+        initialMonthPrefix
+      ),
+    [initialMonthPrefix]
+  );
+
+  const [monthReports, setMonthReports] = useState<LaporanPoskamlingItem[]>(
+    () => initialCachedMonth ?? []
+  );
   const [dailyReportsExtra, setDailyReportsExtra] = useState<LaporanPoskamlingItem[] | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(() => initialCachedMonth === null);
+  const [isRevalidating, setIsRevalidating] = useState<boolean>(false);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState<boolean>(() => initialCachedMonth !== null);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [selectedPreview, setSelectedPreview] = useState<LaporanPoskamlingItem | null>(null);
+  const fetchSeqRef = useRef<number>(0);
 
   // State Modal Isi Manual (Khusus Lurah / super_admin)
   const [manualTarget, setManualTarget] = useState<{
@@ -147,26 +292,80 @@ export const RekapPoskamlingView: React.FC<{
     });
   }, []);
 
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMsg('');
-    try {
-      const bulanList = await fetchPoskamlingByBulan(selectedMonthPrefix);
-      setMonthReports(bulanList);
+  const loadData = useCallback(
+    async (forceManualRefresh = false) => {
+      const reqId = ++fetchSeqRef.current;
+      const needsExtraDay = selectedDate.slice(0, 7) !== selectedMonthPrefix;
+      const monthStorageKey = `${MONTH_CACHE_PREFIX}${selectedMonthPrefix}`;
+      const dayStorageKey = `${DAY_CACHE_PREFIX}${selectedDate}`;
 
-      // Hemat kuota: jika tanggal terpilih masih di dalam bulan terpilih, tidak perlu query kedua
-      if (selectedDate.slice(0, 7) !== selectedMonthPrefix) {
-        const dayList = await fetchPoskamlingByTanggal(selectedDate);
-        setDailyReportsExtra(dayList);
+      const cachedMonth = readPoskamlingCache(
+        poskamlingMonthMemCache,
+        monthStorageKey,
+        selectedMonthPrefix
+      );
+      const cachedDay = needsExtraDay
+        ? readPoskamlingCache(poskamlingDayMemCache, dayStorageKey, selectedDate)
+        : null;
+
+      const hasUsableCache =
+        cachedMonth !== null && (!needsExtraDay || cachedDay !== null);
+
+      if (hasUsableCache) {
+        setMonthReports(cachedMonth);
+        setDailyReportsExtra(needsExtraDay ? cachedDay : null);
+        setHasLoadedOnce(true);
+        setIsLoading(false);
+        setIsRevalidating(true);
       } else {
-        setDailyReportsExtra(null);
+        setIsLoading(true);
+        setIsRevalidating(false);
       }
-    } catch {
-      setErrorMsg('Gagal memuat data laporan Poskamling. Silakan coba muat ulang.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [selectedMonthPrefix, selectedDate]);
+
+      if (forceManualRefresh) {
+        setIsRevalidating(true);
+      }
+      setErrorMsg('');
+
+      try {
+        const bulanList = await queryPoskamlingByField('bulan', selectedMonthPrefix);
+        writePoskamlingCache(
+          poskamlingMonthMemCache,
+          monthStorageKey,
+          selectedMonthPrefix,
+          bulanList
+        );
+
+        let dayList: LaporanPoskamlingItem[] | null = null;
+        if (needsExtraDay) {
+          dayList = await queryPoskamlingByField('tanggal', selectedDate);
+          writePoskamlingCache(poskamlingDayMemCache, dayStorageKey, selectedDate, dayList);
+        }
+
+        if (reqId === fetchSeqRef.current) {
+          setMonthReports(bulanList);
+          setDailyReportsExtra(dayList);
+          setHasLoadedOnce(true);
+        }
+      } catch (err: any) {
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreQuotaExhausted(err);
+        }
+        if (reqId === fetchSeqRef.current) {
+          setErrorMsg(
+            err?.message ||
+              'Gagal memuat data laporan Poskamling. Silakan coba muat ulang.'
+          );
+        }
+      } finally {
+        if (reqId === fetchSeqRef.current) {
+          setIsLoading(false);
+          setIsRevalidating(false);
+        }
+      }
+    },
+    [selectedMonthPrefix, selectedDate]
+  );
 
   useEffect(() => {
     loadData();
@@ -488,6 +687,8 @@ export const RekapPoskamlingView: React.FC<{
       foto: typeof manualFoto === 'string' ? manualFoto : '',
       waktuKirim,
       diinputOleh: 'Lurah',
+      inputManualLurah: true,
+      sumberInput: 'manual_lurah',
     });
 
     setManualError('');
@@ -507,15 +708,24 @@ export const RekapPoskamlingView: React.FC<{
         foto: payload.foto,
         waktuKirim: payload.waktuKirim,
         diinputOleh: 'Lurah',
+        inputManualLurah: true,
+        sumberInput: 'manual_lurah',
       };
 
-      // Perbarui state lokal seketika agar tab Hari Ini, KPI ringkasan, Rekap Bulanan, & Grafik Kepatuhan langsung sinkron
+      // Perbarui state lokal & cache SWR seketika agar tab Hari Ini, KPI ringkasan, Rekap Bulanan, & Grafik Kepatuhan langsung sinkron
       if (savedItem.bulan === selectedMonthPrefix) {
         setMonthReports((prev) => {
           const filtered = prev.filter((item) => item.id !== savedItem.id);
-          return [...filtered, savedItem].sort(
+          const nextList = [...filtered, savedItem].sort(
             (a, b) => b.tanggal.localeCompare(a.tanggal) || a.lingkungan - b.lingkungan
           );
+          writePoskamlingCache(
+            poskamlingMonthMemCache,
+            `${MONTH_CACHE_PREFIX}${selectedMonthPrefix}`,
+            selectedMonthPrefix,
+            nextList
+          );
+          return nextList;
         });
       }
 
@@ -523,7 +733,14 @@ export const RekapPoskamlingView: React.FC<{
         if (prev === null) return null;
         if (savedItem.tanggal !== selectedDate) return prev;
         const filtered = prev.filter((item) => item.id !== savedItem.id);
-        return [...filtered, savedItem].sort((a, b) => a.lingkungan - b.lingkungan);
+        const nextList = [...filtered, savedItem].sort((a, b) => a.lingkungan - b.lingkungan);
+        writePoskamlingCache(
+          poskamlingDayMemCache,
+          `${DAY_CACHE_PREFIX}${selectedDate}`,
+          selectedDate,
+          nextList
+        );
+        return nextList;
       });
 
       if (typeof window !== 'undefined') {
@@ -576,12 +793,16 @@ export const RekapPoskamlingView: React.FC<{
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => loadData()}
-              disabled={isLoading}
+              onClick={() => loadData(true)}
+              disabled={isLoading || isRevalidating}
               className="h-10 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-[#059669]' : ''}`} />
-              <span>Muat Ulang</span>
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  isLoading || isRevalidating ? 'animate-spin text-[#059669]' : ''
+                }`}
+              />
+              <span>{isRevalidating && !isLoading ? 'Menyinkronkan...' : 'Muat Ulang'}</span>
             </button>
             <button
               type="button"
@@ -659,9 +880,19 @@ export const RekapPoskamlingView: React.FC<{
       </div>
 
       {errorMsg && (
-        <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{errorMsg}</span>
+        <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadData(true)}
+            className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-100 border border-rose-300 text-rose-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Coba Lagi</span>
+          </button>
         </div>
       )}
 
@@ -766,8 +997,40 @@ export const RekapPoskamlingView: React.FC<{
               <RefreshCw className="w-4 h-4 animate-spin text-[#059669]" />
               <span>Memuat data layanan...</span>
             </div>
+          ) : errorMsg && !hasLoadedOnce ? (
+            <div className="py-10 px-4 rounded-xl bg-rose-50/70 border border-rose-200 text-center space-y-3">
+              <AlertTriangle className="w-7 h-7 text-rose-500 mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-rose-900">Gagal Memuat Data Poskamling</p>
+                <p className="text-xs text-rose-700 max-w-md mx-auto">{errorMsg}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadData(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Coba Lagi</span>
+              </button>
+            </div>
           ) : (
             <>
+              {monthReports.length === 0 && !errorMsg && (
+                <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                  <span>
+                    Belum ada laporan Poskamling tercatat untuk periode <strong>{selectedMonthLabel}</strong>.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => loadData(true)}
+                    disabled={isRevalidating}
+                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isRevalidating ? 'animate-spin' : ''}`} />
+                    <span>Coba Lagi</span>
+                  </button>
+                </div>
+              )}
               {/* TAB 1: HARI INI (Grid 24 Kotak) */}
               {activeSubTab === 'hari_ini' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">

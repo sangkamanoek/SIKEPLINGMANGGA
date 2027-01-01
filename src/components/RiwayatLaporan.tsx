@@ -40,11 +40,14 @@ import {
   extractNomorLingkungan,
 } from '../lib/formatter';
 import {
-  fetchPoskamlingByLingkungan,
+  fetchPoskamlingForPeriod,
   convertPoskamlingToLaporanHarianItem,
+  isPoskamlingManualLurah,
+  normalizePoskamlingLingkungan,
   POSKAMLING_UPDATED_EVENT,
   formatWaktuWib,
 } from '../lib/poskamlingService';
+import { fetchReportsFromFirestore } from '../lib/firestoreService';
 import { VirtualList } from './VirtualList';
 
 interface RiwayatLaporanProps {
@@ -163,46 +166,177 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
   const [poskamlingRecords, setPoskamlingRecords] = useState<LaporanPoskamlingItem[]>([]);
+  const [firestoreBaseReports, setFirestoreBaseReports] = useState<LaporanHarianItem[]>([]);
+  const [isLoadingParallel, setIsLoadingParallel] = useState<boolean>(false);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [selectedPoskamlingPreview, setSelectedPoskamlingPreview] = useState<LaporanPoskamlingItem | null>(null);
+  const baseFetchedRef = React.useRef<boolean>(false);
+  const loadSeqRef = React.useRef<number>(0);
 
   const isKepling = activeAccount?.role === 'kepling';
   const keplingNomorLingkungan = useMemo(() => {
     if (!isKepling || !activeAccount) return 0;
     return (
       activeAccount.nomorLingkungan ||
+      normalizePoskamlingLingkungan(activeAccount.lingkungan, activeAccount.id) ||
       extractNomorLingkungan(activeAccount.lingkungan) ||
       extractNomorLingkungan(activeAccount.id) ||
       0
     );
   }, [isKepling, activeAccount]);
 
-  // Ambil riwayat laporan_poskamling milik Kepling ini (getDocs + filter lingkungan) untuk digabung saat render
-  React.useEffect(() => {
-    if (!isKepling || !keplingNomorLingkungan) {
-      setPoskamlingRecords([]);
-      return;
+  // Boundary dates for intelligent fast range filtering (digunakan juga untuk query paralel getDocs)
+  const {
+    todayIso,
+    sevenDaysAgoIso,
+    thirtyDaysAgoIso,
+    thisMonthPrefix,
+    thisMonthName,
+    lastMonthPrefix,
+    lastMonthName,
+    thisYearPrefix,
+  } = useMemo(() => {
+    const today = new Date();
+    const todayIso = getTodayLocalIso();
+
+    const d7 = new Date();
+    d7.setDate(d7.getDate() - 6);
+    const sevenDaysAgoIso = d7.toISOString().split('T')[0];
+
+    const d30 = new Date();
+    d30.setDate(d30.getDate() - 29);
+    const thirtyDaysAgoIso = d30.toISOString().split('T')[0];
+
+    const thisMonthPrefix = todayIso.slice(0, 7);
+    const thisMonthName = today.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' });
+
+    const prevMonthDate = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    const prevMonthYear = prevMonthDate.getFullYear();
+    const prevMonthNum = String(prevMonthDate.getMonth() + 1).padStart(2, '0');
+    const lastMonthPrefix = `${prevMonthYear}-${prevMonthNum}`;
+    const lastMonthName = prevMonthDate.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' });
+
+    const thisYearPrefix = String(today.getFullYear());
+
+    return {
+      todayIso,
+      sevenDaysAgoIso,
+      thirtyDaysAgoIso,
+      thisMonthPrefix,
+      thisMonthName,
+      lastMonthPrefix,
+      lastMonthName,
+      thisYearPrefix,
+    };
+  }, []);
+
+  // Tentukan parameter periode & lingkungan aktif untuk fetch paralel getDocs
+  const activePoskamlingQueryParams = useMemo(() => {
+    let targetLk = 0;
+    if (isKepling && keplingNomorLingkungan > 0) {
+      targetLk = keplingNomorLingkungan;
+    } else if (!isKepling && selectedPetugas !== 'ALL') {
+      const matched = KEPLING_ACCOUNTS.find(
+        (k) => k.nama.trim().toLowerCase() === selectedPetugas.trim().toLowerCase()
+      );
+      if (matched?.nomorLingkungan) {
+        targetLk = matched.nomorLingkungan;
+      }
     }
+
+    let monthPrefix = '';
+    let yearPrefix = '';
+    let rangeStart = '';
+    let rangeEnd = '';
+
+    if (selectedMonthFilter !== 'ALL' && /^\d{4}-\d{2}$/.test(selectedMonthFilter)) {
+      monthPrefix = selectedMonthFilter;
+    } else if (dateFilterMode === 'TODAY') {
+      rangeStart = todayIso;
+      rangeEnd = todayIso;
+    } else if (dateFilterMode === 'LAST_7_DAYS') {
+      rangeStart = sevenDaysAgoIso;
+      rangeEnd = todayIso;
+    } else if (dateFilterMode === 'LAST_30_DAYS') {
+      rangeStart = thirtyDaysAgoIso;
+      rangeEnd = todayIso;
+    } else if (dateFilterMode === 'THIS_MONTH') {
+      monthPrefix = thisMonthPrefix;
+    } else if (dateFilterMode === 'LAST_MONTH') {
+      monthPrefix = lastMonthPrefix;
+    } else if (dateFilterMode === 'THIS_YEAR') {
+      yearPrefix = thisYearPrefix;
+    } else if (dateFilterMode === 'CUSTOM_RANGE' || startDate || endDate) {
+      rangeStart = startDate || '';
+      rangeEnd = endDate || '';
+    } else if (selectedDate) {
+      rangeStart = selectedDate;
+      rangeEnd = selectedDate;
+    }
+
+    return {
+      nomorLingkungan: targetLk || undefined,
+      monthPrefix: monthPrefix || undefined,
+      yearPrefix: yearPrefix || undefined,
+      startDate: rangeStart || undefined,
+      endDate: rangeEnd || undefined,
+    };
+  }, [
+    isKepling,
+    keplingNomorLingkungan,
+    selectedPetugas,
+    selectedMonthFilter,
+    dateFilterMode,
+    todayIso,
+    sevenDaysAgoIso,
+    thirtyDaysAgoIso,
+    thisMonthPrefix,
+    lastMonthPrefix,
+    thisYearPrefix,
+    startDate,
+    endDate,
+    selectedDate,
+  ]);
+
+  // Jalankan getDocs paralel (Promise.all) ke koleksi riwayat existing DAN laporan_poskamling
+  React.useEffect(() => {
     let cancelled = false;
-    const loadPoskamling = async () => {
+    const reqId = ++loadSeqRef.current;
+
+    const loadParallel = async (forceRefreshBase = false) => {
+      setIsLoadingParallel(true);
       try {
-        const list = await fetchPoskamlingByLingkungan(keplingNomorLingkungan);
-        if (!cancelled) {
-          setPoskamlingRecords(list);
+        const shouldFetchBase = forceRefreshBase || !baseFetchedRef.current;
+        const [baseList, posList] = await Promise.all([
+          shouldFetchBase ? fetchReportsFromFirestore().catch(() => null) : Promise.resolve(null),
+          fetchPoskamlingForPeriod(activePoskamlingQueryParams),
+        ]);
+        if (!cancelled && reqId === loadSeqRef.current) {
+          if (Array.isArray(baseList)) {
+            baseFetchedRef.current = true;
+            setFirestoreBaseReports(baseList as LaporanHarianItem[]);
+          }
+          setPoskamlingRecords(posList);
         }
       } catch {
-        // Biarkan riwayat harian tetap tampil meski poskamling gagal dimuat
+        // Biarkan data existing tetap tampil jika salah satu fetch mengalami kendala
+      } finally {
+        if (!cancelled && reqId === loadSeqRef.current) {
+          setIsLoadingParallel(false);
+        }
       }
     };
-    loadPoskamling();
+
+    loadParallel(reloadNonce > 0);
     const handleUpdated = () => {
-      loadPoskamling();
+      loadParallel(false);
     };
     window.addEventListener(POSKAMLING_UPDATED_EVENT, handleUpdated);
     return () => {
       cancelled = true;
       window.removeEventListener(POSKAMLING_UPDATED_EVENT, handleUpdated);
     };
-  }, [isKepling, keplingNomorLingkungan]);
+  }, [activePoskamlingQueryParams, reloadNonce]);
 
   const poskamlingLookupMap = useMemo(() => {
     const map = new Map<string, LaporanPoskamlingItem>();
@@ -211,6 +345,18 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
     });
     return map;
   }, [poskamlingRecords]);
+
+  const isManualLurahItem = React.useCallback(
+    (item: LaporanHarianItem): boolean => {
+      if (item.inputManualLurah === true) return true;
+      if (typeof item.sumberInput === 'string' && item.sumberInput.trim().toLowerCase() === 'manual_lurah') {
+        return true;
+      }
+      const posRec = poskamlingLookupMap.get(item.id);
+      return isPoskamlingManualLurah(posRec);
+    },
+    [poskamlingLookupMap]
+  );
 
   React.useEffect(() => {
     if (initialPetugasFilter) {
@@ -259,51 +405,6 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
   const isAnyKasi = isKasiPem || isKasiBang || isKasiTrantib;
   const isSuperAdminOnly = activeAccount?.role === 'super_admin';
 
-  // Boundary dates for intelligent fast range filtering
-  const {
-    todayIso,
-    sevenDaysAgoIso,
-    thirtyDaysAgoIso,
-    thisMonthPrefix,
-    thisMonthName,
-    lastMonthPrefix,
-    lastMonthName,
-    thisYearPrefix,
-  } = useMemo(() => {
-    const today = new Date();
-    const todayIso = getTodayLocalIso();
-
-    const d7 = new Date();
-    d7.setDate(d7.getDate() - 6);
-    const sevenDaysAgoIso = d7.toISOString().split('T')[0];
-
-    const d30 = new Date();
-    d30.setDate(d30.getDate() - 29);
-    const thirtyDaysAgoIso = d30.toISOString().split('T')[0];
-
-    const thisMonthPrefix = todayIso.slice(0, 7);
-    const thisMonthName = today.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' });
-
-    const prevMonthDate = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-    const prevMonthYear = prevMonthDate.getFullYear();
-    const prevMonthNum = String(prevMonthDate.getMonth() + 1).padStart(2, '0');
-    const lastMonthPrefix = `${prevMonthYear}-${prevMonthNum}`;
-    const lastMonthName = prevMonthDate.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' });
-
-    const thisYearPrefix = String(today.getFullYear());
-
-    return {
-      todayIso,
-      sevenDaysAgoIso,
-      thirtyDaysAgoIso,
-      thisMonthPrefix,
-      thisMonthName,
-      lastMonthPrefix,
-      lastMonthName,
-      thisYearPrefix,
-    };
-  }, []);
-
   const handleExecuteDelete = async (id: string) => {
     if (!onDeleteReport) return;
     setIsDeletingId(id);
@@ -346,21 +447,63 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
     return list;
   }, [items]);
 
-  // Scoped items based on active role (Domain Partitioning)
+  // Gabungkan laporan harian existing + hasil getDocs paralel + laporan_poskamling tanpa duplikasi
   const domainScopedItems = useMemo(() => {
-    let base = items;
-    if (isKepling && activeAccount) {
-      const dailyOwn = base.filter((item) => isReportMatchingKepling(item, activeAccount));
-      if (poskamlingRecords.length > 0) {
-        const virtualPoskamling = poskamlingRecords.map(convertPoskamlingToLaporanHarianItem);
-        return [...dailyOwn, ...virtualPoskamling].sort((a, b) => {
-          const isoA = getReportIsoDate(a) || '';
-          const isoB = getReportIsoDate(b) || '';
-          if (isoA !== isoB) return isoB.localeCompare(isoA);
-          return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
-        });
+    // 1. Gabungkan `items` dari parent dan hasil paralel Firestore berdasarkan `id` (utamakan `items` yang sudah lengkap fotonya)
+    const mergedMap = new Map<string, LaporanHarianItem>();
+    const seenPoskamlingKeys = new Set<string>();
+
+    const registerItem = (it: LaporanHarianItem) => {
+      if (!it || !it.id) return;
+      if (!mergedMap.has(it.id)) {
+        mergedMap.set(it.id, it);
       }
-      return dailyOwn;
+      if (it.id.startsWith('poskamling_') || it.isVirtualPoskamling) {
+        const iso = getReportIsoDate(it) || String(it.tanggal || '').trim();
+        const lk = normalizePoskamlingLingkungan(it.lingkungan, it.id, it.keplingId);
+        if (iso && lk > 0) {
+          seenPoskamlingKeys.add(`${iso}_poskamling_${lk}`);
+        }
+      }
+    };
+
+    items.forEach(registerItem);
+    firestoreBaseReports.forEach(registerItem);
+
+    // 2. Gabungkan data koleksi `laporan_poskamling` dengan deduplikasi `id` & `${tanggal}_poskamling_${lingkungan}`
+    poskamlingRecords.forEach((rec) => {
+      const virtualItem = convertPoskamlingToLaporanHarianItem(rec);
+      const lk =
+        normalizePoskamlingLingkungan(rec.lingkungan, rec.id, rec.kodeLingkungan) ||
+        rec.lingkungan ||
+        0;
+      const dedupKey = `${rec.tanggal}_poskamling_${lk}`;
+      if (mergedMap.has(virtualItem.id) || (rec.tanggal && lk > 0 && seenPoskamlingKeys.has(dedupKey))) {
+        return;
+      }
+      mergedMap.set(virtualItem.id, virtualItem);
+      if (rec.tanggal && lk > 0) {
+        seenPoskamlingKeys.add(dedupKey);
+      }
+    });
+
+    let base = Array.from(mergedMap.values()).sort((a, b) => {
+      const isoA = getReportIsoDate(a) || '';
+      const isoB = getReportIsoDate(b) || '';
+      if (isoA !== isoB) return isoB.localeCompare(isoA);
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+
+    // 3. Domain Partitioning sesuai peran pengguna
+    if (isKepling && activeAccount) {
+      return base.filter((item) => {
+        if (isReportMatchingKepling(item, activeAccount)) return true;
+        if (keplingNomorLingkungan > 0) {
+          const itemLk = normalizePoskamlingLingkungan(item.lingkungan, item.id, item.keplingId);
+          return itemLk === keplingNomorLingkungan;
+        }
+        return false;
+      });
     } else if (isKasiPem) {
       base = base.filter(isReportForPemerintahan);
     } else if (isKasiBang) {
@@ -369,7 +512,17 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
       base = base.filter(isReportForTrantibum);
     }
     return base;
-  }, [items, isKepling, activeAccount, poskamlingRecords, isKasiPem, isKasiBang, isKasiTrantib]);
+  }, [
+    items,
+    firestoreBaseReports,
+    poskamlingRecords,
+    isKepling,
+    activeAccount,
+    keplingNomorLingkungan,
+    isKasiPem,
+    isKasiBang,
+    isKasiTrantib,
+  ]);
 
   // Comprehensive multi-criteria filtering
   const filtered = useMemo(() => {
@@ -401,7 +554,11 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
           (k) => k.nama.trim().toLowerCase() === selectedPetugas.trim().toLowerCase()
         );
         if (targetKepling) {
-          if (!isReportMatchingKepling(item, targetKepling)) {
+          const matchedByIdentity = isReportMatchingKepling(item, targetKepling);
+          const itemLk = normalizePoskamlingLingkungan(item.lingkungan, item.id, item.keplingId);
+          const matchedByLk =
+            Boolean(targetKepling.nomorLingkungan) && itemLk === targetKepling.nomorLingkungan;
+          if (!matchedByIdentity && !matchedByLk) {
             return false;
           }
         } else if (
@@ -555,7 +712,7 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
     thisYearPrefix,
   ]);
 
-  // Aggregate stats across the filtered view
+  // Aggregate stats across the filtered view (kecualikan entri `Isi Manual` Lurah dari Kinerja Mandiri Kepling)
   const stats = useMemo(() => {
     let totalPbbWp = 0;
     let totalPerlinsosKk = 0;
@@ -564,8 +721,15 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
     let totalPoskamling = 0;
     let totalInfra = 0;
     let totalPosyandu = 0;
+    let totalKinerjaMandiri = 0;
+    let totalManualLurah = 0;
 
     filtered.forEach((i) => {
+      if (isManualLurahItem(i)) {
+        totalManualLurah += 1;
+        return;
+      }
+      totalKinerjaMandiri += 1;
       totalPbbWp += parseFloat(String(i.kinerja?.opsirPbbWp || 0)) || 0;
       totalPerlinsosKk += parseFloat(String(i.kinerja?.perlinsosKk || 0)) || 0;
       totalIkdOrang += parseFloat(String(i.kinerja?.ikdOrang || 0)) || 0;
@@ -581,8 +745,18 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
       }
     });
 
-    return { totalPbbWp, totalPerlinsosKk, totalIkdOrang, totalBpjsOrang, totalPoskamling, totalInfra, totalPosyandu };
-  }, [filtered]);
+    return {
+      totalPbbWp,
+      totalPerlinsosKk,
+      totalIkdOrang,
+      totalBpjsOrang,
+      totalPoskamling,
+      totalInfra,
+      totalPosyandu,
+      totalKinerjaMandiri,
+      totalManualLurah,
+    };
+  }, [filtered, isManualLurahItem]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -755,12 +929,15 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
           <button
             id="btn-refresh-riwayat"
             type="button"
-            onClick={onRefresh}
-            disabled={isLoading}
+            onClick={() => {
+              onRefresh();
+              setReloadNonce((n) => n + 1);
+            }}
+            disabled={isLoading || isLoadingParallel}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
             title="Muat ulang data & foto laporan"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading || isLoadingParallel ? 'animate-spin' : ''}`} />
             <span>Segarkan Data</span>
           </button>
         </div>
@@ -1166,11 +1343,20 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
 
         {/* Results Summary Bar */}
         <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="font-semibold text-slate-700 flex items-center gap-1.5">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
+          <div className="font-semibold text-slate-700 flex flex-wrap items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>
-              Menampilkan <strong>{filtered.length}</strong> dari <strong>{domainScopedItems.length}</strong> total laporan tersimpan.
+              Kinerja Mandiri Kepling: <strong className="text-emerald-700">{stats.totalKinerjaMandiri}</strong> laporan
+              <span className="text-slate-400"> (tampil {filtered.length} dari {domainScopedItems.length} total arsip)</span>
             </span>
+            {stats.totalManualLurah > 0 && (
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-[11px] font-bold"
+                title="Laporan Poskamling yang diinput manual oleh Lurah tetap ditampilkan di riwayat namun tidak dihitung ke total Kinerja Mandiri Kepling"
+              >
+                <span>{stats.totalManualLurah} Diinput Manual oleh Lurah (tidak dihitung kinerja)</span>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600">
@@ -1186,9 +1372,12 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
             <span className="bg-white px-2 py-1 rounded border border-slate-200">
               BPJS TK: <strong className="text-emerald-700">{stats.totalBpjsOrang} ORG</strong>
             </span>
-            <span className="bg-white px-2 py-1 rounded border border-amber-300 text-amber-900 flex items-center gap-1">
-              <Shield className="w-3 h-3 text-amber-600" />
-              Poskamling: <strong className="text-amber-700">{stats.totalPoskamling} Giat</strong>
+            <span
+              className="bg-white px-2 py-1 rounded border border-emerald-300 text-emerald-900 flex items-center gap-1"
+              title="Hanya menghitung laporan Poskamling mandiri dari Kepala Lingkungan"
+            >
+              <Shield className="w-3 h-3 text-[#059669]" />
+              Poskamling Mandiri: <strong className="text-[#059669]">{stats.totalPoskamling} Giat</strong>
             </span>
           </div>
         </div>
@@ -1265,10 +1454,17 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
                       </span>
                     )}
                     {item.id?.startsWith('poskamling_') && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                        <Shield className="w-3 h-3 text-[#059669]" />
-                        <span>Poskamling</span>
-                      </span>
+                      isManualLurahItem(item) ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded">
+                          <Shield className="w-3 h-3 text-amber-600" />
+                          <span>Diinput Manual oleh Lurah</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                          <Shield className="w-3 h-3 text-[#059669]" />
+                          <span>Poskamling</span>
+                        </span>
+                      )
                     )}
                     {(() => {
                       const keg = item.kinerja?.kegiatanLainnya || '';
@@ -1477,14 +1673,41 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
 
               {/* Poskamling Information Bar */}
               {item.kinerja?.poskamlingStatus && item.kinerja.poskamlingStatus !== 'Tidak Ada Giat' && (
-                <div className="p-2.5 bg-amber-50/80 border border-amber-200 rounded-lg text-xs text-amber-950 flex flex-wrap items-center gap-2">
-                  <span className="font-bold flex items-center gap-1 text-amber-900">
-                    <Shield className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <div
+                  className={`p-2.5 rounded-lg text-xs flex flex-wrap items-center gap-2 border ${
+                    isManualLurahItem(item)
+                      ? 'bg-amber-50/75 border-amber-300 text-amber-950'
+                      : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+                  }`}
+                >
+                  <span
+                    className={`font-bold flex items-center gap-1 ${
+                      isManualLurahItem(item) ? 'text-amber-900' : 'text-emerald-900'
+                    }`}
+                  >
+                    <Shield
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isManualLurahItem(item) ? 'text-amber-600' : 'text-[#059669]'
+                      }`}
+                    />
                     Poskamling:
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-amber-400 font-black text-[10px] text-slate-950">
+                  <span
+                    className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                      item.kinerja.poskamlingStatus === 'Ada Catatan'
+                        ? 'bg-amber-200 text-amber-950'
+                        : isManualLurahItem(item)
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                        : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                    }`}
+                  >
                     {item.kinerja.poskamlingStatus}
                   </span>
+                  {isManualLurahItem(item) && (
+                    <span className="text-[10px] font-semibold text-amber-800 bg-white/80 border border-amber-200 px-2 py-0.5 rounded">
+                      Tidak dihitung ke Kinerja Mandiri Kepling
+                    </span>
+                  )}
                   {item.kinerja.poskamlingJamOperasional && (
                     <span className="text-slate-700 font-medium">🕒 {item.kinerja.poskamlingJamOperasional}</span>
                   )}
@@ -1748,6 +1971,18 @@ export const RiwayatLaporan: React.FC<RiwayatLaporanProps> = ({
             </div>
 
             <div className="p-4 overflow-y-auto space-y-3">
+              {isPoskamlingManualLurah(selectedPoskamlingPreview) && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-start gap-2">
+                  <Shield className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold block">Diinput Manual oleh Lurah</span>
+                    <span className="text-[11px] text-amber-800">
+                      Tercatat terlaksana di Rekap Poskamling, namun tidak dihitung ke total Kinerja Mandiri Kepala Lingkungan.
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {selectedPoskamlingPreview.foto ? (
                 <div className="rounded-xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
                   <img

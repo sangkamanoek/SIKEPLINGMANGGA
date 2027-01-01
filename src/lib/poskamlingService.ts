@@ -19,10 +19,74 @@ import {
   LaporanPoskamlingItem,
   StatusKondisiPoskamling,
 } from '../types';
-import { ROMAN_NUMERALS } from '../data/keplingList';
+import { KEPLING_ACCOUNTS, ROMAN_NUMERALS } from '../data/keplingList';
 
 export const POSKAMLING_COLLECTION = 'laporan_poskamling';
 export const POSKAMLING_UPDATED_EVENT = 'poskamling-updated';
+
+/**
+ * Normalisasi berbagai format kode/nama lingkungan menjadi nomor 1..24:
+ * mendukung `LK01`–`LK24`, `2027-01-01_LK05`, angka `1`–`24`, Romawi `I`–`XXIV`,
+ * atau label `"Lingkungan IV"` / `"Lk. 4"`.
+ */
+export const normalizePoskamlingLingkungan = (
+  rawValue: unknown,
+  fallbackDocId?: string,
+  fallbackKodeLingkungan?: unknown
+): number => {
+  const candidates: unknown[] = [rawValue, fallbackKodeLingkungan, fallbackDocId];
+  for (const cand of candidates) {
+    if (typeof cand === 'number' && Number.isFinite(cand)) {
+      const n = Math.floor(cand);
+      if (n >= 1 && n <= 24) return n;
+    }
+    if (typeof cand !== 'string') continue;
+    const str = cand.trim();
+    if (!str) continue;
+
+    // 1. Format LK01..LK24 atau YYYY-MM-DD_LK05
+    const lkCodeMatch = str.match(/(?:^|[_\s-])lk\.?\s*0*(\d{1,2})\b/i);
+    if (lkCodeMatch) {
+      const n = parseInt(lkCodeMatch[1], 10);
+      if (n >= 1 && n <= 24) return n;
+    }
+
+    // 2. Angka murni "1".."24" atau "Lingkungan 4"
+    const pureNumMatch = str.match(/^(?:lingkungan\s*)?0*(\d{1,2})$/i);
+    if (pureNumMatch) {
+      const n = parseInt(pureNumMatch[1], 10);
+      if (n >= 1 && n <= 24) return n;
+    }
+
+    // 3. Romawi "I".."XXIV" atau "Lingkungan IV" / "Lk. XXIV"
+    const cleanedRoman = str
+      .replace(/^(?:kepala\s+)?(?:lingkungan|lk\.?)\s+/i, '')
+      .trim()
+      .toUpperCase();
+    const romanIdx = ROMAN_NUMERALS.indexOf(cleanedRoman);
+    if (romanIdx >= 0) return romanIdx + 1;
+  }
+  return 0;
+};
+
+/**
+ * Deteksi apakah laporan Poskamling berasal dari aksi `Isi Manual` Lurah.
+ */
+export const isPoskamlingManualLurah = (raw?: {
+  inputManualLurah?: boolean;
+  sumberInput?: string;
+  diinputOleh?: string;
+} | null): boolean => {
+  if (!raw) return false;
+  if (raw.inputManualLurah === true) return true;
+  if (typeof raw.sumberInput === 'string' && raw.sumberInput.trim().toLowerCase() === 'manual_lurah') {
+    return true;
+  }
+  if (typeof raw.diinputOleh === 'string' && raw.diinputOleh.trim().toLowerCase() === 'lurah') {
+    return true;
+  }
+  return false;
+};
 
 /**
  * ID dokumen deterministik: YYYY-MM-DD_LK01 .. YYYY-MM-DD_LK24
@@ -44,12 +108,21 @@ const normalizeDoc = (id: string, raw: Record<string, any>): LaporanPoskamlingIt
     typeof raw.bulan === 'string' && raw.bulan.trim().length >= 7
       ? raw.bulan.trim().slice(0, 7)
       : tanggal.slice(0, 7);
-  const lingkungan = Math.max(1, Math.min(24, Number(raw.lingkungan) || 1));
+  const parsedLk = normalizePoskamlingLingkungan(raw.lingkungan, id, raw.kodeLingkungan);
+  const lingkungan = parsedLk >= 1 && parsedLk <= 24 ? parsedLk : 1;
 
   const diinputOleh =
     typeof raw.diinputOleh === 'string' && raw.diinputOleh.trim()
       ? raw.diinputOleh.trim()
       : '';
+  const inputManualLurah = isPoskamlingManualLurah({
+    inputManualLurah: raw.inputManualLurah === true,
+    sumberInput: typeof raw.sumberInput === 'string' ? raw.sumberInput : '',
+    diinputOleh,
+  });
+  const sumberInput: 'kepling' | 'manual_lurah' = inputManualLurah
+    ? 'manual_lurah'
+    : 'kepling';
 
   return {
     id,
@@ -63,6 +136,8 @@ const normalizeDoc = (id: string, raw: Record<string, any>): LaporanPoskamlingIt
     foto: typeof raw.foto === 'string' ? raw.foto : '',
     waktuKirim: typeof raw.waktuKirim === 'string' ? raw.waktuKirim : '',
     ...(diinputOleh ? { diinputOleh } : {}),
+    inputManualLurah,
+    sumberInput,
   };
 };
 
@@ -246,6 +321,8 @@ export async function savePoskamlingReport(
     statusKondisi: normalizeStatusKondisi(input.statusKondisi),
     foto: typeof input.foto === 'string' ? input.foto : '',
     waktuKirim,
+    inputManualLurah: false,
+    sumberInput: 'kepling',
   });
 
   try {
@@ -253,6 +330,8 @@ export async function savePoskamlingReport(
     const saved: LaporanPoskamlingItem = {
       id: docId,
       ...payload,
+      inputManualLurah: false,
+      sumberInput: 'kepling',
     };
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(POSKAMLING_UPDATED_EVENT, { detail: saved }));
@@ -354,6 +433,68 @@ export async function fetchPoskamlingByLingkungan(
   }
 }
 
+/**
+ * Ambil laporan_poskamling menggunakan `getDocs` (tanpa composite index) sesuai filter
+ * lingkungan / bulan / tahun / rentang tanggal yang sedang dipilih di Riwayat Kinerja.
+ */
+export async function fetchPoskamlingForPeriod(options?: {
+  nomorLingkungan?: number;
+  monthPrefix?: string; // YYYY-MM
+  yearPrefix?: string; // YYYY
+  startDate?: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+}): Promise<LaporanPoskamlingItem[]> {
+  if (!db || isFirestoreQuotaCooldownActive()) return [];
+  const { nomorLingkungan, monthPrefix, yearPrefix, startDate, endDate } = options || {};
+
+  try {
+    let snap;
+    if (nomorLingkungan && nomorLingkungan >= 1 && nomorLingkungan <= 24) {
+      const safeLk = Math.floor(nomorLingkungan);
+      snap = await getDocs(
+        query(collection(db, POSKAMLING_COLLECTION), where('lingkungan', '==', safeLk))
+      );
+    } else if (monthPrefix && /^\d{4}-\d{2}$/.test(monthPrefix)) {
+      snap = await getDocs(
+        query(collection(db, POSKAMLING_COLLECTION), where('bulan', '==', monthPrefix))
+      );
+    } else if (startDate && endDate && startDate === endDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+      snap = await getDocs(
+        query(collection(db, POSKAMLING_COLLECTION), where('tanggal', '==', startDate))
+      );
+    } else {
+      snap = await getDocs(collection(db, POSKAMLING_COLLECTION));
+    }
+
+    const list: LaporanPoskamlingItem[] = [];
+    snap.forEach((docSnap) => {
+      const item = normalizeDoc(docSnap.id, docSnap.data() as Record<string, any>);
+      if (monthPrefix && /^\d{4}-\d{2}$/.test(monthPrefix) && !item.tanggal.startsWith(monthPrefix)) {
+        return;
+      }
+      if (yearPrefix && /^\d{4}$/.test(yearPrefix) && !item.tanggal.startsWith(yearPrefix)) {
+        return;
+      }
+      if (startDate && item.tanggal && item.tanggal < startDate) {
+        return;
+      }
+      if (endDate && item.tanggal && item.tanggal > endDate) {
+        return;
+      }
+      list.push(item);
+    });
+
+    return list.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || a.lingkungan - b.lingkungan);
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+      return [];
+    }
+    console.error('[Poskamling] Gagal memuat laporan untuk periode:', err);
+    return [];
+  }
+}
+
 const NAMA_HARI_ID = ['MINGGU', 'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU'];
 
 export const getIndonesianDayName = (isoDate: string): string => {
@@ -382,20 +523,26 @@ export const formatWaktuWib = (isoString: string): string => {
 
 /**
  * Konversi 1 item `laporan_poskamling` ke bentuk `LaporanHarianItem` secara virtual saat render
- * di Arsip Laporan Harian milik Kepling (tanpa menulis/menggandakan data di Firestore).
+ * di Riwayat Kinerja Kepala Lingkungan (tanpa menulis/menggandakan data di Firestore).
  */
 export const convertPoskamlingToLaporanHarianItem = (
   item: LaporanPoskamlingItem
 ): LaporanHarianItem => {
-  const roman = ROMAN_NUMERALS[(item.lingkungan || 1) - 1] || String(item.lingkungan);
+  const lkNum =
+    normalizePoskamlingLingkungan(item.lingkungan, item.id, item.kodeLingkungan) || 1;
+  const roman = ROMAN_NUMERALS[lkNum - 1] || String(lkNum);
+  const matchedKepling = KEPLING_ACCOUNTS.find((k) => k.nomorLingkungan === lkNum);
   const hasPhoto = Boolean(item.foto && item.foto.trim().length > 20);
+  const manualLurah = isPoskamlingManualLurah(item);
+  const sumberInput: 'kepling' | 'manual_lurah' = manualLurah ? 'manual_lurah' : 'kepling';
+
   return {
     id: `poskamling_${item.id}`,
-    keplingId: `kepling_${item.lingkungan}`,
+    keplingId: matchedKepling?.id || `kepling_${lkNum}`,
     hari: getIndonesianDayName(item.tanggal) || 'HARIAN',
     tanggal: item.tanggal,
     tanggalLaporan: item.tanggal,
-    namaKepling: item.namaKepling || `Kepala Lingkungan ${roman}`,
+    namaKepling: item.namaKepling || matchedKepling?.nama || `Kepala Lingkungan ${roman}`,
     jabatan: `Kepala Lingkungan ${roman}`,
     lingkungan: `Lingkungan ${roman}`,
     kelurahan: 'Kelurahan Mangga',
@@ -427,5 +574,8 @@ export const convertPoskamlingToLaporanHarianItem = (
       : [],
     createdAt: item.waktuKirim || `${item.tanggal}T00:00:00.000Z`,
     updatedAt: item.waktuKirim || `${item.tanggal}T00:00:00.000Z`,
+    inputManualLurah: manualLurah,
+    sumberInput,
+    isVirtualPoskamling: true,
   };
 };

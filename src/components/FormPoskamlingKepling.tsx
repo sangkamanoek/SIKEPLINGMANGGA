@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import {
   Shield,
   Calendar,
@@ -20,11 +21,17 @@ import {
   UserAccount,
 } from '../types';
 import {
+  db,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExhaustedError,
+  markFirestoreQuotaExhausted,
+} from '../lib/firebase';
+import {
+  POSKAMLING_COLLECTION,
+  buildPoskamlingDocId,
   compressPoskamlingPhotoToWebp,
   estimateBase64Kb,
-  fetchPoskamlingByLingkungan,
   formatWaktuWib,
-  getPoskamlingByDateAndLingkungan,
   savePoskamlingReport,
 } from '../lib/poskamlingService';
 import {
@@ -46,6 +53,126 @@ const getYesterdayLocalIso = (): string => {
   return getTodayLocalIso(d);
 };
 
+// Stale-while-revalidate in-memory & localStorage caches (keyed by lingkungan, tanggal & tahun)
+const docMemCache = new Map<string, LaporanPoskamlingItem | null>();
+const historyMemCache = new Map<string, LaporanPoskamlingItem[]>();
+const DOC_CACHE_PREFIX = 'simangga_poskamling_doc_v1_';
+const HIST_CACHE_PREFIX = 'simangga_poskamling_hist_v1_';
+const FORM_FETCH_TIMEOUT_MS = 12000;
+
+const normalizeDocRecord = (
+  id: string,
+  raw: Record<string, any>
+): LaporanPoskamlingItem => {
+  const tanggal = typeof raw.tanggal === 'string' ? raw.tanggal.trim() : '';
+  const bulan =
+    typeof raw.bulan === 'string' && raw.bulan.trim().length >= 7
+      ? raw.bulan.trim().slice(0, 7)
+      : tanggal.slice(0, 7);
+  const lingkungan = Math.max(1, Math.min(24, Number(raw.lingkungan) || 1));
+  const diinputOleh =
+    typeof raw.diinputOleh === 'string' && raw.diinputOleh.trim()
+      ? raw.diinputOleh.trim()
+      : '';
+  return {
+    id,
+    tanggal,
+    bulan,
+    lingkungan,
+    namaKepling: typeof raw.namaKepling === 'string' ? raw.namaKepling : '',
+    jamRonda: typeof raw.jamRonda === 'string' ? raw.jamRonda : '',
+    catatan: typeof raw.catatan === 'string' ? raw.catatan : '',
+    statusKondisi:
+      raw.statusKondisi === 'Ada Catatan'
+        ? 'Ada Catatan'
+        : 'Terlaksana, Aman & Kondusif',
+    foto: typeof raw.foto === 'string' ? raw.foto : '',
+    waktuKirim: typeof raw.waktuKirim === 'string' ? raw.waktuKirim : '',
+    ...(diinputOleh ? { diinputOleh } : {}),
+  };
+};
+
+const withTimeout = <T,>(promise: Promise<T>, ms = FORM_FETCH_TIMEOUT_MS): Promise<T> => {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error('Permintaan data melewati batas waktu. Silakan coba lagi.'));
+    }, ms);
+    promise
+      .then((val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      });
+  });
+};
+
+const readDocCache = (
+  key: string
+): { hit: boolean; value: LaporanPoskamlingItem | null } => {
+  if (docMemCache.has(key)) {
+    return { hit: true, value: docMemCache.get(key) ?? null };
+  }
+  try {
+    const raw = localStorage.getItem(`${DOC_CACHE_PREFIX}${key}`);
+    if (raw === null) return { hit: false, value: null };
+    const parsed = JSON.parse(raw);
+    const val = parsed && typeof parsed === 'object' ? (parsed as LaporanPoskamlingItem) : null;
+    docMemCache.set(key, val);
+    return { hit: true, value: val };
+  } catch {
+    return { hit: false, value: null };
+  }
+};
+
+const writeDocCache = (key: string, value: LaporanPoskamlingItem | null) => {
+  docMemCache.set(key, value);
+  try {
+    localStorage.setItem(`${DOC_CACHE_PREFIX}${key}`, JSON.stringify(value));
+  } catch {
+    try {
+      const compact = value ? { ...value, foto: '' } : null;
+      localStorage.setItem(`${DOC_CACHE_PREFIX}${key}`, JSON.stringify(compact));
+    } catch {
+      // Abaikan jika storage penuh
+    }
+  }
+};
+
+const readHistoryCache = (key: string): LaporanPoskamlingItem[] | null => {
+  if (historyMemCache.has(key)) {
+    return historyMemCache.get(key) || [];
+  }
+  try {
+    const raw = localStorage.getItem(`${HIST_CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      historyMemCache.set(key, parsed);
+      return parsed;
+    }
+  } catch {
+    // Abaikan jika rusak
+  }
+  return null;
+};
+
+const writeHistoryCache = (key: string, items: LaporanPoskamlingItem[]) => {
+  historyMemCache.set(key, items);
+  try {
+    localStorage.setItem(`${HIST_CACHE_PREFIX}${key}`, JSON.stringify(items));
+  } catch {
+    try {
+      const compact = items.map((it) => ({ ...it, foto: '' }));
+      localStorage.setItem(`${HIST_CACHE_PREFIX}${key}`, JSON.stringify(compact));
+    } catch {
+      // Abaikan jika storage penuh
+    }
+  }
+};
+
 export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
   activeAccount,
   onShowToast,
@@ -53,6 +180,7 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
 }) => {
   const hariIni = useMemo(() => getTodayLocalIso(), []);
   const kemarin = useMemo(() => getYesterdayLocalIso(), []);
+  const currentYear = hariIni.slice(0, 4);
 
   const nomorLingkungan = useMemo(() => {
     return (
@@ -64,6 +192,7 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
   }, [activeAccount]);
 
   const romanLingkungan = ROMAN_NUMERALS[nomorLingkungan - 1] || String(nomorLingkungan);
+  const historyCacheKey = `lk${nomorLingkungan}_${currentYear}`;
 
   const [tanggal, setTanggal] = useState<string>(hariIni);
   const [jamRonda, setJamRonda] = useState<string>('');
@@ -81,58 +210,159 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
 
-  const [recentReports, setRecentReports] = useState<LaporanPoskamlingItem[]>([]);
-  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
+  const initialHistoryCache = useMemo(
+    () => readHistoryCache(historyCacheKey),
+    [historyCacheKey]
+  );
+  const [recentReports, setRecentReports] = useState<LaporanPoskamlingItem[]>(
+    () => initialHistoryCache ?? []
+  );
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(
+    () => initialHistoryCache === null
+  );
+  const [historyErrorMsg, setHistoryErrorMsg] = useState<string>('');
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const docReqSeqRef = useRef<number>(0);
+  const historyReqSeqRef = useRef<number>(0);
+
+  const applyDocToForm = useCallback((found: LaporanPoskamlingItem | null) => {
+    setExistingReport(found);
+    if (found) {
+      setJamRonda(found.jamRonda || '');
+      setStatusKondisi(
+        found.statusKondisi === 'Ada Catatan'
+          ? 'Ada Catatan'
+          : 'Terlaksana, Aman & Kondusif'
+      );
+      setCatatan(found.catatan || '');
+      setFoto(found.foto || '');
+      setFotoSizeKb(found.foto ? estimateBase64Kb(found.foto) : 0);
+    } else {
+      setJamRonda('');
+      setStatusKondisi('Terlaksana, Aman & Kondusif');
+      setCatatan('');
+      setFoto('');
+      setFotoSizeKb(0);
+    }
+  }, []);
 
   const loadExistingForDate = useCallback(
-    async (targetDate: string) => {
+    async (targetDate: string, forceSpinner = false) => {
       if (!targetDate) return;
-      setIsLoadingDoc(true);
+      const reqId = ++docReqSeqRef.current;
+      const docKey = `lk${nomorLingkungan}_${targetDate}`;
+      const cached = readDocCache(docKey);
+
+      // Fallback cek dari cache riwayat jika dokumen per tanggal belum tersimpan terpisah
+      const cachedHist = readHistoryCache(`lk${nomorLingkungan}_${targetDate.slice(0, 4)}`);
+      const fromHist = cachedHist?.find((it) => it.tanggal === targetDate) ?? null;
+
+      if (cached.hit && !forceSpinner) {
+        applyDocToForm(cached.value);
+        setIsLoadingDoc(false);
+      } else if (fromHist && !forceSpinner) {
+        applyDocToForm(fromHist);
+        setIsLoadingDoc(false);
+      } else {
+        setIsLoadingDoc(true);
+      }
+
       setErrorMsg('');
       setSuccessMsg('');
+
       try {
-        const found = await getPoskamlingByDateAndLingkungan(targetDate, nomorLingkungan);
-        setExistingReport(found);
-        if (found) {
-          setJamRonda(found.jamRonda || '');
-          setStatusKondisi(
-            found.statusKondisi === 'Ada Catatan'
-              ? 'Ada Catatan'
-              : 'Terlaksana, Aman & Kondusif'
-          );
-          setCatatan(found.catatan || '');
-          setFoto(found.foto || '');
-          setFotoSizeKb(found.foto ? estimateBase64Kb(found.foto) : 0);
-        } else {
-          setJamRonda('');
-          setStatusKondisi('Terlaksana, Aman & Kondusif');
-          setCatatan('');
-          setFoto('');
-          setFotoSizeKb(0);
+        if (!db) {
+          throw new Error('Koneksi database belum siap.');
         }
-      } catch {
-        setErrorMsg('Gagal memuat data laporan untuk tanggal terpilih.');
+        if (isFirestoreQuotaCooldownActive()) {
+          throw new Error('Batas penggunaan harian sementara tercapai. Silakan coba lagi nanti.');
+        }
+        const docId = buildPoskamlingDocId(targetDate, nomorLingkungan);
+        const snap = await withTimeout(getDoc(doc(db, POSKAMLING_COLLECTION, docId)));
+        const found = snap.exists()
+          ? normalizeDocRecord(snap.id, snap.data() as Record<string, any>)
+          : null;
+
+        writeDocCache(docKey, found);
+        if (reqId === docReqSeqRef.current) {
+          applyDocToForm(found);
+        }
+      } catch (err: any) {
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreQuotaExhausted(err);
+        }
+        if (reqId === docReqSeqRef.current) {
+          setErrorMsg(
+            err?.message || 'Gagal memuat data laporan untuk tanggal terpilih.'
+          );
+        }
       } finally {
-        setIsLoadingDoc(false);
+        if (reqId === docReqSeqRef.current) {
+          setIsLoadingDoc(false);
+        }
       }
     },
-    [nomorLingkungan]
+    [nomorLingkungan, applyDocToForm]
   );
 
-  const loadRecentHistory = useCallback(async () => {
-    setIsLoadingHistory(true);
-    try {
-      const list = await fetchPoskamlingByLingkungan(nomorLingkungan);
-      setRecentReports(list.slice(0, 7));
-    } catch {
-      // Abaikan jika gagal memuat riwayat ringkas
-    } finally {
-      setIsLoadingHistory(false);
-    }
-  }, [nomorLingkungan]);
+  const loadRecentHistory = useCallback(
+    async (forceSpinner = false) => {
+      const reqId = ++historyReqSeqRef.current;
+      const cached = readHistoryCache(historyCacheKey);
+
+      if (cached !== null && !forceSpinner) {
+        setRecentReports(cached);
+        setIsLoadingHistory(false);
+      } else {
+        setIsLoadingHistory(true);
+      }
+      setHistoryErrorMsg('');
+
+      try {
+        if (!db) {
+          throw new Error('Koneksi database belum siap.');
+        }
+        if (isFirestoreQuotaCooldownActive()) {
+          throw new Error('Batas penggunaan harian sementara tercapai. Silakan coba lagi nanti.');
+        }
+        const safeLk = Math.max(1, Math.min(24, Math.floor(Number(nomorLingkungan))));
+        // Single-field where query + sort di client (tanpa composite index)
+        const q = query(
+          collection(db, POSKAMLING_COLLECTION),
+          where('lingkungan', '==', safeLk)
+        );
+        const snap = await withTimeout(getDocs(q));
+        const list: LaporanPoskamlingItem[] = [];
+        snap.forEach((docSnap) => {
+          list.push(normalizeDocRecord(docSnap.id, docSnap.data() as Record<string, any>));
+        });
+        const sortedTop = list
+          .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
+          .slice(0, 7);
+
+        writeHistoryCache(historyCacheKey, sortedTop);
+        if (reqId === historyReqSeqRef.current) {
+          setRecentReports(sortedTop);
+        }
+      } catch (err: any) {
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreQuotaExhausted(err);
+        }
+        if (reqId === historyReqSeqRef.current) {
+          setHistoryErrorMsg(
+            err?.message || 'Gagal memuat riwayat Poskamling terbaru.'
+          );
+        }
+      } finally {
+        if (reqId === historyReqSeqRef.current) {
+          setIsLoadingHistory(false);
+        }
+      }
+    },
+    [nomorLingkungan, historyCacheKey]
+  );
 
   useEffect(() => {
     loadExistingForDate(tanggal);
@@ -200,18 +430,21 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
       });
 
       setExistingReport(saved);
+      writeDocCache(`lk${nomorLingkungan}_${tanggal}`, saved);
       const msg = existingReport
         ? `Laporan Poskamling tanggal ${formatTanggalIndonesia(tanggal)} berhasil diperbarui.`
         : `Laporan Poskamling tanggal ${formatTanggalIndonesia(tanggal)} berhasil dikirim.`;
       setSuccessMsg(msg);
       onShowToast?.(msg, 'success');
 
-      // Perbarui daftar riwayat singkat di bawah formulir
+      // Perbarui daftar riwayat singkat & cache SWR di bawah formulir
       setRecentReports((prev) => {
         const filtered = prev.filter((item) => item.id !== saved.id);
-        return [saved, ...filtered]
+        const nextList = [saved, ...filtered]
           .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
           .slice(0, 7);
+        writeHistoryCache(historyCacheKey, nextList);
+        return nextList;
       });
     } catch (err: any) {
       const errText = err?.message || 'Gagal menyimpan laporan Poskamling. Silakan coba lagi.';
@@ -280,9 +513,19 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
         )}
 
         {errorMsg && (
-          <div className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-            <span>{errorMsg}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              <span>{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadExistingForDate(tanggal, true)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-100 border border-rose-300 text-rose-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Coba Lagi</span>
+            </button>
           </div>
         )}
 
@@ -549,9 +792,31 @@ export const FormPoskamlingKepling: React.FC<FormPoskamlingKeplingProps> = ({
             <RefreshCw className="w-4 h-4 animate-spin text-[#059669]" />
             <span>Memuat data layanan...</span>
           </div>
+        ) : historyErrorMsg && recentReports.length === 0 ? (
+          <div className="py-6 px-4 text-center space-y-2.5 bg-rose-50/70 rounded-xl border border-rose-200">
+            <p className="text-xs font-semibold text-rose-700">{historyErrorMsg}</p>
+            <button
+              type="button"
+              onClick={() => loadRecentHistory(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Coba Lagi</span>
+            </button>
+          </div>
         ) : recentReports.length === 0 ? (
-          <div className="py-6 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-            Belum ada laporan Poskamling yang tercatat untuk Lingkungan {romanLingkungan}.
+          <div className="py-6 px-4 text-center space-y-2.5 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+            <p className="text-xs text-slate-500">
+              Belum ada laporan Poskamling yang tercatat untuk Lingkungan {romanLingkungan}.
+            </p>
+            <button
+              type="button"
+              onClick={() => loadRecentHistory(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Coba Lagi</span>
+            </button>
           </div>
         ) : (
           <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
