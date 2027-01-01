@@ -4,6 +4,8 @@ import {
   PosyanduReport,
   PosyanduSpmKey,
   PosyanduSpmPelayanan,
+  PosyanduKeluhanBidang,
+  PosyanduKeluhanSpmItem,
 } from '../types';
 import {
   POSYANDU_ILP_UNITS,
@@ -178,6 +180,105 @@ export const BULAN_INDO = [
   'November',
   'Desember',
 ];
+
+export const KELUHAN_SPM_BIDANG_OPTIONS: PosyanduKeluhanBidang[] = [
+  'Pendidikan',
+  'Kesehatan',
+  'Pekerjaan Umum',
+  'Perumahan Rakyat',
+  'Trantibum & Linmas',
+  'Sosial',
+];
+
+export const KELUHAN_SPM_BIDANG_TO_KEY: Record<PosyanduKeluhanBidang, PosyanduSpmKey> = {
+  Pendidikan: 'pendidikan',
+  Kesehatan: 'kesehatan',
+  'Pekerjaan Umum': 'pekerjaanUmum',
+  'Perumahan Rakyat': 'perumahanRakyat',
+  'Trantibum & Linmas': 'trantibumlinmas',
+  Sosial: 'sosial',
+};
+
+export const normalizeKeluhanSpm = (
+  report?: PosyanduReport | null
+): PosyanduKeluhanSpmItem[] => {
+  if (!report || !Array.isArray(report.keluhanSpm)) return [];
+  return report.keluhanSpm
+    .map((item, idx) => {
+      const bidangRaw = String(item?.bidang || '').trim();
+      const matchedBidang =
+        KELUHAN_SPM_BIDANG_OPTIONS.find(
+          (opt) => opt.toLowerCase() === bidangRaw.toLowerCase()
+        ) || 'Kesehatan';
+      return {
+        id: String(item?.id || `keluhan_${idx + 1}`),
+        bidang: matchedBidang,
+        namaWarga: String(item?.namaWarga || '').trim(),
+        alamatLingkungan: String(item?.alamatLingkungan || '').trim(),
+        permasalahan: String(item?.permasalahan || '').trim(),
+      };
+    })
+    .filter(
+      (item) =>
+        item.namaWarga !== '' ||
+        item.alamatLingkungan !== '' ||
+        item.permasalahan !== ''
+    );
+};
+
+export const buildCatatanKendalaFromKeluhanSpm = (
+  items?: PosyanduKeluhanSpmItem[] | null
+): string => {
+  const valid = Array.isArray(items)
+    ? items
+        .map((item) => ({
+          bidang: item?.bidang || 'Kesehatan',
+          namaWarga: String(item?.namaWarga || '').trim(),
+          alamatLingkungan: String(item?.alamatLingkungan || '').trim(),
+          permasalahan: String(item?.permasalahan || '').trim(),
+        }))
+        .filter(
+          (item) =>
+            item.namaWarga !== '' ||
+            item.alamatLingkungan !== '' ||
+            item.permasalahan !== ''
+        )
+    : [];
+
+  if (valid.length === 0) {
+    return 'Tidak ada keluhan warga';
+  }
+
+  const countMap = new Map<PosyanduKeluhanBidang, number>();
+  valid.forEach((item) => {
+    countMap.set(item.bidang, (countMap.get(item.bidang) || 0) + 1);
+  });
+
+  const countsStr = KELUHAN_SPM_BIDANG_OPTIONS.filter((b) => (countMap.get(b) || 0) > 0)
+    .map((b) => `${b} (${countMap.get(b)})`)
+    .join(', ');
+
+  const detailsStr = valid
+    .map((item) => {
+      const nama = item.namaWarga || 'Warga';
+      const alamat = item.alamatLingkungan ? ` (${item.alamatLingkungan})` : '';
+      const uraian = item.permasalahan || '-';
+      return `[${item.bidang}] ${nama}${alamat} - ${uraian}`;
+    })
+    .join('; ');
+
+  return `Tercatat ${valid.length} keluhan warga: ${countsStr}. Rincian: ${detailsStr}`;
+};
+
+export const resolveCatatanKendala2027 = (report: PosyanduReport): string => {
+  const keluhanList = normalizeKeluhanSpm(report);
+  if (keluhanList.length > 0) {
+    return buildCatatanKendalaFromKeluhanSpm(keluhanList);
+  }
+  const explicit = String(report.catatanKendala || '').trim();
+  if (explicit) return explicit;
+  return 'Tidak ada keluhan warga';
+};
 
 export const createEmptyPosyanduSpm = (): PosyanduSpmPelayanan => ({
   pendidikan: { aktif: false, jumlahSasaran: 0, kegiatan: [], catatan: '' },
@@ -460,9 +561,7 @@ export const PosyanduSinglePrintDocument: React.FC<{
   const is2027 = isPosyanduFormat2027(report);
   const unitName = resolvePosyanduUnitName(report);
   const photos = getPosyanduPhotosNormalized(report, 2);
-  const spm = normalizePosyanduSpm(report);
   const totalUsia = getKesehatanAgeTotal(report);
-  const totalLintasSpm = getTotalLintasSpm(report);
 
   if (!is2027) {
     // =========================================================================
@@ -879,121 +978,187 @@ export const PosyanduSinglePrintDocument: React.FC<{
         </table>
       </div>
 
-      {/* Tabel B: 6 Bidang SPM (Permendagri No. 13 Tahun 2024) */}
-      <div className="mb-3.5">
-        <div style={{ fontSize: '9.5pt', fontWeight: 'bold', marginBottom: '5px' }}>
-          B. Capaian Pelayanan 6 Bidang SPM (Permendagri No. 13 Tahun 2024)
-        </div>
-        <table
-          className="w-full"
-          style={{ width: '100%', borderCollapse: 'collapse', fontSize: '8.8pt' }}
-        >
-          <thead>
-            <tr style={{ backgroundColor: '#ECFDF5' }}>
-              <th style={{ border: '1px solid #000000', padding: '5px 6px', width: '6%', textAlign: 'center' }}>
-                No
-              </th>
-              <th style={{ border: '1px solid #000000', padding: '5px 6px', width: '24%', textAlign: 'left' }}>
-                Bidang SPM
-              </th>
-              <th style={{ border: '1px solid #000000', padding: '5px 6px', width: '12%', textAlign: 'center' }}>
-                Status
-              </th>
-              <th style={{ border: '1px solid #000000', padding: '5px 6px', width: '15%', textAlign: 'center' }}>
-                Jumlah Layanan
-              </th>
-              <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'left' }}>
-                Catatan / Kegiatan Singkat
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {POSYANDU_SPM_DEFINITIONS.map((def) => {
-              const item = spm[def.key];
-              const count =
-                def.key === 'kesehatan'
-                  ? item.aktif
-                    ? Math.max(totalUsia, Number(item.jumlahSasaran) || 0)
-                    : 0
-                  : item.aktif
-                  ? Number(item.jumlahSasaran) || 0
-                  : 0;
-              const notes: string[] = [];
-              if (item.kegiatan && item.kegiatan.length > 0) {
-                notes.push(item.kegiatan.join(', '));
-              }
-              if (item.catatan && item.catatan.trim()) {
-                notes.push(item.catatan.trim());
-              }
-              return (
-                <tr key={def.key}>
-                  <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'center' }}>
-                    {def.number}
-                  </td>
-                  <td style={{ border: '1px solid #000000', padding: '4px 6px', fontWeight: 'bold' }}>
-                    {def.shortLabel}
-                  </td>
-                  <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'center' }}>
-                    {item.aktif ? 'Terlaksana' : '-'}
-                  </td>
-                  <td
-                    style={{
-                      border: '1px solid #000000',
-                      padding: '4px 6px',
-                      textAlign: 'center',
-                      fontWeight: 'bold',
-                    }}
-                  >
-                    {count}
-                  </td>
-                  <td style={{ border: '1px solid #000000', padding: '4px 6px' }}>
-                    {notes.length > 0 ? notes.join(' — ') : '-'}
-                  </td>
-                </tr>
-              );
-            })}
-            <tr style={{ backgroundColor: '#F8FAFC' }}>
-              <td
-                colSpan={3}
-                style={{
-                  border: '1px solid #000000',
-                  padding: '5px 6px',
-                  fontWeight: 'bold',
-                  textAlign: 'right',
-                }}
-              >
-                TOTAL PELAYANAN LINTAS 6 BIDANG SPM
-              </td>
-              <td
-                style={{
-                  border: '1px solid #000000',
-                  padding: '5px 6px',
-                  fontWeight: 'bold',
-                  textAlign: 'center',
-                }}
-              >
-                {totalLintasSpm}
-              </td>
-              <td style={{ border: '1px solid #000000', padding: '5px 6px', fontSize: '8pt' }}>
-                {report.jumlahRujukanKesehatan ? `Rujukan Pustu/Puskesmas: ${report.jumlahRujukanKesehatan} jiwa` : '-'}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      {/* Tabel B: Permasalahan / Keluhan Warga (6 Bidang SPM) */}
+      {(() => {
+        const keluhanList = normalizeKeluhanSpm(report);
+        const autoCatatanKendala = resolveCatatanKendala2027(report);
+        const keteranganTambahan = String(report.posyanduKeterangan || '').trim();
+        const showTambahan =
+          keteranganTambahan !== '' && keteranganTambahan !== autoCatatanKendala;
 
-      {/* Catatan Tambahan */}
-      {report.posyanduKeterangan && (
-        <div className="mb-3.5" style={{ fontSize: '8.8pt' }}>
-          <strong>Catatan / Kendala / Tindak Lanjut:</strong> {report.posyanduKeterangan}
-        </div>
-      )}
+        return (
+          <>
+            <div className="mb-3.5">
+              <div style={{ fontSize: '9.5pt', fontWeight: 'bold', marginBottom: '5px' }}>
+                B. Permasalahan / Keluhan Warga (6 Bidang SPM — Permendagri No. 13 Tahun 2024)
+              </div>
+              <table
+                className="w-full"
+                style={{ width: '100%', borderCollapse: 'collapse', fontSize: '8.8pt' }}
+              >
+                <thead>
+                  <tr style={{ backgroundColor: '#ECFDF5' }}>
+                    <th
+                      style={{
+                        border: '1px solid #000000',
+                        padding: '5px 5px',
+                        width: '6%',
+                        textAlign: 'center',
+                      }}
+                    >
+                      No
+                    </th>
+                    <th
+                      style={{
+                        border: '1px solid #000000',
+                        padding: '5px 6px',
+                        width: '19%',
+                        textAlign: 'left',
+                      }}
+                    >
+                      Bidang SPM
+                    </th>
+                    <th
+                      style={{
+                        border: '1px solid #000000',
+                        padding: '5px 6px',
+                        width: '19%',
+                        textAlign: 'left',
+                      }}
+                    >
+                      Nama Warga
+                    </th>
+                    <th
+                      style={{
+                        border: '1px solid #000000',
+                        padding: '5px 6px',
+                        width: '23%',
+                        textAlign: 'left',
+                      }}
+                    >
+                      Alamat / Lingkungan
+                    </th>
+                    <th
+                      style={{
+                        border: '1px solid #000000',
+                        padding: '5px 6px',
+                        textAlign: 'left',
+                      }}
+                    >
+                      Permasalahan / Keluhan
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {keluhanList.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        style={{
+                          border: '1px solid #000000',
+                          padding: '8px 6px',
+                          textAlign: 'center',
+                          fontStyle: 'italic',
+                          color: '#334155',
+                        }}
+                      >
+                        Tidak ada keluhan warga
+                      </td>
+                    </tr>
+                  ) : (
+                    keluhanList.map((item, idx) => (
+                      <tr key={item.id || idx}>
+                        <td
+                          style={{
+                            border: '1px solid #000000',
+                            padding: '4.5px 5px',
+                            textAlign: 'center',
+                            verticalAlign: 'top',
+                          }}
+                        >
+                          {idx + 1}
+                        </td>
+                        <td
+                          style={{
+                            border: '1px solid #000000',
+                            padding: '4.5px 6px',
+                            fontWeight: 'bold',
+                            verticalAlign: 'top',
+                          }}
+                        >
+                          {item.bidang}
+                        </td>
+                        <td
+                          style={{
+                            border: '1px solid #000000',
+                            padding: '4.5px 6px',
+                            verticalAlign: 'top',
+                          }}
+                        >
+                          {item.namaWarga || '-'}
+                        </td>
+                        <td
+                          style={{
+                            border: '1px solid #000000',
+                            padding: '4.5px 6px',
+                            verticalAlign: 'top',
+                          }}
+                        >
+                          {item.alamatLingkungan || '-'}
+                        </td>
+                        <td
+                          style={{
+                            border: '1px solid #000000',
+                            padding: '4.5px 6px',
+                            verticalAlign: 'top',
+                            lineHeight: '1.35',
+                          }}
+                        >
+                          {item.permasalahan || '-'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* C. Catatan dan Kendala */}
+            <div className="mb-3.5 avoid-break">
+              <div style={{ fontSize: '9.5pt', fontWeight: 'bold', marginBottom: '4px' }}>
+                C. Catatan dan Kendala
+              </div>
+              <div
+                style={{
+                  border: '1px solid #000000',
+                  padding: '7px 9px',
+                  fontSize: '8.8pt',
+                  lineHeight: '1.45',
+                  backgroundColor: '#F8FAFC',
+                }}
+              >
+                <div>{autoCatatanKendala}</div>
+                {report.jumlahRujukanKesehatan ? (
+                  <div style={{ marginTop: '4px' }}>
+                    <strong>Rujukan Pustu / Puskesmas:</strong> {report.jumlahRujukanKesehatan} jiwa.
+                  </div>
+                ) : null}
+                {showTambahan && (
+                  <div style={{ marginTop: '4px' }}>
+                    <strong>Keterangan Tambahan:</strong> {keteranganTambahan}
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        );
+      })()}
 
       {/* Lampiran Foto Maks. 2 */}
       {photos.length > 0 && (
         <div className="mb-4 avoid-break">
           <div style={{ fontSize: '9.5pt', fontWeight: 'bold', marginBottom: '5px' }}>
-            C. Dokumentasi Kegiatan (Maks. 2 Foto)
+            D. Dokumentasi Kegiatan (Maks. 2 Foto)
           </div>
           <div
             style={{
@@ -1079,6 +1244,7 @@ interface PosyanduRecapPrintDocumentProps {
   recapMode: 'bulanan' | 'tahunan';
   selectedMonth?: number; // 1..12 when recapMode === 'bulanan'
   filterUnitLabel?: string; // e.g. 'Semua Unit' or 'Posyandu Mangga I'
+  filterBidangSpm?: string; // 'ALL' or one of KELUHAN_SPM_BIDANG_OPTIONS
   elementId?: string;
 }
 
@@ -1092,6 +1258,7 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
   recapMode,
   selectedMonth = 1,
   filterUnitLabel = 'Semua Unit',
+  filterBidangSpm = 'ALL',
   elementId = 'posyandu-recap-print-doc',
 }) => {
   const is2027 = selectedYear >= 2027;
@@ -1283,6 +1450,21 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
   // ===========================================================================
   // REKAP FORMAT BARU (TAHUN >= 2027) — 10 UNIT POSYANDU MANGGA I–X + 6 BIDANG SPM
   // ===========================================================================
+  const allKeluhanEntries2027 = reports.flatMap((r) => {
+    const unitName = resolvePosyanduUnitName(r);
+    return normalizeKeluhanSpm(r).map((k) => ({
+      ...k,
+      tanggal: r.tanggal || '',
+      unitName,
+      reportId: r.id,
+    }));
+  });
+
+  const filteredKeluhanEntries2027 =
+    filterBidangSpm && filterBidangSpm !== 'ALL'
+      ? allKeluhanEntries2027.filter((k) => k.bidang === filterBidangSpm)
+      : allKeluhanEntries2027;
+
   const unitRows2027 = POSYANDU_ILP_UNITS.map((unit) => {
     const unitReports = reports.filter((r) => {
       const n = resolvePosyanduUnitName(r).toLowerCase();
@@ -1300,7 +1482,15 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
     const u1959 = unitReports.reduce((s, r) => s + (Number(r.posyanduDewasaIbuHamil1959Tahun) || 0), 0);
     const u60 = unitReports.reduce((s, r) => s + (Number(r.posyanduLansia60TahunKeatas) || 0), 0);
     const totalUsia = u02 + u25 + u612 + u1318 + u1959 + u60;
-    const totalSpm = unitReports.reduce((s, r) => s + getTotalLintasSpm(r), 0);
+    const totalKeluhan = unitReports.reduce((s, r) => {
+      const items = normalizeKeluhanSpm(r);
+      return (
+        s +
+        (filterBidangSpm && filterBidangSpm !== 'ALL'
+          ? items.filter((k) => k.bidang === filterBidangSpm).length
+          : items.length)
+      );
+    }, 0);
 
     return {
       unit,
@@ -1312,28 +1502,23 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
       u1959,
       u60,
       totalUsia,
-      totalSpm,
+      totalKeluhan,
     };
   });
 
-  const spmSummary2027 = POSYANDU_SPM_DEFINITIONS.map((def) => {
-    let aktifCount = 0;
-    let totalLayanan = 0;
-    reports.forEach((r) => {
-      const spm = normalizePosyanduSpm(r);
-      const d = spm[def.key];
-      if (d.aktif) {
-        aktifCount += 1;
-        totalLayanan +=
-          def.key === 'kesehatan'
-            ? Math.max(getKesehatanAgeTotal(r), Number(d.jumlahSasaran) || 0)
-            : Number(d.jumlahSasaran) || 0;
-      }
-    });
-    return { def, aktifCount, totalLayanan };
+  const keluhanSummaryPerBidang2027 = KELUHAN_SPM_BIDANG_OPTIONS.map((bidang, idx) => {
+    const matched = allKeluhanEntries2027.filter((k) => k.bidang === bidang);
+    const unitSet = new Set(matched.map((k) => k.unitName));
+    return {
+      number: idx + 1,
+      bidang,
+      totalKeluhan: matched.length,
+      unitCount: unitSet.size,
+    };
   });
 
-  const grandTotalLintasSpm = spmSummary2027.reduce((s, x) => s + x.totalLayanan, 0);
+  const grandTotalKeluhan = allKeluhanEntries2027.length;
+  const grandTotalFilteredKeluhan = filteredKeluhanEntries2027.length;
   const rightSignatory =
     filterUnitLabel && filterUnitLabel.toUpperCase().startsWith('POSYANDU MANGGA')
       ? `KETUA ${filterUnitLabel.toUpperCase()}`
@@ -1364,8 +1549,20 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
         <div style={{ fontSize: '10pt', fontWeight: 'bold', marginTop: '2px' }}>
           {periodeTitle}
         </div>
-        {filterUnitLabel && filterUnitLabel !== 'Semua Unit' && (
-          <div style={{ fontSize: '9pt', marginTop: '2px' }}>Unit: {filterUnitLabel}</div>
+        {((filterUnitLabel && filterUnitLabel !== 'Semua Unit') ||
+          (filterBidangSpm && filterBidangSpm !== 'ALL')) && (
+          <div style={{ fontSize: '9pt', marginTop: '2px' }}>
+            {filterUnitLabel && filterUnitLabel !== 'Semua Unit' ? `Unit: ${filterUnitLabel}` : ''}
+            {filterUnitLabel &&
+            filterUnitLabel !== 'Semua Unit' &&
+            filterBidangSpm &&
+            filterBidangSpm !== 'ALL'
+              ? ' · '
+              : ''}
+            {filterBidangSpm && filterBidangSpm !== 'ALL'
+              ? `Filter Bidang SPM: ${filterBidangSpm}`
+              : ''}
+          </div>
         )}
       </div>
 
@@ -1390,7 +1587,7 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
               <th style={{ border: '1px solid #000', padding: '4px 3px', textAlign: 'center', width: '9%' }}>19-59 thn</th>
               <th style={{ border: '1px solid #000', padding: '4px 3px', textAlign: 'center', width: '8%' }}>60+ thn</th>
               <th style={{ border: '1px solid #000', padding: '4px 3px', textAlign: 'center', width: '9%' }}>Tot. ILP</th>
-              <th style={{ border: '1px solid #000', padding: '4px 3px', textAlign: 'center', width: '10%' }}>Tot. 6 SPM</th>
+              <th style={{ border: '1px solid #000', padding: '4px 3px', textAlign: 'center', width: '10%' }}>Keluhan SPM</th>
             </tr>
           </thead>
           <tbody>
@@ -1411,7 +1608,7 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
                   {row.totalUsia}
                 </td>
                 <td style={{ border: '1px solid #000', padding: '3.5px 3px', textAlign: 'center', fontWeight: 'bold' }}>
-                  {row.totalSpm}
+                  {row.totalKeluhan}
                 </td>
               </tr>
             ))}
@@ -1431,17 +1628,17 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
                 {grandTotalUsia}
               </td>
               <td style={{ border: '1px solid #000', padding: '4.5px 3px', textAlign: 'center' }}>
-                {grandTotalLintasSpm}
+                {grandTotalFilteredKeluhan}
               </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      {/* Tabel B: Rekapitulasi 6 Bidang SPM */}
-      <div className="mb-4">
+      {/* Tabel B: Rekapitulasi Total Keluhan Warga per 6 Bidang SPM */}
+      <div className="mb-3.5">
         <div style={{ fontSize: '9.5pt', fontWeight: 'bold', marginBottom: '4px' }}>
-          B. Rekapitulasi Pelayanan 6 Bidang SPM (Permendagri No. 13 Tahun 2024)
+          B. Rekapitulasi Total Keluhan Warga per 6 Bidang SPM (Permendagri No. 13 Tahun 2024)
         </div>
         <table
           className="w-full"
@@ -1452,38 +1649,109 @@ export const PosyanduRecapPrintDocument: React.FC<PosyanduRecapPrintDocumentProp
               <th style={{ border: '1px solid #000', padding: '4px 5px', width: '7%', textAlign: 'center' }}>No</th>
               <th style={{ border: '1px solid #000', padding: '4px 6px', textAlign: 'left' }}>Bidang SPM</th>
               <th style={{ border: '1px solid #000', padding: '4px 6px', width: '24%', textAlign: 'center' }}>
-                Frekuensi Pelaksanaan
+                Unit Posyandu Terkait
               </th>
               <th style={{ border: '1px solid #000', padding: '4px 6px', width: '24%', textAlign: 'center' }}>
-                Total Penerima Layanan
+                Total Keluhan Warga
               </th>
             </tr>
           </thead>
           <tbody>
-            {spmSummary2027.map(({ def, aktifCount, totalLayanan }) => (
-              <tr key={def.key}>
-                <td style={{ border: '1px solid #000', padding: '4px 5px', textAlign: 'center' }}>
-                  {def.number}
-                </td>
-                <td style={{ border: '1px solid #000', padding: '4px 6px', fontWeight: 'bold' }}>
-                  {def.shortLabel}
-                </td>
-                <td style={{ border: '1px solid #000', padding: '4px 6px', textAlign: 'center' }}>
-                  {aktifCount} kegiatan
-                </td>
-                <td style={{ border: '1px solid #000', padding: '4px 6px', textAlign: 'center', fontWeight: 'bold' }}>
-                  {totalLayanan}
-                </td>
-              </tr>
-            ))}
+            {keluhanSummaryPerBidang2027.map(({ number, bidang, totalKeluhan, unitCount }) => {
+              const isHighlighted = filterBidangSpm && filterBidangSpm !== 'ALL' && filterBidangSpm === bidang;
+              return (
+                <tr key={bidang} style={isHighlighted ? { backgroundColor: '#ECFDF5' } : undefined}>
+                  <td style={{ border: '1px solid #000', padding: '4px 5px', textAlign: 'center' }}>
+                    {number}
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '4px 6px', fontWeight: 'bold' }}>
+                    {bidang}
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '4px 6px', textAlign: 'center' }}>
+                    {unitCount} unit
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '4px 6px', textAlign: 'center', fontWeight: 'bold' }}>
+                    {totalKeluhan}
+                  </td>
+                </tr>
+              );
+            })}
             <tr style={{ backgroundColor: '#F8FAFC', fontWeight: 'bold' }}>
               <td colSpan={3} style={{ border: '1px solid #000', padding: '4.5px 6px', textAlign: 'right' }}>
-                TOTAL PELAYANAN LINTAS 6 BIDANG SPM
+                TOTAL KELUHAN WARGA (6 BIDANG SPM)
               </td>
               <td style={{ border: '1px solid #000', padding: '4.5px 6px', textAlign: 'center' }}>
-                {grandTotalLintasSpm}
+                {grandTotalKeluhan}
               </td>
             </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* Tabel C: Daftar Rincian Keluhan Warga (6 Bidang SPM) */}
+      <div className="mb-4">
+        <div style={{ fontSize: '9.5pt', fontWeight: 'bold', marginBottom: '4px' }}>
+          C. Daftar Permasalahan / Keluhan Warga 6 Bidang SPM
+          {filterBidangSpm && filterBidangSpm !== 'ALL' ? ` — Bidang ${filterBidangSpm}` : ''}
+        </div>
+        <table
+          className="w-full"
+          style={{ width: '100%', borderCollapse: 'collapse', fontSize: '8pt' }}
+        >
+          <thead>
+            <tr style={{ backgroundColor: '#ECFDF5' }}>
+              <th style={{ border: '1px solid #000', padding: '4px 3px', width: '5%', textAlign: 'center' }}>No</th>
+              <th style={{ border: '1px solid #000', padding: '4px 4px', width: '12%', textAlign: 'center' }}>Tanggal</th>
+              <th style={{ border: '1px solid #000', padding: '4px 4px', width: '15%', textAlign: 'left' }}>Unit Posyandu</th>
+              <th style={{ border: '1px solid #000', padding: '4px 4px', width: '15%', textAlign: 'left' }}>Bidang SPM</th>
+              <th style={{ border: '1px solid #000', padding: '4px 4px', width: '15%', textAlign: 'left' }}>Nama Warga</th>
+              <th style={{ border: '1px solid #000', padding: '4px 4px', width: '16%', textAlign: 'left' }}>Alamat / Lingkungan</th>
+              <th style={{ border: '1px solid #000', padding: '4px 4px', textAlign: 'left' }}>Permasalahan / Keluhan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredKeluhanEntries2027.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={7}
+                  style={{
+                    border: '1px solid #000',
+                    padding: '7px 6px',
+                    textAlign: 'center',
+                    fontStyle: 'italic',
+                    color: '#334155',
+                  }}
+                >
+                  Tidak ada keluhan warga
+                </td>
+              </tr>
+            ) : (
+              filteredKeluhanEntries2027.map((item, idx) => (
+                <tr key={`${item.reportId}_${item.id}_${idx}`}>
+                  <td style={{ border: '1px solid #000', padding: '3.5px 3px', textAlign: 'center', verticalAlign: 'top' }}>
+                    {idx + 1}
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '3.5px 4px', textAlign: 'center', verticalAlign: 'top' }}>
+                    {item.tanggal ? formatTanggalIndoLong(item.tanggal) : '-'}
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '3.5px 4px', fontWeight: 'bold', verticalAlign: 'top' }}>
+                    {item.unitName}
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '3.5px 4px', fontWeight: 'bold', verticalAlign: 'top' }}>
+                    {item.bidang}
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '3.5px 4px', verticalAlign: 'top' }}>
+                    {item.namaWarga || '-'}
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '3.5px 4px', verticalAlign: 'top' }}>
+                    {item.alamatLingkungan || '-'}
+                  </td>
+                  <td style={{ border: '1px solid #000', padding: '3.5px 4px', verticalAlign: 'top', lineHeight: '1.3' }}>
+                    {item.permasalahan || '-'}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>

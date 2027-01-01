@@ -107,6 +107,22 @@ export type PosyanduSpmPelayanan = Record<PosyanduSpmKey, PosyanduSpmBidangData>
 
 export type PosyanduFormatVersion = '2026_LEGACY' | '2027_ILP_6SPM';
 
+export type PosyanduKeluhanBidang =
+  | 'Pendidikan'
+  | 'Kesehatan'
+  | 'Pekerjaan Umum'
+  | 'Perumahan Rakyat'
+  | 'Trantibum & Linmas'
+  | 'Sosial';
+
+export interface PosyanduKeluhanSpmItem {
+  id: string;
+  bidang: PosyanduKeluhanBidang;
+  namaWarga: string;
+  alamatLingkungan: string;
+  permasalahan: string;
+}
+
 export interface PosyanduReport {
   id: string;
   pkkLingkunganId: string; // ID of the PKK Lingkungan or Posyandu ILP account
@@ -145,6 +161,8 @@ export interface PosyanduReport {
   permasalahan?: string;
   tindakLanjut?: string;
   spmPelayanan?: Partial<PosyanduSpmPelayanan>;
+  keluhanSpm?: PosyanduKeluhanSpmItem[];
+  catatanKendala?: string;
 }
 
 export interface GoogleUser {

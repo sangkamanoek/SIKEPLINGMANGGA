@@ -448,6 +448,24 @@ export const savePosyanduReport = async (item: PosyanduReport) => {
       ? hydratedItem.tanggal.slice(0, 7)
       : '';
 
+  const sanitizedKeluhanSpm = Array.isArray(hydratedItem.keluhanSpm)
+    ? hydratedItem.keluhanSpm
+        .map((k, idx) => ({
+          id: String(k?.id || `spm_${Date.now()}_${idx}`),
+          bidang: (k?.bidang || 'Kesehatan') as PosyanduReport['keluhanSpm'] extends
+            | Array<infer U>
+            | undefined
+            ? U extends { bidang: infer B }
+              ? B
+              : 'Kesehatan'
+            : 'Kesehatan',
+          namaWarga: String(k?.namaWarga || '').trim(),
+          alamatLingkungan: String(k?.alamatLingkungan || '').trim(),
+          permasalahan: String(k?.permasalahan || '').trim(),
+        }))
+        .filter((k) => k.namaWarga !== '' || k.alamatLingkungan !== '' || k.permasalahan !== '')
+    : [];
+
   const payload: PosyanduReport = {
     ...hydratedItem,
     tanggal: hydratedItem.tanggal || '',
@@ -469,6 +487,15 @@ export const savePosyanduReport = async (item: PosyanduReport) => {
       ? hydratedItem.posyanduJenisLayanan
       : [],
     posyanduKeterangan: hydratedItem.posyanduKeterangan || '',
+    ...(isNew2027
+      ? {
+          keluhanSpm: sanitizedKeluhanSpm,
+          catatanKendala:
+            typeof hydratedItem.catatanKendala === 'string'
+              ? hydratedItem.catatanKendala
+              : '',
+        }
+      : {}),
     dokumentasiFoto: limitedDokumentasi,
     foto: validPhotoUrls,
     updatedAt: new Date().toISOString(),
