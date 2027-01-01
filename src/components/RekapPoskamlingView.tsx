@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { doc, setDoc } from 'firebase/firestore';
 import {
   Shield,
   Calendar,
@@ -14,6 +15,12 @@ import {
   X,
   Clock,
   AlertTriangle,
+  PencilLine,
+  Upload,
+  Trash2,
+  Loader2,
+  Save,
+  Camera,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -25,8 +32,19 @@ import {
   Tooltip,
   Cell,
 } from 'recharts';
-import { LaporanPoskamlingItem } from '../types';
+import { LaporanPoskamlingItem, StatusKondisiPoskamling } from '../types';
 import {
+  db,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExhaustedError,
+  markFirestoreQuotaExhausted,
+  sanitizeFirestorePayload,
+} from '../lib/firebase';
+import {
+  POSKAMLING_COLLECTION,
+  POSKAMLING_UPDATED_EVENT,
+  buildPoskamlingDocId,
+  compressPoskamlingPhotoToWebp,
   fetchPoskamlingByBulan,
   fetchPoskamlingByTanggal,
   formatWaktuWib,
@@ -84,6 +102,24 @@ export const RekapPoskamlingView: React.FC<{
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [selectedPreview, setSelectedPreview] = useState<LaporanPoskamlingItem | null>(null);
+
+  // State Modal Isi Manual (Khusus Lurah / super_admin)
+  const [manualTarget, setManualTarget] = useState<{
+    nomor: number;
+    roman: string;
+    lingkunganLabel: string;
+    namaKepling: string;
+  } | null>(null);
+  const [manualJamRonda, setManualJamRonda] = useState<string>('');
+  const [manualStatusKondisi, setManualStatusKondisi] =
+    useState<StatusKondisiPoskamling>('Aman & Kondusif');
+  const [manualCatatan, setManualCatatan] = useState<string>('');
+  const [manualFoto, setManualFoto] = useState<string>('');
+  const [manualFotoSizeKb, setManualFotoSizeKb] = useState<number>(0);
+  const [isCompressingManualPhoto, setIsCompressingManualPhoto] = useState<boolean>(false);
+  const [isSavingManual, setIsSavingManual] = useState<boolean>(false);
+  const [manualError, setManualError] = useState<string>('');
+  const manualFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedMonthPrefix = `${selectedYear}-${selectedMonthNum}`;
 
@@ -298,6 +334,178 @@ export const RekapPoskamlingView: React.FC<{
     const tglLabel = formatTanggalIndonesia(selectedDate);
     const text = `Kepada ${namaKepling} (Kepala Lingkungan ${roman}), agar segera melaporkan Laporan Poskamling Harian tanggal ${tglLabel} melalui Aplikasi SI-MANGGA dan WA Grup. Ketidakpatuhan terhadap tugas dan kewajiban akan dikenakan sanksi disiplin sesuai ketentuan yang berlaku. Terima kasih.`;
     return `https://wa.me/${cleanWa}?text=${encodeURIComponent(text)}`;
+  };
+
+  const openManualModal = (row: {
+    nomor: number;
+    roman: string;
+    lingkunganLabel: string;
+    namaKepling: string;
+  }) => {
+    setManualTarget(row);
+    setManualJamRonda('');
+    setManualStatusKondisi('Aman & Kondusif');
+    setManualCatatan('');
+    setManualFoto('');
+    setManualFotoSizeKb(0);
+    setManualError('');
+    if (manualFileInputRef.current) {
+      manualFileInputRef.current.value = '';
+    }
+  };
+
+  const closeManualModal = () => {
+    if (isSavingManual) return;
+    setManualTarget(null);
+    setManualError('');
+  };
+
+  useEffect(() => {
+    if (!manualTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSavingManual) {
+        setManualTarget(null);
+        setManualError('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [manualTarget, isSavingManual]);
+
+  const handleManualPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setManualError('');
+    setIsCompressingManualPhoto(true);
+    try {
+      const { dataUrl, sizeKb } = await compressPoskamlingPhotoToWebp(file, 115);
+      setManualFoto(dataUrl || '');
+      setManualFotoSizeKb(sizeKb || 0);
+    } catch (err: any) {
+      setManualError(err?.message || 'Gagal mengompres foto kegiatan.');
+    } finally {
+      setIsCompressingManualPhoto(false);
+      if (manualFileInputRef.current) {
+        manualFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleRemoveManualPhoto = () => {
+    setManualFoto('');
+    setManualFotoSizeKb(0);
+    if (manualFileInputRef.current) {
+      manualFileInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualTarget) return;
+
+    if (!db) {
+      setManualError('Koneksi database belum siap.');
+      return;
+    }
+    if (isFirestoreQuotaCooldownActive()) {
+      setManualError(
+        'Batas penggunaan harian sementara tercapai. Silakan coba beberapa menit lagi.'
+      );
+      return;
+    }
+
+    const tanggal = String(selectedDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
+      setManualError('Format tanggal pantauan tidak valid.');
+      return;
+    }
+
+    const nomorLingkungan = Math.max(
+      1,
+      Math.min(24, Math.floor(Number(manualTarget.nomor) || 1))
+    );
+    const bulan = tanggal.slice(0, 7);
+    const docId = buildPoskamlingDocId(tanggal, nomorLingkungan);
+    const waktuKirim = new Date().toISOString();
+
+    const statusKondisi: StatusKondisiPoskamling =
+      manualStatusKondisi === 'Ada Catatan' ? 'Ada Catatan' : 'Aman & Kondusif';
+
+    const payload = sanitizeFirestorePayload({
+      tanggal,
+      bulan,
+      lingkungan: nomorLingkungan,
+      namaKepling: String(manualTarget.namaKepling || '').trim(),
+      jamRonda: String(manualJamRonda || '').trim(),
+      catatan: String(manualCatatan || '').trim(),
+      statusKondisi,
+      foto: typeof manualFoto === 'string' ? manualFoto : '',
+      waktuKirim,
+      diinputOleh: 'Lurah',
+    });
+
+    setManualError('');
+    setIsSavingManual(true);
+    try {
+      await setDoc(doc(db, POSKAMLING_COLLECTION, docId), payload, { merge: true });
+
+      const savedItem: LaporanPoskamlingItem = {
+        id: docId,
+        tanggal: payload.tanggal,
+        bulan: payload.bulan,
+        lingkungan: payload.lingkungan,
+        namaKepling: payload.namaKepling,
+        jamRonda: payload.jamRonda,
+        catatan: payload.catatan,
+        statusKondisi,
+        foto: payload.foto,
+        waktuKirim: payload.waktuKirim,
+        diinputOleh: 'Lurah',
+      };
+
+      // Perbarui state lokal seketika agar tab Hari Ini, KPI ringkasan, Rekap Bulanan, & Grafik Kepatuhan langsung sinkron
+      if (savedItem.bulan === selectedMonthPrefix) {
+        setMonthReports((prev) => {
+          const filtered = prev.filter((item) => item.id !== savedItem.id);
+          return [...filtered, savedItem].sort(
+            (a, b) => b.tanggal.localeCompare(a.tanggal) || a.lingkungan - b.lingkungan
+          );
+        });
+      }
+
+      setDailyReportsExtra((prev) => {
+        if (prev === null) return null;
+        if (savedItem.tanggal !== selectedDate) return prev;
+        const filtered = prev.filter((item) => item.id !== savedItem.id);
+        return [...filtered, savedItem].sort((a, b) => a.lingkungan - b.lingkungan);
+      });
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(POSKAMLING_UPDATED_EVENT, { detail: savedItem })
+        );
+      }
+
+      const targetLabel = manualTarget.lingkunganLabel;
+      setManualTarget(null);
+      onShowToast?.(
+        `Laporan Poskamling ${targetLabel} (${formatTanggalIndonesia(tanggal)}) berhasil diinput manual oleh Lurah.`,
+        'success'
+      );
+    } catch (err: any) {
+      if (isQuotaExhaustedError(err)) {
+        markFirestoreQuotaExhausted(err);
+        setManualError(
+          'Batas penggunaan harian sementara tercapai. Silakan coba lagi nanti.'
+        );
+      } else {
+        setManualError(
+          err?.message || 'Gagal menyimpan input manual laporan Poskamling.'
+        );
+      }
+    } finally {
+      setIsSavingManual(false);
+    }
   };
 
   return (
@@ -600,22 +808,31 @@ export const RekapPoskamlingView: React.FC<{
                           </p>
                         </div>
 
-                        <div className="pt-2 border-t border-rose-200/70">
+                        <div className="pt-2 border-t border-rose-200/70 grid grid-cols-2 gap-2">
                           {row.wa ? (
                             <a
                               href={buildWaReminderHref(row.wa, row.roman, row.namaKepling)}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="w-full h-8 px-2.5 rounded-lg bg-white hover:bg-emerald-50 border border-rose-200 hover:border-emerald-300 text-rose-700 hover:text-[#059669] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                              className="h-8 px-2 rounded-lg bg-white hover:bg-rose-100/70 border border-rose-200 text-rose-700 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
                             >
-                              <MessageCircle className="w-3.5 h-3.5" />
+                              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                               <span>Ingatkan WA</span>
                             </a>
                           ) : (
-                            <span className="block text-center text-[11px] text-slate-400 py-1">
-                              Nomor WA belum tersedia
+                            <span className="h-8 px-2 rounded-lg bg-rose-100/50 border border-rose-200/60 text-rose-400 text-[11px] font-semibold flex items-center justify-center whitespace-nowrap select-none">
+                              WA Kosong
                             </span>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => openManualModal(row)}
+                            className="h-8 px-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold flex items-center justify-center gap-1 shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <PencilLine className="w-3.5 h-3.5 shrink-0" />
+                            <span>Isi Manual</span>
+                          </button>
                         </div>
                       </div>
                     );
@@ -946,7 +1163,264 @@ export const RekapPoskamlingView: React.FC<{
                   {selectedPreview.catatan || 'Tidak ada catatan tambahan.'}
                 </p>
               </div>
+
+              {selectedPreview.diinputOleh && (
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-[11px]">
+                  <span className="text-emerald-800 font-medium">Sumber Input</span>
+                  <span className="font-bold text-[#059669]">
+                    Diinput Manual oleh {selectedPreview.diinputOleh}
+                  </span>
+                </div>
+              )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Isi Manual Laporan Poskamling (Khusus Lurah / super_admin) */}
+      {manualTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+          onClick={closeManualModal}
+        >
+          <div
+            className="bg-white rounded-t-3xl sm:rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col animate-fade-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header Modal */}
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-[#059669] flex items-center justify-center shrink-0">
+                  <PencilLine className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                    Isi Manual Laporan Poskamling
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Input langsung oleh Lurah ke Rekap Harian &amp; Bulanan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeManualModal}
+                disabled={isSavingManual}
+                aria-label="Tutup modal isi manual"
+                className="w-8 h-8 rounded-lg hover:bg-slate-200/70 flex items-center justify-center text-slate-500 hover:text-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Form Body */}
+            <form
+              onSubmit={handleSaveManual}
+              className="p-4 sm:p-5 overflow-y-auto space-y-3.5"
+            >
+              {manualError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="break-words">{manualError}</span>
+                </div>
+              )}
+
+              {/* Info Terkunci: Tanggal, Lingkungan & Nama Kepling */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/90">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Tanggal Laporan
+                  </span>
+                  <p className="text-xs font-bold text-slate-900 mt-0.5">
+                    {formatTanggalIndonesia(selectedDate)}
+                  </p>
+                  <p className="text-[10.5px] text-slate-500 tabular-nums">{selectedDate}</p>
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Lingkungan &amp; Kepling
+                  </span>
+                  <p className="text-xs font-bold text-[#059669] mt-0.5 truncate">
+                    {manualTarget.lingkunganLabel}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-700 truncate">
+                    {manualTarget.namaKepling}
+                  </p>
+                </div>
+              </div>
+
+              {/* Status Kondisi */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Status Kondisi
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setManualStatusKondisi('Aman & Kondusif')}
+                    className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      manualStatusKondisi === 'Aman & Kondusif'
+                        ? 'border-[#059669] bg-emerald-50 text-[#059669]'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Aman &amp; Kondusif</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualStatusKondisi('Ada Catatan')}
+                    className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      manualStatusKondisi === 'Ada Catatan'
+                        ? 'border-amber-500 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ada Catatan</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Jam Ronda (Opsional) */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="manual-poskamling-jam-ronda"
+                  className="block text-xs font-bold text-slate-700"
+                >
+                  Jam Ronda <span className="font-normal text-slate-400">(Opsional)</span>
+                </label>
+                <input
+                  id="manual-poskamling-jam-ronda"
+                  type="text"
+                  maxLength={60}
+                  value={manualJamRonda}
+                  onChange={(e) => setManualJamRonda(e.target.value)}
+                  placeholder="Contoh: 22.00 - 02.00 WIB"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20"
+                />
+              </div>
+
+              {/* Catatan (Opsional) */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="manual-poskamling-catatan"
+                  className="block text-xs font-bold text-slate-700"
+                >
+                  Catatan <span className="font-normal text-slate-400">(Opsional)</span>
+                </label>
+                <textarea
+                  id="manual-poskamling-catatan"
+                  rows={3}
+                  maxLength={400}
+                  value={manualCatatan}
+                  onChange={(e) => setManualCatatan(e.target.value)}
+                  placeholder="Contoh: Dilaporkan via WA Grup"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20 resize-y"
+                />
+              </div>
+
+              {/* Foto Kegiatan (Opsional, WebP < 120 KB) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-slate-500" />
+                    <span>
+                      Foto Kegiatan <span className="font-normal text-slate-400">(Opsional)</span>
+                    </span>
+                  </label>
+                  <span className="text-[10.5px] text-slate-400">Otomatis WebP &lt; 120 KB</span>
+                </div>
+
+                {manualFoto ? (
+                  <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center gap-3">
+                    <img
+                      src={manualFoto}
+                      alt="Pratinjau foto poskamling manual"
+                      className="w-14 h-14 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs font-semibold text-slate-800 truncate">
+                        Foto siap disimpan
+                      </p>
+                      <p className="text-[11px] text-[#059669] font-medium">
+                        Ukuran terkompresi: ~{manualFotoSizeKb} KB
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => manualFileInputRef.current?.click()}
+                          disabled={isCompressingManualPhoto || isSavingManual}
+                          className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 underline cursor-pointer"
+                        >
+                          Ganti Foto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRemoveManualPhoto}
+                          disabled={isSavingManual}
+                          className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Hapus</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => manualFileInputRef.current?.click()}
+                    disabled={isCompressingManualPhoto || isSavingManual}
+                    className="w-full py-3 px-3 rounded-xl border border-dashed border-slate-300 hover:border-[#059669] hover:bg-emerald-50/40 text-slate-600 flex items-center justify-center gap-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isCompressingManualPhoto ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-[#059669]" />
+                        <span>Mengompres foto ke WebP...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4 text-[#059669]" />
+                        <span>Pilih Foto Kegiatan (Boleh Kosong)</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                <input
+                  ref={manualFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleManualPhotoChange}
+                  className="hidden"
+                />
+              </div>
+
+              {/* Footer Buttons */}
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeManualModal}
+                  disabled={isSavingManual}
+                  className="h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingManual || isCompressingManualPhoto}
+                  className="h-9 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingManual ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSavingManual ? 'Menyimpan...' : 'Simpan Laporan'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

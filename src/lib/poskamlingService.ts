@@ -46,6 +46,11 @@ const normalizeDoc = (id: string, raw: Record<string, any>): LaporanPoskamlingIt
       : tanggal.slice(0, 7);
   const lingkungan = Math.max(1, Math.min(24, Number(raw.lingkungan) || 1));
 
+  const diinputOleh =
+    typeof raw.diinputOleh === 'string' && raw.diinputOleh.trim()
+      ? raw.diinputOleh.trim()
+      : '';
+
   return {
     id,
     tanggal,
@@ -57,6 +62,7 @@ const normalizeDoc = (id: string, raw: Record<string, any>): LaporanPoskamlingIt
     statusKondisi: normalizeStatusKondisi(raw.statusKondisi),
     foto: typeof raw.foto === 'string' ? raw.foto : '',
     waktuKirim: typeof raw.waktuKirim === 'string' ? raw.waktuKirim : '',
+    ...(diinputOleh ? { diinputOleh } : {}),
   };
 };
 

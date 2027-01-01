@@ -32,6 +32,7 @@ import {
   Star,
   Settings,
   Power,
+  MessageCircle,
 } from 'lucide-react';
 import {
   UserAccount,
@@ -46,6 +47,7 @@ import {
   MasterPoskoItem,
 } from '../types';
 import { KEPLING_ACCOUNTS, KEPLING_DATA_RESMI, getEffectiveProfile } from '../data/keplingList';
+import { KONTAK_WA_KEPLING } from '../constants/kontakKepling';
 import {
   buildInternalCacheKey,
   deletePublicCache,
@@ -122,6 +124,43 @@ const formatDeviceDateShort = (d: Date = new Date()): string => {
   const mo = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
   return `${dd}/${mo}/${yyyy}`;
+};
+
+const normalizePoskoWaNumber = (raw?: string | null): string => {
+  if (!raw) return '';
+  const digits = String(raw).replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('08')) {
+    return `628${digits.slice(2)}`;
+  }
+  if (digits.startsWith('0')) {
+    return `62${digits.slice(1)}`;
+  }
+  return digits;
+};
+
+const buildPoskoWaReminderHref = (
+  posko: JadwalPoskoItem,
+  petugas: KeplingPetugasPosko
+): string => {
+  const nomorLing =
+    parseLingkunganNumber(petugas.nomorLingkungan) ??
+    parseLingkunganNumber(petugas.lingkungan) ??
+    parseLingkunganNumber(petugas.keplingId);
+  const rawWa = (nomorLing ? KONTAK_WA_KEPLING[nomorLing]?.wa : '') || petugas.telepon || '';
+  const nomorWaNormalisasi = normalizePoskoWaNumber(rawWa);
+  if (!nomorWaNormalisasi) return '';
+
+  const namaPetugas =
+    petugas.namaKepling || petugas.nama || petugas.name || `Kepling Lingkungan ${petugas.nomorLingkungan}`;
+  const namaPoskoClean = (posko.namaPosko || '').trim().replace(/^Posko\s+/i, '');
+  const tanggalLabel = formatTanggalSingkatIndonesia(posko.tanggal) || posko.tanggal || '';
+  const shiftDanTanggal = [namaPoskoClean, posko.waktuMulai?.trim(), tanggalLabel]
+    .filter(Boolean)
+    .join(' · ');
+
+  const pesan = `Diingatkan kepada ${namaPetugas} (Petugas Posko ${shiftDanTanggal}), agar melaksanakan tugas tepat waktu dan segera melaporkan kegiatan melalui Aplikasi SI-MANGGA serta WA Grup. Atas kerja sama yang baik, diucapkan terima kasih.`;
+  return `https://wa.me/${nomorWaNormalisasi}?text=${encodeURIComponent(pesan)}`;
 };
 
 export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
@@ -1767,6 +1806,12 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                         const isMe =
                           isKepling && isPetugasEntryMatchingKepling(petugas, currentUser);
                         const isHadir = petugas.statusKehadiran === 'Hadir';
+                        const isBelumAbsen =
+                          !petugas.statusKehadiran || petugas.statusKehadiran === 'Belum Hadir';
+                        const waReminderHref =
+                          isSuperAdmin && isBelumAbsen
+                            ? buildPoskoWaReminderHref(posko, petugas)
+                            : '';
 
                         return (
                           <div
@@ -2014,6 +2059,17 @@ export const JadwalPoskoView: React.FC<JadwalPoskoViewProps> = ({
                                   >
                                     Reset
                                   </button>
+                                )}
+                                {isBelumAbsen && waReminderHref && (
+                                  <a
+                                    href={waReminderHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2 py-1 rounded-md text-[10px] font-black bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>Ingatkan WA</span>
+                                  </a>
                                 )}
                               </div>
                             )}

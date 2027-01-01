@@ -12,6 +12,7 @@ import {
 import { PublicRoutePath } from './PublicLayout';
 import { GaleriKegiatanSection } from './GaleriKegiatanSection';
 import { PengumumanBerandaBanner } from './PengumumanBerandaBanner';
+import { KontakTigaPilarSection } from './KontakTigaPilarSection';
 
 interface PublicHomePageProps {
   onNavigate: (path: PublicRoutePath, prefillTicket?: string) => void;
@@ -245,6 +246,9 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
 
       {/* Seksi Galeri Kegiatan Kelurahan Mangga */}
       <GaleriKegiatanSection />
+
+      {/* Seksi Kontak Resmi Tiga Pilar Kelurahan Mangga (tepat di atas Footer) */}
+      <KontakTigaPilarSection />
     </div>
   );
 };

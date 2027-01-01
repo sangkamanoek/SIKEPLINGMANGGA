@@ -47,6 +47,7 @@ import {
   MessageSquareWarning,
   MapPin,
   Megaphone,
+  PhoneCall,
 } from 'lucide-react';
 import { saveReportToFirestore } from '../lib/firestoreService';
 import { fetchAllReports } from '../lib/reportsApi';
@@ -57,6 +58,7 @@ import { canAccountAccessTab } from '../lib/rolePermissions';
 import { RealtimeSyncStatusPanel } from './RealtimeSyncStatusPanel';
 import { FirestoreIndexModal } from './FirestoreIndexModal';
 import { PengumumanBerandaModal } from './PengumumanBerandaModal';
+import { KontakTigaPilarModal } from './KontakTigaPilarModal';
 import { SpptPbbItem } from '../data/pbbSampleData';
 import { AgendaKelurahanBanner } from './AgendaKelurahanBanner';
 import {
@@ -190,6 +192,7 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
   const [pullProgressMsg, setPullProgressMsg] = useState('');
   const [isIndexModalOpen, setIsIndexModalOpen] = useState(false);
   const [isPengumumanModalOpen, setIsPengumumanModalOpen] = useState(false);
+  const [isKontakTigaPilarModalOpen, setIsKontakTigaPilarModalOpen] = useState(false);
   const [pengumumanFeedback, setPengumumanFeedback] = useState<{
     msg: string;
     type: 'success' | 'error' | 'info';
@@ -1516,6 +1519,24 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                     </div>
                   </button>
 
+                  {/* 0b. Kontak Tiga Pilar (Khusus Lurah / super_admin) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUtilityMenuOpen(false);
+                      setIsKontakTigaPilarModalOpen(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-teal-50/70 text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-teal-100 text-[#0F766E] flex items-center justify-center shrink-0">
+                      <PhoneCall className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900">Kontak Tiga Pilar</p>
+                      <p className="text-[11px] text-slate-500 truncate">Edit WA Center, Babinsa &amp; Bhabinkamtibmas</p>
+                    </div>
+                  </button>
+
                   {/* 1. Tarik Data dari Cloud */}
                   {confirmPullCloud ? (
                     <div className="px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 space-y-2">
@@ -1723,6 +1744,18 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
           <PengumumanBerandaModal
             isOpen={isPengumumanModalOpen}
             onClose={() => setIsPengumumanModalOpen(false)}
+            onSaved={(msg, type = 'success') => {
+              setPengumumanFeedback({ msg, type });
+              setTimeout(() => {
+                setPengumumanFeedback((curr) => (curr?.msg === msg ? null : curr));
+              }, 4500);
+            }}
+          />
+
+          <KontakTigaPilarModal
+            isOpen={isKontakTigaPilarModalOpen}
+            onClose={() => setIsKontakTigaPilarModalOpen(false)}
+            updatedBy={activeAccount.nama || activeAccount.jabatan || 'Lurah'}
             onSaved={(msg, type = 'success') => {
               setPengumumanFeedback({ msg, type });
               setTimeout(() => {

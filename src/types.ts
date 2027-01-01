@@ -1105,6 +1105,7 @@ export interface LaporanPoskamlingItem {
   statusKondisi: StatusKondisiPoskamling;
   foto: string; // Base64 WebP terkompres < 120 KB, atau ""
   waktuKirim: string; // ISO string
+  diinputOleh?: string;
 }
 
 
