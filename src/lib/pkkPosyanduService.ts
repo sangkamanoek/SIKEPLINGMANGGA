@@ -489,6 +489,12 @@ export const savePosyanduReport = async (item: PosyanduReport) => {
     posyanduKeterangan: hydratedItem.posyanduKeterangan || '',
     ...(isNew2027
       ? {
+          namaPelapor: String(
+            hydratedItem.namaPelapor ||
+              hydratedItem.namaPetugas ||
+              hydratedItem.namaPosyandu ||
+              ''
+          ).trim(),
           keluhanSpm: sanitizedKeluhanSpm,
           catatanKendala:
             typeof hydratedItem.catatanKendala === 'string'

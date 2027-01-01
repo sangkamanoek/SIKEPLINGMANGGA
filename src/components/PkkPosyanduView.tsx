@@ -45,6 +45,7 @@ import {
   KETUA_PKK_LINGKUNGAN_ACCOUNTS,
   POSYANDU_ILP_UNITS,
   ensurePosyanduIlpAccountsSeeded,
+  resolveDefaultPosyanduPelaporName,
 } from '../data/keplingList';
 import { printOfficialDocument, downloadPdfDocument } from '../utils/printHelper';
 import { getDirectImageUrl } from '../lib/formatter';
@@ -63,6 +64,7 @@ import {
   resolvePosyanduUnitName,
   formatTanggalIndoLong,
   normalizePetugasDisplayName,
+  resolvePosyanduPelaporDisplayName,
   PosyanduSinglePrintDocument,
   PosyanduRecapPrintDocument,
 } from './PosyanduPrintTemplates';
@@ -205,7 +207,10 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
   );
   const [formLegacyPosyanduNama, setFormLegacyPosyanduNama] = useState<string>('');
   const [formLokasi, setFormLokasi] = useState<string>('');
-  const [formNamaPetugas, setFormNamaPetugas] = useState<string>(currentUser.nama || '');
+  const [formNamaPetugas, setFormNamaPetugas] = useState<string>(
+    resolveDefaultPosyanduPelaporName(currentUser)
+  );
+  const [pelaporManuallyEdited, setPelaporManuallyEdited] = useState<boolean>(false);
   const [formJumlahKader, setFormJumlahKader] = useState<string>('');
   const [formBayi02, setFormBayi02] = useState<string>('0');
   const [formBalita25, setFormBalita25] = useState<string>('0');
@@ -357,6 +362,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
         const hay = [
           resolvePosyanduUnitName(r),
           r.posyanduLokasi || '',
+          r.namaPelapor || '',
           r.namaPetugas || '',
           r.lingkungan || '',
           r.posyanduKeterangan || '',
@@ -587,6 +593,28 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
     [formKeluhanSpm]
   );
 
+  // Auto-sync default namaPelapor saat membuat laporan >= 2027 selama belum diedit manual
+  useEffect(() => {
+    if (!isModalOpen || isEditing || !isForm2027 || pelaporManuallyEdited) return;
+    const selectedUnit =
+      POSYANDU_ILP_UNITS.find((u) => u.nomor === formUnitNomor2027) || POSYANDU_ILP_UNITS[0];
+    const defaultPelapor = resolveDefaultPosyanduPelaporName(
+      currentUser,
+      isPosyanduIlp && currentUser.namaPosyandu
+        ? currentUser.namaPosyandu
+        : selectedUnit?.namaPosyandu
+    );
+    setFormNamaPetugas(defaultPelapor);
+  }, [
+    isModalOpen,
+    isEditing,
+    isForm2027,
+    pelaporManuallyEdited,
+    formUnitNomor2027,
+    currentUser,
+    isPosyanduIlp,
+  ]);
+
   const openCreateModal = () => {
     const today = getTodayWibDate();
     const initialDate =
@@ -595,16 +623,34 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
           ? today
           : `${selectedYear}-01-15`
         : `${selectedYear}-12-15`;
+    const effectiveInitDate = isPosyanduIlp
+      ? today >= '2027-01-01'
+        ? today
+        : '2027-01-01'
+      : initialDate;
+    const isInit2027 = getPosyanduReportYear(effectiveInitDate) >= 2027;
+    const initUnitNomor = currentUser.nomorPosyandu || 1;
+    const initUnitObj =
+      POSYANDU_ILP_UNITS.find((u) => u.nomor === initUnitNomor) || POSYANDU_ILP_UNITS[0];
+    const initialPelaporName = isInit2027
+      ? resolveDefaultPosyanduPelaporName(
+          currentUser,
+          isPosyanduIlp && currentUser.namaPosyandu
+            ? currentUser.namaPosyandu
+            : initUnitObj?.namaPosyandu
+        )
+      : currentUser.nama || '';
 
     setIsEditing(false);
     setEditingReportId(null);
-    setFormTanggal(isPosyanduIlp ? (today >= '2027-01-01' ? today : '2027-01-01') : initialDate);
+    setPelaporManuallyEdited(false);
+    setFormTanggal(effectiveInitDate);
     setFormPeriode('Harian');
-    setFormUnitNomor2027(currentUser.nomorPosyandu || 1);
+    setFormUnitNomor2027(initUnitNomor);
     setFormLegacyLingkungan(currentUser.nomorLingkungan || 1);
     setFormLegacyPosyanduNama('');
     setFormLokasi('');
-    setFormNamaPetugas(currentUser.nama || '');
+    setFormNamaPetugas(initialPelaporName);
     setFormJumlahKader('');
     setFormBayi02('0');
     setFormBalita25('0');
@@ -631,6 +677,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
 
     setIsEditing(true);
     setEditingReportId(target.id);
+    setPelaporManuallyEdited(true);
     setFormTanggal(target.tanggal || getTodayWibDate());
     setFormPeriode(target.periodeLaporan || 'Harian');
 
@@ -646,7 +693,13 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
     setFormLegacyLingkungan(target.nomorLingkungan || 1);
     setFormLegacyPosyanduNama(target.posyanduNama || target.namaPosyandu || '');
     setFormLokasi(target.posyanduLokasi || '');
-    setFormNamaPetugas(target.namaPetugas || currentUser.nama || '');
+    const targetIs2027 = isPosyanduFormat2027(target);
+    setFormNamaPetugas(
+      targetIs2027
+        ? String(target.namaPelapor || target.namaPetugas || '').trim() ||
+            resolveDefaultPosyanduPelaporName(currentUser, resolvePosyanduUnitName(target))
+        : target.namaPetugas || currentUser.nama || ''
+    );
     setFormJumlahKader(String(target.posyanduJumlahPetugasKader ?? ''));
     setFormBayi02(String(Number(target.posyanduBayi02Tahun) || 0));
     setFormBalita25(String(Number(target.posyanduBalita25Tahun) || 0));
@@ -699,12 +752,12 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
     setPhotoError('');
   };
 
-  const handleAddKeluhanSpm = () => {
+  const handleAddKeluhanSpm = (bidang: PosyanduKeluhanBidang) => {
     setFormKeluhanSpm((prev) => [
       ...prev,
       {
         id: `keluhan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        bidang: 'Kesehatan',
+        bidang,
         namaWarga: '',
         alamatLingkungan: '',
         permasalahan: '',
@@ -847,6 +900,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
         (a) => a.nomorLingkungan === formLegacyLingkungan
       );
 
+      const resolvedFinalPelapor2027 =
+        formNamaPetugas.trim() ||
+        resolveDefaultPosyanduPelaporName(currentUser, finalUnitName) ||
+        finalUnitName;
+
       const reportPayload: PosyanduReport = {
         id: docId,
         pkkLingkunganId: isNew2027Submit
@@ -858,7 +916,9 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
         lingkungan: isNew2027Submit
           ? finalUnitName
           : matchedLegacyAcc?.lingkungan || `Lingkungan ${formLegacyLingkungan}`,
-        namaPetugas: formNamaPetugas.trim() || currentUser.nama || 'Petugas Posyandu',
+        namaPetugas: isNew2027Submit
+          ? resolvedFinalPelapor2027
+          : formNamaPetugas.trim() || currentUser.nama || 'Petugas Posyandu',
         tanggal: formTanggal,
         bulan,
         tahun: targetYear,
@@ -880,6 +940,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
         spmPelayanan: finalSpm,
         ...(isNew2027Submit
           ? {
+              namaPelapor: resolvedFinalPelapor2027,
               keluhanSpm: cleanedKeluhanSpm,
               catatanKendala: finalCatatanKendala,
             }
@@ -1348,7 +1409,10 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                                 </span>
                               )}
                               <span>
-                                Pelapor: {normalizePetugasDisplayName(report.namaPetugas)}
+                                Pelapor:{' '}
+                                {reportIs2027
+                                  ? resolvePosyanduPelaporDisplayName(report)
+                                  : normalizePetugasDisplayName(report.namaPetugas)}
                               </span>
                             </div>
                           </div>
@@ -2187,10 +2251,18 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                     <input
                       type="text"
                       value={formNamaPetugas}
-                      onChange={(e) => setFormNamaPetugas(e.target.value)}
+                      onChange={(e) => {
+                        setPelaporManuallyEdited(true);
+                        setFormNamaPetugas(e.target.value);
+                      }}
                       placeholder="Nama Ketua Posyandu / Kader"
                       className="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
                     />
+                    {isForm2027 && (
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Otomatis dari Profil Saya (dapat diedit manual jika petugas/kader lain yang melapor).
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -2303,125 +2375,155 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         3. 6 Bidang SPM — Permasalahan / Keluhan Warga
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        Catat keluhan warga lintas 6 Bidang SPM (Permendagri No. 13 Tahun 2024). Boleh lebih dari satu item.
+                        Catat keluhan warga lintas 6 Bidang SPM (Permendagri No. 13 Tahun 2024). Klik <strong>Tambah</strong> pada bidang terkait bila ada keluhan.
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg tabular-nums">
-                        {validKeluhanFormCount} keluhan
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleAddKeluhanSpm}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 shadow-sm cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>+ Tambah</span>
-                      </button>
-                    </div>
+                    <span
+                      className={`text-[11px] font-black px-2.5 py-1 rounded-lg border tabular-nums ${
+                        validKeluhanFormCount > 0
+                          ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                          : 'text-slate-600 bg-slate-100 border-slate-200'
+                      }`}
+                    >
+                      Total: {validKeluhanFormCount} keluhan
+                    </span>
                   </div>
 
-                  {formKeluhanSpm.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-center">
-                      <p className="text-xs font-semibold text-slate-600">
-                        Belum ada keluhan warga yang ditambahkan.
-                      </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Klik tombol <strong>&ldquo;+ Tambah&rdquo;</strong> jika terdapat keluhan warga pada 6 Bidang SPM, atau biarkan kosong (otomatis terisi <em>&ldquo;Tidak ada keluhan warga&rdquo;</em>).
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {formKeluhanSpm.map((item, idx) => (
+                  <div className="space-y-2">
+                    {KELUHAN_SPM_BIDANG_OPTIONS.map((bidang, bidangIdx) => {
+                      const bidangItems = formKeluhanSpm.filter((item) => item.bidang === bidang);
+                      const hasItems = bidangItems.length > 0;
+
+                      return (
                         <div
-                          key={item.id}
-                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5"
+                          key={bidang}
+                          className={`rounded-xl border transition-colors ${
+                            hasItems
+                              ? 'border-emerald-200 bg-white'
+                              : 'border-slate-200 bg-white'
+                          }`}
                         >
-                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
-                            <span className="text-xs font-black text-slate-800">
-                              Keluhan Warga #{idx + 1}
-                            </span>
+                          <div
+                            className={`px-3 py-2 flex items-center justify-between gap-2 border-b rounded-t-xl ${
+                              hasItems
+                                ? 'bg-emerald-50/70 border-emerald-100'
+                                : 'bg-slate-50/80 border-slate-100'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-extrabold text-slate-800 truncate">
+                                {bidangIdx + 1}. {bidang}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border tabular-nums shrink-0 ${
+                                  hasItems
+                                    ? 'bg-emerald-100/80 text-emerald-800 border-emerald-200'
+                                    : 'bg-white text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {bidangItems.length} keluhan
+                              </span>
+                            </div>
                             <button
                               type="button"
-                              onClick={() => handleRemoveKeluhanSpm(item.id)}
-                              className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              onClick={() => handleAddKeluhanSpm(bidang)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer shrink-0"
                             >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Hapus</span>
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Tambah</span>
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                                Bidang SPM *
-                              </label>
-                              <select
-                                value={item.bidang}
-                                onChange={(e) =>
-                                  handleUpdateKeluhanSpm(item.id, 'bidang', e.target.value)
-                                }
-                                className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
-                              >
-                                {KELUHAN_SPM_BIDANG_OPTIONS.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
+                          {!hasItems ? (
+                            <div className="px-3 py-1.5 text-[11px] text-slate-400">
+                              Tidak ada keluhan
                             </div>
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                                Nama Warga
-                              </label>
-                              <input
-                                type="text"
-                                value={item.namaWarga}
-                                onChange={(e) =>
-                                  handleUpdateKeluhanSpm(item.id, 'namaWarga', e.target.value)
-                                }
-                                placeholder="Contoh: Ibu Sari Br. Sembiring"
-                                className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                                Alamat / Lingkungan
-                              </label>
-                              <input
-                                type="text"
-                                value={item.alamatLingkungan}
-                                onChange={(e) =>
-                                  handleUpdateKeluhanSpm(
-                                    item.id,
-                                    'alamatLingkungan',
-                                    e.target.value
-                                  )
-                                }
-                                placeholder="Jl. Kopi Raya No. 14, Lingkungan XII"
-                                className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                              />
-                            </div>
-                          </div>
+                          ) : (
+                            <div className="p-2.5 space-y-2.5 bg-white rounded-b-xl">
+                              {bidangItems.map((item, idx) => (
+                                <div
+                                  key={item.id}
+                                  className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/80">
+                                    <span className="text-[11px] font-black text-slate-700">
+                                      {bidang} · Keluhan #{idx + 1}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveKeluhanSpm(item.id)}
+                                      className="px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>Hapus</span>
+                                    </button>
+                                  </div>
 
-                          <div>
-                            <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                              Permasalahan / Keluhan
-                            </label>
-                            <textarea
-                              rows={2}
-                              value={item.permasalahan}
-                              onChange={(e) =>
-                                handleUpdateKeluhanSpm(item.id, 'permasalahan', e.target.value)
-                              }
-                              placeholder="Uraikan permasalahan atau keluhan warga secara singkat dan jelas..."
-                              className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                            />
-                          </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                                        Nama Warga
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={item.namaWarga}
+                                        onChange={(e) =>
+                                          handleUpdateKeluhanSpm(
+                                            item.id,
+                                            'namaWarga',
+                                            e.target.value
+                                          )
+                                        }
+                                        placeholder="Contoh: Ibu Sari Br. Sembiring"
+                                        className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                                        Alamat / Lingkungan
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={item.alamatLingkungan}
+                                        onChange={(e) =>
+                                          handleUpdateKeluhanSpm(
+                                            item.id,
+                                            'alamatLingkungan',
+                                            e.target.value
+                                          )
+                                        }
+                                        placeholder="Jl. Kopi Raya No. 14, Lingkungan XII"
+                                        className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                                      Permasalahan / Keluhan
+                                    </label>
+                                    <textarea
+                                      rows={2}
+                                      value={item.permasalahan}
+                                      onChange={(e) =>
+                                        handleUpdateKeluhanSpm(
+                                          item.id,
+                                          'permasalahan',
+                                          e.target.value
+                                        )
+                                      }
+                                      placeholder="Uraikan permasalahan atau keluhan warga secara singkat dan jelas..."
+                                      className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      );
+                    })}
+                  </div>
 
                   {/* Rujukan Kesehatan Opsional */}
                   <div className="max-w-xs pt-1">

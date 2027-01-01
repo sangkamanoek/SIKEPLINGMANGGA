@@ -491,6 +491,13 @@ export const saveCustomProfile = (
     patch.telepon !== undefined
       ? String(patch.telepon).trim()
       : baseAccount?.telepon || '';
+  const resolvedRole = baseAccount ? baseAccount.role : (patch.role as any) || 'kepling';
+  const isPosyanduAccount = resolvedRole === 'posyandu_ilp';
+  const cleanNamaKetua = isPosyanduAccount
+    ? patch.namaKetua !== undefined
+      ? String(patch.namaKetua).trim()
+      : cleanNama
+    : '';
 
   // Merge full valid UserAccount
   const updatedAccount: UserAccount = {
@@ -506,8 +513,9 @@ export const saveCustomProfile = (
     }),
     ...patch,
     id: baseAccount ? baseAccount.id : accountId,
-    role: baseAccount ? baseAccount.role : (patch.role as any) || 'kepling',
+    role: resolvedRole,
     nama: cleanNama,
+    ...(isPosyanduAccount ? { namaKetua: cleanNamaKetua } : {}),
     telepon: cleanTelepon,
   };
 
@@ -517,6 +525,7 @@ export const saveCustomProfile = (
     map[updatedAccount.id] = {
       accountId: updatedAccount.id,
       nama: cleanNama,
+      ...(isPosyanduAccount ? { namaKetua: cleanNamaKetua } : {}),
       telepon: cleanTelepon,
       updatedAt: new Date().toISOString(),
     };
@@ -533,6 +542,7 @@ export const saveCustomProfile = (
       body: JSON.stringify({
         accountId: updatedAccount.id,
         nama: cleanNama,
+        ...(isPosyanduAccount ? { namaKetua: cleanNamaKetua } : {}),
         telepon: cleanTelepon,
       }),
     }).catch(() => {});
@@ -542,11 +552,13 @@ export const saveCustomProfile = (
   try {
     if (db && updatedAccount.id) {
       const now = new Date().toISOString();
+      const extraPosyandu = isPosyanduAccount ? { namaKetua: cleanNamaKetua } : {};
       setDoc(
         doc(db, 'user_profiles', updatedAccount.id),
         {
           accountId: updatedAccount.id,
           nama: cleanNama,
+          ...extraPosyandu,
           telepon: cleanTelepon,
           updatedAt: now,
         },
@@ -557,6 +569,7 @@ export const saveCustomProfile = (
         doc(db, 'user_accounts', updatedAccount.id),
         {
           nama: cleanNama,
+          ...extraPosyandu,
           telepon: cleanTelepon,
           updatedAt: now,
         },
@@ -568,6 +581,7 @@ export const saveCustomProfile = (
         {
           accountId: updatedAccount.id,
           nama: cleanNama,
+          ...extraPosyandu,
           telepon: cleanTelepon,
           updatedAt: now,
         },
@@ -667,11 +681,74 @@ export const getEffectiveProfile = (account: UserAccount): UserAccount => {
       ? String(custom.nama).trim()
       : account.nama;
 
+  let resolvedNamaKetua: string | undefined = account.namaKetua;
+  if (account.role === 'posyandu_ilp') {
+    const unitLabel = String(account.namaPosyandu || account.lingkungan || '').trim();
+    const defaultGeneric = unitLabel ? `ketua ${unitLabel}`.toLowerCase() : '';
+    const isGenericDefault = (val: string): boolean => {
+      const lower = val.trim().toLowerCase();
+      if (!lower) return true;
+      if (defaultGeneric && lower === defaultGeneric) return true;
+      if (unitLabel && lower === unitLabel.toLowerCase()) return true;
+      return false;
+    };
+
+    const customKetua = custom?.namaKetua ? String(custom.namaKetua).trim() : '';
+    const accountKetua = account.namaKetua ? String(account.namaKetua).trim() : '';
+    const customNama = custom?.nama ? String(custom.nama).trim() : '';
+    const accountNama = account.nama ? String(account.nama).trim() : '';
+
+    if (customKetua && !isGenericDefault(customKetua)) {
+      resolvedNamaKetua = customKetua;
+    } else if (accountKetua && !isGenericDefault(accountKetua)) {
+      resolvedNamaKetua = accountKetua;
+    } else if (customNama && !isGenericDefault(customNama)) {
+      resolvedNamaKetua = customNama;
+    } else if (accountNama && !isGenericDefault(accountNama)) {
+      resolvedNamaKetua = accountNama;
+    } else {
+      resolvedNamaKetua = '';
+    }
+  }
+
   return {
     ...account,
     nama: effectiveNama,
+    ...(account.role === 'posyandu_ilp' ? { namaKetua: resolvedNamaKetua || '' } : {}),
     telepon: custom?.telepon !== undefined ? String(custom.telepon).trim() : account.telepon,
   };
+};
+
+/**
+ * Mengembalikan default Nama Ketua / Petugas Pelapor (`namaPelapor`) untuk Laporan Posyandu >= 2027:
+ * 1. `user.namaKetua` (Nama yang disimpan di Profil Saya akun Posyandu), jika tidak kosong
+ * 2. Jika kosong, fallback ke `user.namaPosyandu` (mis. `Posyandu Mangga I`–`X`).
+ */
+export const resolveDefaultPosyanduPelaporName = (
+  user: UserAccount,
+  selectedUnitName?: string
+): string => {
+  const effective = getEffectiveProfile(user);
+  if (effective.role === 'posyandu_ilp') {
+    const namaKetua = String(effective.namaKetua || '').trim();
+    if (namaKetua) return namaKetua;
+    return String(effective.namaPosyandu || selectedUnitName || effective.lingkungan || '').trim();
+  }
+
+  if (selectedUnitName) {
+    const matchedUnitAcc = POSYANDU_ILP_ACCOUNTS.find(
+      (a) =>
+        (a.namaPosyandu || '').toLowerCase() === selectedUnitName.trim().toLowerCase()
+    );
+    if (matchedUnitAcc) {
+      const effectiveUnit = getEffectiveProfile(matchedUnitAcc);
+      const unitKetua = String(effectiveUnit.namaKetua || '').trim();
+      if (unitKetua) return unitKetua;
+      return String(effectiveUnit.namaPosyandu || selectedUnitName).trim();
+    }
+  }
+
+  return String(effective.nama || selectedUnitName || '').trim();
 };
 
 export interface FixedAccountOption {
@@ -914,7 +991,10 @@ export const syncProfilesWithServer = async (force = false): Promise<void> => {
     const local = getCustomProfiles();
     const merged: Record<string, any> = { ...local };
 
-    const mergeProfileEntry = (accountId: string, incoming: { nama?: string; telepon?: string; updatedAt?: string }) => {
+    const mergeProfileEntry = (
+      accountId: string,
+      incoming: { nama?: string; namaKetua?: string; telepon?: string; updatedAt?: string }
+    ) => {
       if (!accountId || !incoming) return;
       const existing = merged[accountId];
       const incomingTime = incoming.updatedAt ? new Date(incoming.updatedAt).getTime() : 0;
@@ -924,6 +1004,10 @@ export const syncProfilesWithServer = async (force = false): Promise<void> => {
           ...existing,
           accountId,
           nama: incoming.nama !== undefined && String(incoming.nama).trim() ? incoming.nama : existing?.nama,
+          namaKetua:
+            incoming.namaKetua !== undefined && String(incoming.namaKetua).trim()
+              ? incoming.namaKetua
+              : existing?.namaKetua,
           telepon: incoming.telepon !== undefined ? incoming.telepon : existing?.telepon,
           updatedAt: incoming.updatedAt || existing?.updatedAt,
         };
@@ -966,24 +1050,39 @@ export const syncProfilesWithServer = async (force = false): Promise<void> => {
         accountsSnap?.forEach((docSnap) => {
           const d = docSnap.data();
           const accId = d?.id || docSnap.id;
-          if (accId && (d?.nama || d?.telepon)) {
-            mergeProfileEntry(accId, { nama: d.nama, telepon: d.telepon, updatedAt: d.updatedAt });
+          if (accId && (d?.nama || d?.namaKetua || d?.telepon)) {
+            mergeProfileEntry(accId, {
+              nama: d.nama,
+              namaKetua: d.namaKetua,
+              telepon: d.telepon,
+              updatedAt: d.updatedAt,
+            });
           }
         });
 
         profilesSnap?.forEach((docSnap) => {
           const d = docSnap.data();
           const accId = d?.accountId || docSnap.id;
-          if (accId && (d?.nama || d?.telepon)) {
-            mergeProfileEntry(accId, { nama: d.nama, telepon: d.telepon, updatedAt: d.updatedAt });
+          if (accId && (d?.nama || d?.namaKetua || d?.telepon)) {
+            mergeProfileEntry(accId, {
+              nama: d.nama,
+              namaKetua: d.namaKetua,
+              telepon: d.telepon,
+              updatedAt: d.updatedAt,
+            });
           }
         });
 
         accountProfilesSnap?.forEach((docSnap) => {
           const d = docSnap.data();
           const accId = d?.accountId || docSnap.id;
-          if (accId && (d?.nama || d?.telepon)) {
-            mergeProfileEntry(accId, { nama: d.nama, telepon: d.telepon, updatedAt: d.updatedAt });
+          if (accId && (d?.nama || d?.namaKetua || d?.telepon)) {
+            mergeProfileEntry(accId, {
+              nama: d.nama,
+              namaKetua: d.namaKetua,
+              telepon: d.telepon,
+              updatedAt: d.updatedAt,
+            });
           }
         });
       }

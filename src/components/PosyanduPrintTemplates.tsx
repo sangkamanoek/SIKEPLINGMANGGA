@@ -412,6 +412,14 @@ export const normalizePetugasDisplayName = (name?: string): string => {
   return name;
 };
 
+export const resolvePosyanduPelaporDisplayName = (report: PosyanduReport): string => {
+  const pelapor = String(report.namaPelapor || '').trim();
+  if (pelapor) return normalizePetugasDisplayName(pelapor);
+  const petugas = String(report.namaPetugas || '').trim();
+  if (petugas) return normalizePetugasDisplayName(petugas);
+  return resolvePosyanduUnitName(report);
+};
+
 const getLegacySignatoryTitle = (report: PosyanduReport): string => {
   const rom = getLegacyLingkunganRoman(report);
   if (rom) {
@@ -905,7 +913,7 @@ export const PosyanduSinglePrintDocument: React.FC<{
             <td style={{ padding: '2.5px 4px' }}>{report.posyanduJumlahPetugasKader || '-'}</td>
             <td style={{ padding: '2.5px 4px', fontWeight: 'bold' }}>Pelapor</td>
             <td style={{ padding: '2.5px 2px' }}>:</td>
-            <td style={{ padding: '2.5px 4px' }}>{normalizePetugasDisplayName(report.namaPetugas)}</td>
+            <td style={{ padding: '2.5px 4px' }}>{resolvePosyanduPelaporDisplayName(report)}</td>
           </tr>
         </tbody>
       </table>
@@ -1230,7 +1238,7 @@ export const PosyanduSinglePrintDocument: React.FC<{
           </div>
           <div style={{ height: '50px' }} />
           <div style={{ fontWeight: 'bold', textDecoration: 'underline', textTransform: 'uppercase' }}>
-            ( {normalizePetugasDisplayName(report.namaPetugas)} )
+            ( {resolvePosyanduPelaporDisplayName(report)} )
           </div>
         </div>
       </div>

@@ -127,6 +127,7 @@ export interface PosyanduReport {
   id: string;
   pkkLingkunganId: string; // ID of the PKK Lingkungan or Posyandu ILP account
   namaPetugas: string;
+  namaPelapor?: string; // Nama Ketua / Petugas Pelapor (format >= 2027)
   lingkungan: string;
   nomorLingkungan: number;
   tanggal: string; // ISO date YYYY-MM-DD
@@ -315,6 +316,7 @@ export interface UserAccount {
   nomorLingkungan?: number; // 1 - 24, undefined for super admin
   namaPosyandu?: string; // e.g. "Posyandu Mangga I" - "Posyandu Mangga X"
   nomorPosyandu?: number; // 1 - 10 for posyandu_ilp accounts
+  namaKetua?: string; // Nama Ketua Posyandu dari Profil Saya (posyandu_ilp)
   password: string; // Password / PIN akun
   telepon?: string; // Optional contact number
   nip?: string; // NIP Pejabat ASN
@@ -325,6 +327,7 @@ export interface UserAccount {
 export interface UserProfileCustom {
   accountId: string;
   nama?: string;
+  namaKetua?: string;
   telepon?: string;
   updatedAt?: string;
 }
