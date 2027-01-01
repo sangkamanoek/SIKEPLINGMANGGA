@@ -25,7 +25,10 @@ const TAB_TITLES: Record<AppTabType, { title: string; subtitle: string }> = {
   hub: { title: 'Ringkasan Dashboard', subtitle: 'Pusat kendali operasional kelurahan' },
   form: { title: 'Formulir Laporan Harian', subtitle: 'Pencatatan kegiatan harian kepling' },
   capaian: { title: 'Capaian Target Kinerja', subtitle: 'Pantau persentase realisasi tugas' },
-  monitoring: { title: 'Monitoring Laporan Warga', subtitle: 'Verifikasi dan tindak lanjut laporan' },
+  monitoring: {
+    title: 'Laporan Kepling',
+    subtitle: 'Pantau, verifikasi, dan rekap laporan harian Kepala Lingkungan I–XXIV.',
+  },
   capaian_admin: { title: 'Manajemen Capaian', subtitle: 'Pengaturan target indikator kelurahan' },
   riwayat: { title: 'Arsip Riwayat & Laporan', subtitle: 'Rekapitulasi arsip seluruh kegiatan' },
   kunjungan: { title: 'Kunjungan Harian Warga', subtitle: 'Pendataan kunjungan rumah tangga' },
