@@ -1065,13 +1065,24 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
     [isViewing2027, yearUnitReports]
   );
 
+  const viewFocusClass = isViewing2027
+    ? 'focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-[#5B21B6]/20'
+    : 'focus:outline-none focus:ring-2 focus:ring-emerald-500/30';
+  const formFocusClass = isForm2027
+    ? 'focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-[#5B21B6]/20'
+    : 'focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20';
+
   return (
     <div className="space-y-5">
       {/* Header Banner — Clean Light Civic */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <div
+              className={`w-11 h-11 rounded-xl text-white flex items-center justify-center shrink-0 shadow-sm ${
+                isViewing2027 ? 'bg-[#4C1D95]' : 'bg-emerald-600'
+              }`}
+            >
               <Baby className="w-6 h-6" />
             </div>
             <div className="min-w-0">
@@ -1086,7 +1097,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                 <span
                   className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
                     isViewing2027
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      ? 'bg-[#F5F3FF] text-[#5B21B6] border-[#DDD6FE]'
                       : 'bg-slate-100 text-slate-700 border-slate-200'
                   }`}
                 >
@@ -1120,7 +1131,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className={`px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer ${
+                  isViewing2027
+                    ? 'bg-[#5B21B6] hover:bg-[#4C1D95]'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
               >
                 <Plus className="w-4 h-4" />
                 <span>Input Laporan Posyandu</span>
@@ -1149,7 +1164,9 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                   onClick={() => setActiveMode(tab.id)}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                     active
-                      ? 'bg-white text-emerald-700 shadow-sm border border-slate-200'
+                      ? isViewing2027
+                        ? 'bg-[#F5F3FF] text-[#5B21B6] shadow-sm border border-[#DDD6FE]'
+                        : 'bg-white text-emerald-700 shadow-sm border border-slate-200'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -1168,7 +1185,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
               <select
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(Number(e.target.value))}
-                className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className={`px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer ${viewFocusClass}`}
               >
                 {availableYears.map((y) => (
                   <option key={y} value={y}>
@@ -1182,7 +1199,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
               <select
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className={`px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer ${viewFocusClass}`}
               >
                 {BULAN_INDO.map((nama, idx) => (
                   <option key={nama} value={idx + 1}>
@@ -1196,7 +1213,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
               <select
                 value={filterUnit}
                 onChange={(e) => setFilterUnit(e.target.value)}
-                className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className={`px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer ${viewFocusClass}`}
               >
                 <option value="ALL">
                   {isViewing2027 ? 'Semua Unit (Mangga I–X)' : 'Semua Lingkungan (I–XXIV)'}
@@ -1220,7 +1237,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                 value={filterBidangSpm}
                 onChange={(e) => setFilterBidangSpm(e.target.value)}
                 aria-label="Filter Bidang SPM"
-                className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className={`px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer ${viewFocusClass}`}
               >
                 <option value="ALL">Semua Bidang SPM</option>
                 {KELUHAN_SPM_BIDANG_OPTIONS.map((bidang) => (
@@ -1256,7 +1273,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
             {isViewing2027 ? 'Sasaran 6 Usia ILP' : 'Total Sasaran Dilayani'}
           </div>
-          <div className="text-2xl font-black text-emerald-700 mt-1 tabular-nums">
+          <div
+            className={`text-2xl font-black mt-1 tabular-nums ${
+              isViewing2027 ? 'text-[#5B21B6]' : 'text-emerald-700'
+            }`}
+          >
             {kpiStats.totalUsia.toLocaleString('id-ID')}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">Jiwa terlayani (6 kelompok usia)</div>
@@ -1308,7 +1329,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama Posyandu, lokasi, petugas, atau catatan..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className={`w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs text-slate-800 focus:bg-white ${viewFocusClass}`}
               />
             </div>
 
@@ -1317,7 +1338,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                 type="date"
                 value={filterDate}
                 onChange={(e) => setFilterDate(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                className={`px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 ${viewFocusClass}`}
               />
               {filterDate && (
                 <button
@@ -1334,7 +1355,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
           {/* List Cards */}
           {isLoading ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500">
-              <Loader2 className="w-6 h-6 animate-spin text-emerald-600 mx-auto mb-2" />
+              <Loader2
+                className={`w-6 h-6 animate-spin mx-auto mb-2 ${
+                  isViewing2027 ? 'text-[#5B21B6]' : 'text-emerald-600'
+                }`}
+              />
               <p className="text-xs font-semibold">Memuat laporan Posyandu...</p>
             </div>
           ) : harianReports.length === 0 ? (
@@ -1372,7 +1397,9 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                   return (
                     <div
                       key={report.id}
-                      className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm hover:border-emerald-300 transition-colors flex flex-col justify-between gap-3"
+                      className={`bg-white rounded-2xl border border-slate-200 p-4 shadow-sm transition-colors flex flex-col justify-between gap-3 ${
+                        reportIs2027 ? 'hover:border-[#C4B5FD]' : 'hover:border-emerald-300'
+                      }`}
                     >
                       <div className="space-y-3">
                         {/* Card Header */}
@@ -1382,7 +1409,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                               <span
                                 className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                                   reportIs2027
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    ? 'bg-[#F5F3FF] text-[#5B21B6] border border-[#DDD6FE]'
                                     : 'bg-slate-100 text-slate-700 border border-slate-200'
                                 }`}
                               >
@@ -1418,7 +1445,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                           </div>
 
                           <div className="text-right shrink-0">
-                            <div className="text-lg font-black text-emerald-700 leading-none tabular-nums">
+                            <div
+                              className={`text-lg font-black leading-none tabular-nums ${
+                                reportIs2027 ? 'text-[#5B21B6]' : 'text-emerald-700'
+                              }`}
+                            >
                               {totalUsia}
                             </div>
                             <div className="text-[10px] font-bold text-slate-500 mt-0.5">
@@ -1448,7 +1479,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                               <span
                                 className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
                                   keluhanList.length > 0
-                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    ? 'bg-[#F5F3FF] text-[#5B21B6] border-[#DDD6FE]'
                                     : 'bg-slate-100 text-slate-600 border-slate-200'
                                 }`}
                               >
@@ -1459,7 +1490,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                               {keluhanByBidang.map(({ bidang, count }) => (
                                 <span
                                   key={bidang}
-                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#F5F3FF] text-[#5B21B6] border border-[#DDD6FE]"
                                 >
                                   {bidang} ({count})
                                 </span>
@@ -1507,7 +1538,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenPrintDetail(report)}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                            reportIs2027
+                              ? 'bg-[#F5F3FF] hover:bg-[#EDE9FE] text-[#5B21B6] border-[#DDD6FE]'
+                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                          }`}
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>Detail &amp; Cetak PDF</span>
@@ -1597,7 +1632,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                   setRecapPrintMode('bulanan');
                   setIsRecapPrintOpen(true);
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
+                className={`px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto ${
+                  isViewing2027
+                    ? 'bg-[#5B21B6] hover:bg-[#4C1D95]'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak PDF Bulanan</span>
@@ -1619,7 +1658,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         <th className="text-center py-2.5 px-2 font-bold">13-18 thn</th>
                         <th className="text-center py-2.5 px-2 font-bold">19-59 thn</th>
                         <th className="text-center py-2.5 px-2 font-bold">60+ thn</th>
-                        <th className="text-center py-2.5 px-2 font-bold text-emerald-800">Total ILP</th>
+                        <th className="text-center py-2.5 px-2 font-bold text-[#5B21B6]">Total ILP</th>
                         <th className="text-center py-2.5 px-3 font-bold rounded-tr-xl text-slate-900">
                           Keluhan SPM
                         </th>
@@ -1640,7 +1679,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                           <td className="py-2.5 px-2 text-center tabular-nums">{row.u1318}</td>
                           <td className="py-2.5 px-2 text-center tabular-nums">{row.u1959}</td>
                           <td className="py-2.5 px-2 text-center tabular-nums">{row.u60}</td>
-                          <td className="py-2.5 px-2 text-center tabular-nums font-black text-emerald-700">
+                          <td className="py-2.5 px-2 text-center tabular-nums font-black text-[#5B21B6]">
                             {row.totalUsia}
                           </td>
                           <td className="py-2.5 px-3 text-center tabular-nums font-black text-slate-900">
@@ -1667,7 +1706,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       <select
                         value={filterBidangSpm}
                         onChange={(e) => setFilterBidangSpm(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-[#5B21B6]/20"
                       >
                         <option value="ALL">Semua Bidang SPM ({bulananKeluhan2027.totalAll})</option>
                         {KELUHAN_SPM_BIDANG_OPTIONS.map((bidang) => (
@@ -1698,14 +1737,14 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                           onClick={() => setFilterBidangSpm(active ? 'ALL' : bidang)}
                           className={`text-left rounded-xl border p-3 transition-colors cursor-pointer ${
                             active
-                              ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/20'
-                              : 'border-slate-200 bg-slate-50/70 hover:border-emerald-300 hover:bg-white'
+                              ? 'border-[#5B21B6] bg-[#F5F3FF] ring-2 ring-[#5B21B6]/20'
+                              : 'border-slate-200 bg-slate-50/70 hover:border-[#C4B5FD] hover:bg-white'
                           }`}
                         >
                           <div className="text-[11px] font-bold text-slate-700 truncate">
                             {number}. {bidang}
                           </div>
-                          <div className="text-xl font-black text-emerald-700 mt-1 tabular-nums">
+                          <div className="text-xl font-black text-[#5B21B6] mt-1 tabular-nums">
                             {totalKeluhan}
                           </div>
                           <div className="text-[10px] text-slate-500">
@@ -1752,7 +1791,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                                 {item.unitName}
                               </td>
                               <td className="py-2 px-2.5 whitespace-nowrap">
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px]">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-[#F5F3FF] text-[#5B21B6] border border-[#DDD6FE] font-bold text-[10px]">
                                   {item.bidang}
                                 </span>
                               </td>
@@ -1847,7 +1886,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                   setRecapPrintMode('tahunan');
                   setIsRecapPrintOpen(true);
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
+                className={`px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto ${
+                  isViewing2027
+                    ? 'bg-[#5B21B6] hover:bg-[#4C1D95]'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak PDF Tahunan</span>
@@ -1868,7 +1911,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         <th className="text-center py-2.5 px-2 font-bold">13-18 thn</th>
                         <th className="text-center py-2.5 px-2 font-bold">19-59 thn</th>
                         <th className="text-center py-2.5 px-2 font-bold">60+ thn</th>
-                        <th className="text-center py-2.5 px-2 font-bold text-emerald-800">Total ILP</th>
+                        <th className="text-center py-2.5 px-2 font-bold text-[#5B21B6]">Total ILP</th>
                         <th className="text-center py-2.5 px-3 font-bold text-slate-900">Keluhan SPM</th>
                       </tr>
                     </thead>
@@ -1887,7 +1930,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                           <td className="py-2.5 px-2 text-center tabular-nums">{row.u1318}</td>
                           <td className="py-2.5 px-2 text-center tabular-nums">{row.u1959}</td>
                           <td className="py-2.5 px-2 text-center tabular-nums">{row.u60}</td>
-                          <td className="py-2.5 px-2 text-center tabular-nums font-black text-emerald-700">
+                          <td className="py-2.5 px-2 text-center tabular-nums font-black text-[#5B21B6]">
                             {row.totalUsia}
                           </td>
                           <td className="py-2.5 px-3 text-center tabular-nums font-black text-slate-900">
@@ -1913,7 +1956,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       <select
                         value={filterBidangSpm}
                         onChange={(e) => setFilterBidangSpm(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-[#5B21B6]/20"
                       >
                         <option value="ALL">Semua Bidang SPM ({tahunanKeluhan2027.totalAll})</option>
                         {KELUHAN_SPM_BIDANG_OPTIONS.map((bidang) => (
@@ -1944,14 +1987,14 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                           onClick={() => setFilterBidangSpm(active ? 'ALL' : bidang)}
                           className={`text-left rounded-xl border p-3 transition-colors cursor-pointer ${
                             active
-                              ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/20'
-                              : 'border-slate-200 bg-slate-50/70 hover:border-emerald-300 hover:bg-white'
+                              ? 'border-[#5B21B6] bg-[#F5F3FF] ring-2 ring-[#5B21B6]/20'
+                              : 'border-slate-200 bg-slate-50/70 hover:border-[#C4B5FD] hover:bg-white'
                           }`}
                         >
                           <div className="text-[11px] font-bold text-slate-700 truncate">
                             {number}. {bidang}
                           </div>
-                          <div className="text-xl font-black text-emerald-700 mt-1 tabular-nums">
+                          <div className="text-xl font-black text-[#5B21B6] mt-1 tabular-nums">
                             {totalKeluhan}
                           </div>
                           <div className="text-[10px] text-slate-500">
@@ -1997,7 +2040,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                                 {item.unitName}
                               </td>
                               <td className="py-2 px-2.5 whitespace-nowrap">
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px]">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-[#F5F3FF] text-[#5B21B6] border border-[#DDD6FE] font-bold text-[10px]">
                                   {item.bidang}
                                 </span>
                               </td>
@@ -2081,7 +2124,9 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                     }}
                     className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer ${
                       m.count > 0
-                        ? 'bg-emerald-50/60 border-emerald-200 hover:bg-emerald-50'
+                        ? isViewing2027
+                          ? 'bg-[#F5F3FF] border-[#DDD6FE] hover:bg-[#EDE9FE]'
+                          : 'bg-emerald-50/60 border-emerald-200 hover:bg-emerald-50'
                         : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
@@ -2112,7 +2157,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
         >
           <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-3 flex flex-col max-h-[92vh]">
             {/* Modal Header */}
-            <div className="bg-emerald-700 text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+            <div
+              className={`${
+                isForm2027 ? 'bg-[#4C1D95]' : 'bg-emerald-700'
+              } text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0`}
+            >
               <div className="min-w-0">
                 <h3 className="font-black text-base truncate">
                   {isEditing
@@ -2123,7 +2172,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                     ? 'Input Laporan Posyandu ILP 6 SPM (2027+)'
                     : 'Input Laporan Posyandu (Format Lama ≤ 2026)'}
                 </h3>
-                <p className="text-xs text-emerald-100 truncate">
+                <p
+                  className={`text-xs truncate ${
+                    isForm2027 ? 'text-violet-100' : 'text-emerald-100'
+                  }`}
+                >
                   {isForm2027
                     ? '6 Kelompok Usia ILP + 6 Bidang SPM (Permendagri 13/2024) · Foto WebP maks. 2 (<120 KB)'
                     : 'Format lama TP-PKK dipertahankan utuh untuk laporan tahun ≤ 2026'}
@@ -2156,7 +2209,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       min={isPosyanduIlp ? '2027-01-01' : undefined}
                       value={formTanggal}
                       onChange={(e) => setFormTanggal(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                      className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white ${formFocusClass}`}
                     />
                   </div>
 
@@ -2169,7 +2222,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         value={formUnitNomor2027}
                         onChange={(e) => setFormUnitNomor2027(Number(e.target.value))}
                         disabled={isPosyanduIlp}
-                        className="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white disabled:bg-slate-100"
+                        className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white disabled:bg-slate-100 ${formFocusClass}`}
                       >
                         {POSYANDU_ILP_UNITS.map((u) => (
                           <option key={u.id} value={u.nomor}>
@@ -2187,7 +2240,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         value={formLegacyLingkungan}
                         onChange={(e) => setFormLegacyLingkungan(Number(e.target.value))}
                         disabled={currentUser.role === 'ketua_pkk_lingkungan'}
-                        className="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white disabled:bg-slate-100"
+                        className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white disabled:bg-slate-100 ${formFocusClass}`}
                       >
                         {KETUA_PKK_LINGKUNGAN_ACCOUNTS.map((acc) => (
                           <option key={acc.id} value={acc.nomorLingkungan}>
@@ -2205,7 +2258,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                     <select
                       value={formPeriode}
                       onChange={(e) => setFormPeriode(e.target.value as PosyanduPeriodeLaporan)}
-                      className="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                      className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white ${formFocusClass}`}
                     >
                       <option value="Harian">Harian / Kegiatan</option>
                       <option value="Bulanan">Bulanan</option>
@@ -2226,7 +2279,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       value={formLegacyPosyanduNama}
                       onChange={(e) => setFormLegacyPosyanduNama(e.target.value)}
                       placeholder="Contoh: POSYANDU CENGKEH"
-                      className="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                      className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white ${formFocusClass}`}
                     />
                   </div>
                 )}
@@ -2241,7 +2294,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       value={formLokasi}
                       onChange={(e) => setFormLokasi(e.target.value)}
                       placeholder="Contoh: Balai Posyandu / Jl..."
-                      className="w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                      className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white ${formFocusClass}`}
                     />
                   </div>
                   <div>
@@ -2256,7 +2309,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         setFormNamaPetugas(e.target.value);
                       }}
                       placeholder="Nama Ketua Posyandu / Kader"
-                      className="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                      className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white ${formFocusClass}`}
                     />
                     {isForm2027 && (
                       <p className="text-[10px] text-slate-500 mt-1">
@@ -2273,7 +2326,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       value={formJumlahKader}
                       onChange={(e) => setFormJumlahKader(e.target.value)}
                       placeholder="Contoh: 5 Kader + 1 Bidan"
-                      className="w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                      className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white ${formFocusClass}`}
                     />
                   </div>
                 </div>
@@ -2285,7 +2338,13 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                   <div className="text-xs font-black uppercase tracking-wider text-slate-500">
                     2. {isForm2027 ? '6 Kelompok Usia ILP (Siklus Hidup)' : '6 Kelompok Usia Sasaran'}
                   </div>
-                  <span className="text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg tabular-nums">
+                  <span
+                    className={`text-xs font-black border px-2.5 py-0.5 rounded-lg tabular-nums ${
+                      isForm2027
+                        ? 'text-[#5B21B6] bg-[#F5F3FF] border-[#DDD6FE]'
+                        : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                    }`}
+                  >
                     Total: {formTotalUsia} jiwa
                   </span>
                 </div>
@@ -2300,7 +2359,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       min="0"
                       value={formBayi02}
                       onChange={(e) => setFormBayi02(e.target.value.replace(/^0+(?=\d)/, ''))}
-                      className="w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums"
+                      className={`w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums bg-white ${formFocusClass}`}
                     />
                   </div>
                   <div>
@@ -2312,7 +2371,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       min="0"
                       value={formBalita25}
                       onChange={(e) => setFormBalita25(e.target.value.replace(/^0+(?=\d)/, ''))}
-                      className="w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums"
+                      className={`w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums bg-white ${formFocusClass}`}
                     />
                   </div>
                   <div>
@@ -2324,7 +2383,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       min="0"
                       value={formAnak612}
                       onChange={(e) => setFormAnak612(e.target.value.replace(/^0+(?=\d)/, ''))}
-                      className="w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums"
+                      className={`w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums bg-white ${formFocusClass}`}
                     />
                   </div>
                   <div>
@@ -2336,7 +2395,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       min="0"
                       value={formRemaja1318}
                       onChange={(e) => setFormRemaja1318(e.target.value.replace(/^0+(?=\d)/, ''))}
-                      className="w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums"
+                      className={`w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums bg-white ${formFocusClass}`}
                     />
                   </div>
                   <div>
@@ -2348,7 +2407,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       min="0"
                       value={formDewasa1959}
                       onChange={(e) => setFormDewasa1959(e.target.value.replace(/^0+(?=\d)/, ''))}
-                      className="w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums"
+                      className={`w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums bg-white ${formFocusClass}`}
                     />
                   </div>
                   <div>
@@ -2360,7 +2419,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       min="0"
                       value={formLansia60}
                       onChange={(e) => setFormLansia60(e.target.value.replace(/^0+(?=\d)/, ''))}
-                      className="w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums"
+                      className={`w-full p-2 rounded-xl border border-slate-300 text-xs font-bold text-center tabular-nums bg-white ${formFocusClass}`}
                     />
                   </div>
                 </div>
@@ -2378,13 +2437,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         Catat keluhan warga lintas 6 Bidang SPM (Permendagri No. 13 Tahun 2024). Klik <strong>Tambah</strong> pada bidang terkait bila ada keluhan.
                       </p>
                     </div>
-                    <span
-                      className={`text-[11px] font-black px-2.5 py-1 rounded-lg border tabular-nums ${
-                        validKeluhanFormCount > 0
-                          ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                          : 'text-slate-600 bg-slate-100 border-slate-200'
-                      }`}
-                    >
+                    <span className="text-[11px] font-black px-2.5 py-1 rounded-lg border tabular-nums bg-[#F5F3FF] border-[#DDD6FE] text-[#5B21B6]">
                       Total: {validKeluhanFormCount} keluhan
                     </span>
                   </div>
@@ -2399,14 +2452,14 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                           key={bidang}
                           className={`rounded-xl border transition-colors ${
                             hasItems
-                              ? 'border-emerald-200 bg-white'
+                              ? 'border-[#DDD6FE] bg-white'
                               : 'border-slate-200 bg-white'
                           }`}
                         >
                           <div
                             className={`px-3 py-2 flex items-center justify-between gap-2 border-b rounded-t-xl ${
                               hasItems
-                                ? 'bg-emerald-50/70 border-emerald-100'
+                                ? 'bg-[#F5F3FF] border-[#DDD6FE]'
                                 : 'bg-slate-50/80 border-slate-100'
                             }`}
                           >
@@ -2414,20 +2467,14 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                               <span className="text-xs font-extrabold text-slate-800 truncate">
                                 {bidangIdx + 1}. {bidang}
                               </span>
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border tabular-nums shrink-0 ${
-                                  hasItems
-                                    ? 'bg-emerald-100/80 text-emerald-800 border-emerald-200'
-                                    : 'bg-white text-slate-500 border-slate-200'
-                                }`}
-                              >
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border tabular-nums shrink-0 bg-[#F5F3FF] border-[#DDD6FE] text-[#5B21B6]">
                                 {bidangItems.length} keluhan
                               </span>
                             </div>
                             <button
                               type="button"
                               onClick={() => handleAddKeluhanSpm(bidang)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer shrink-0"
+                              className="px-2.5 py-1 rounded-lg bg-[#5B21B6] hover:bg-[#4C1D95] text-white text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer shrink-0"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               <span>Tambah</span>
@@ -2475,7 +2522,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                                           )
                                         }
                                         placeholder="Contoh: Ibu Sari Br. Sembiring"
-                                        className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                                        className={`w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 ${formFocusClass}`}
                                       />
                                     </div>
                                     <div>
@@ -2493,7 +2540,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                                           )
                                         }
                                         placeholder="Jl. Kopi Raya No. 14, Lingkungan XII"
-                                        className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                                        className={`w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 ${formFocusClass}`}
                                       />
                                     </div>
                                   </div>
@@ -2513,7 +2560,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                                         )
                                       }
                                       placeholder="Uraikan permasalahan atau keluhan warga secara singkat dan jelas..."
-                                      className="w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                                      className={`w-full p-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 ${formFocusClass}`}
                                     />
                                   </div>
                                 </div>
@@ -2537,7 +2584,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       onChange={(e) =>
                         setFormJumlahRujukan(e.target.value.replace(/^0+(?=\d)/, ''))
                       }
-                      className="w-full p-2 rounded-xl border border-slate-300 text-xs font-bold tabular-nums bg-white"
+                      className={`w-full p-2 rounded-xl border border-slate-300 text-xs font-bold tabular-nums bg-white ${formFocusClass}`}
                     />
                   </div>
                 </div>
@@ -2581,11 +2628,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         <label className="text-[11px] font-bold text-slate-700">
                           4. Catatan dan Kendala (Ringkasan Otomatis 6 Bidang SPM)
                         </label>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#F5F3FF] text-[#5B21B6] border border-[#DDD6FE]">
                           Otomatis Diperbarui
                         </span>
                       </div>
-                      <div className="w-full p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
+                      <div className="w-full p-3 rounded-xl border border-[#DDD6FE] bg-[#F5F3FF]/70 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
                         {autoCatatanKendala}
                       </div>
                     </div>
@@ -2599,7 +2646,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         value={formKeterangan}
                         onChange={(e) => setFormKeterangan(e.target.value)}
                         placeholder="Catatan umum tambahan di luar keluhan 6 Bidang SPM (opsional)..."
-                        className="w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                        className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white ${formFocusClass}`}
                       />
                     </div>
                   </>
@@ -2613,7 +2660,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                       value={formKeterangan}
                       onChange={(e) => setFormKeterangan(e.target.value)}
                       placeholder="Keterangan tambahan kegiatan Posyandu..."
-                      className="w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                      className={`w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white ${formFocusClass}`}
                     />
                   </div>
                 )}
@@ -2669,16 +2716,28 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                         type="button"
                         disabled={isCompressingPhoto}
                         onClick={() => photoInputRef.current?.click()}
-                        className="h-32 rounded-xl border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/40 flex flex-col items-center justify-center gap-1.5 text-slate-600 cursor-pointer transition-colors disabled:opacity-60"
+                        className={`h-32 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center gap-1.5 text-slate-600 cursor-pointer transition-colors disabled:opacity-60 ${
+                          isForm2027
+                            ? 'hover:border-[#5B21B6] hover:bg-[#F5F3FF]/60'
+                            : 'hover:border-emerald-500 hover:bg-emerald-50/40'
+                        }`}
                       >
                         {isCompressingPhoto ? (
                           <>
-                            <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
+                            <Loader2
+                              className={`w-5 h-5 animate-spin ${
+                                isForm2027 ? 'text-[#5B21B6]' : 'text-emerald-600'
+                              }`}
+                            />
                             <span className="text-[11px] font-bold">Mengompres WebP...</span>
                           </>
                         ) : (
                           <>
-                            <Camera className="w-5 h-5 text-emerald-600" />
+                            <Camera
+                              className={`w-5 h-5 ${
+                                isForm2027 ? 'text-[#5B21B6]' : 'text-emerald-600'
+                              }`}
+                            />
                             <span className="text-[11px] font-bold">Tambah Foto Kegiatan</span>
                             <span className="text-[10px] text-slate-400">Kompres otomatis &lt; 120 KB</span>
                           </>
@@ -2708,7 +2767,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting || isCompressingPhoto}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+                  className={`px-5 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60 ${
+                    isForm2027
+                      ? 'bg-[#5B21B6] hover:bg-[#4C1D95]'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
                 >
                   {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{isEditing ? 'Simpan Perubahan' : 'Simpan Laporan'}</span>
@@ -2759,7 +2822,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                   type="button"
                   disabled={isGeneratingPdf}
                   onClick={handleDownloadSinglePdf}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className={`px-3 py-1.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                    isPosyanduFormat2027(selectedPrintReport)
+                      ? 'bg-[#5B21B6] hover:bg-[#4C1D95]'
+                      : 'bg-emerald-600 hover:bg-emerald-500'
+                  }`}
                 >
                   {isGeneratingPdf ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2781,7 +2848,13 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
             <div className="p-4 bg-slate-200 overflow-auto flex-1">
               {isLoadingPrintReport ? (
                 <div className="py-12 text-center text-slate-600 text-xs font-bold">
-                  <Loader2 className="w-6 h-6 animate-spin text-emerald-600 mx-auto mb-2" />
+                  <Loader2
+                    className={`w-6 h-6 animate-spin mx-auto mb-2 ${
+                      isPosyanduFormat2027(selectedPrintReport)
+                        ? 'text-[#5B21B6]'
+                        : 'text-emerald-600'
+                    }`}
+                  />
                   Memuat dokumentasi lengkap...
                 </div>
               ) : (
@@ -2836,7 +2909,11 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                   type="button"
                   disabled={isGeneratingPdf}
                   onClick={handleDownloadRecapPdf}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className={`px-3 py-1.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                    selectedYear >= 2027
+                      ? 'bg-[#5B21B6] hover:bg-[#4C1D95]'
+                      : 'bg-emerald-600 hover:bg-emerald-500'
+                  }`}
                 >
                   {isGeneratingPdf ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
