@@ -109,16 +109,27 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
             className="hidden lg:flex items-center gap-1"
           >
             {DESKTOP_NAV_ITEMS.map((item) => {
-              const isActive = currentPath === item.path;
+              const isDisabled = item.path === '/layanan';
+              const isActive = !isDisabled && currentPath === item.path;
               return (
                 <button
                   key={item.path}
                   type="button"
-                  onClick={() => handleNavClick(item.path)}
-                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    isActive
-                      ? 'bg-teal-50 text-[#0F766E]'
-                      : 'text-slate-600 hover:text-[#0F766E] hover:bg-slate-100/80'
+                  disabled={isDisabled}
+                  aria-disabled={isDisabled ? 'true' : undefined}
+                  onClick={(e) => {
+                    if (isDisabled) {
+                      e.preventDefault();
+                      return;
+                    }
+                    handleNavClick(item.path);
+                  }}
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    isDisabled
+                      ? 'opacity-45 text-slate-400 cursor-not-allowed pointer-events-none select-none'
+                      : isActive
+                      ? 'bg-teal-50 text-[#0F766E] cursor-pointer'
+                      : 'text-slate-600 hover:text-[#0F766E] hover:bg-slate-100/80 cursor-pointer'
                   }`}
                 >
                   {item.label}
@@ -178,16 +189,27 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           <div className="lg:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] space-y-2 shadow-md max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain ios-momentum-scroll">
             <div className="grid grid-cols-1 gap-1">
               {DESKTOP_NAV_ITEMS.map((item) => {
-                const isActive = currentPath === item.path;
+                const isDisabled = item.path === '/layanan';
+                const isActive = !isDisabled && currentPath === item.path;
                 return (
                   <button
                     key={item.path}
                     type="button"
-                    onClick={() => handleNavClick(item.path)}
-                    className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-teal-50 text-[#0F766E]'
-                        : 'text-slate-700 hover:bg-slate-50'
+                    disabled={isDisabled}
+                    aria-disabled={isDisabled ? 'true' : undefined}
+                    onClick={(e) => {
+                      if (isDisabled) {
+                        e.preventDefault();
+                        return;
+                      }
+                      handleNavClick(item.path);
+                    }}
+                    className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-semibold flex items-center justify-between transition-colors ${
+                      isDisabled
+                        ? 'opacity-45 text-slate-400 cursor-not-allowed pointer-events-none select-none'
+                        : isActive
+                        ? 'bg-teal-50 text-[#0F766E] cursor-pointer'
+                        : 'text-slate-700 hover:bg-slate-50 cursor-pointer'
                     }`}
                   >
                     <span>{item.label}</span>
@@ -367,7 +389,13 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 type="button"
                 disabled={isDisabled}
                 aria-disabled={isDisabled ? 'true' : undefined}
-                onClick={isDisabled ? undefined : () => handleNavClick(item.path)}
+                onClick={(e) => {
+                  if (isDisabled) {
+                    e.preventDefault();
+                    return;
+                  }
+                  handleNavClick(item.path);
+                }}
                 className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-semibold transition-colors ${
                   isDisabled
                     ? 'opacity-45 text-slate-400 pointer-events-none cursor-not-allowed select-none'
