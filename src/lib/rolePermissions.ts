@@ -27,6 +27,7 @@ const SUPER_ADMIN_TABS: AppTabType[] = [
   'umkm_admin',
   'galeri_kegiatan',
   'rekap_poskamling',
+  'kelola_izin_kepling',
 ];
 
 const SEKRETARIS_TABS: AppTabType[] = [
@@ -94,6 +95,7 @@ const KEPLING_TABS: AppTabType[] = [
   'rekap_pbb',
   'kunjungan',
   'lapor_poskamling',
+  'izin_kepling',
   'riwayat',
 ];
 
@@ -142,6 +144,12 @@ export function getAccessDeniedMessage(
   }
   if (tab === 'lapor_poskamling') {
     return 'Akses Dibatasi: Menu Lapor Poskamling khusus untuk akun Kepala Lingkungan (Kepling).';
+  }
+  if (tab === 'izin_kepling') {
+    return 'Akses Dibatasi: Menu Ajukan Izin khusus untuk akun Kepala Lingkungan (Kepling).';
+  }
+  if (tab === 'kelola_izin_kepling') {
+    return 'Akses Dibatasi: Menu Persetujuan Izin Kepling hanya dapat diakses oleh akun Lurah (Super Admin).';
   }
   if (tab === 'absensi_kepling') {
     return 'Akses Dibatasi: Absensi Apel Pagi & Agenda Kepala Lingkungan hanya dapat diakses oleh Lurah (Superadmin), Seklur, dan Kasi Pemerintahan.';

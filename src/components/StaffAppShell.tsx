@@ -131,6 +131,12 @@ const FormPoskamlingKepling = lazyWithRetry(() =>
 const RekapPoskamlingView = lazyWithRetry(() =>
   import('./RekapPoskamlingView').then((m) => ({ default: m.RekapPoskamlingView }))
 );
+const FormIzinKepling = lazyWithRetry(() =>
+  import('./FormIzinKepling').then((m) => ({ default: m.FormIzinKepling }))
+);
+const KelolaIzinKeplingView = lazyWithRetry(() =>
+  import('./KelolaIzinKeplingView').then((m) => ({ default: m.KelolaIzinKeplingView }))
+);
 
 import { useFeatureNotifications } from '../hooks/useFeatureNotifications';
 import { useAgendaTugasRealtimeAlert } from '../hooks/useAgendaTugasRealtimeAlert';
@@ -1278,6 +1284,18 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
               activeAccount.role === 'super_admin' &&
               canAccountAccessTab(activeAccount.role, 'rekap_poskamling') && (
                 <RekapPoskamlingView onShowToast={showToast} />
+              )}
+
+            {activeTab === 'izin_kepling' &&
+              activeAccount.role === 'kepling' &&
+              canAccountAccessTab(activeAccount.role, 'izin_kepling') && (
+                <FormIzinKepling activeAccount={activeAccount} onShowToast={showToast} />
+              )}
+
+            {activeTab === 'kelola_izin_kepling' &&
+              activeAccount.role === 'super_admin' &&
+              canAccountAccessTab(activeAccount.role, 'kelola_izin_kepling') && (
+                <KelolaIzinKeplingView currentUser={activeAccount} onShowToast={showToast} />
               )}
           </React.Suspense>
         </main>

@@ -142,6 +142,11 @@ export const getCachedApprovedIzinKepling = (): IzinKeplingAktif[] => {
   return cachedApprovedIzin ? [...cachedApprovedIzin] : [];
 };
 
+export const invalidateApprovedIzinCache = (): void => {
+  cachedApprovedIzin = null;
+  lastFetchedAt = 0;
+};
+
 /**
  * Mengambil sekali daftar izin_kepling berstatus "Disetujui" dengan getDocs (tanpa onSnapshot).
  */

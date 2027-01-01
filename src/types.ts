@@ -504,6 +504,8 @@ export interface SuratKedinasanItem {
   penandatangan?: string;
   dibuatOlehNama?: string;
   dibuatOlehRole?: string;
+  sumber?: string;
+  izinId?: string;
   createdAt: string;
   updatedAt?: string;
 }

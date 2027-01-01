@@ -23,6 +23,7 @@ import {
   KeyRound,
   Archive,
   Camera,
+  CalendarCheck2,
   X,
 } from 'lucide-react';
 import { AppTabType } from './MobileBottomNav';
@@ -333,9 +334,11 @@ export const StaffSidebar: React.FC<StaffSidebarProps> = ({
           <>
             {isKepling && renderNavButton('form', 'Laporan Harian', FileText)}
             {isKepling && renderNavButton('lapor_poskamling', 'Lapor Poskamling', Shield)}
+            {isKepling && renderNavButton('izin_kepling', 'Ajukan Izin', CalendarCheck2)}
             {(isSuperAdmin || isSekretaris || isKasi) &&
               renderNavButton('monitoring', 'Laporan Kepling', ShieldCheck, 'monitoring')}
             {isSuperAdmin && renderNavButton('rekap_poskamling', 'Rekap Poskamling', Shield)}
+            {isSuperAdmin && renderNavButton('kelola_izin_kepling', 'Izin Kepling', CalendarCheck2)}
             {renderNavButton('kunjungan', 'Kunjungan Warga', Users)}
             {renderNavButton('rekap_pbb', 'Realisasi PBB SPPT', FileSpreadsheet)}
             {renderNavButton('realisasi_pembangunan', 'Realisasi Pembangunan', Wrench)}

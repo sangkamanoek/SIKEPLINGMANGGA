@@ -49,6 +49,8 @@ const TAB_TITLES: Record<AppTabType, { title: string; subtitle: string }> = {
   galeri_kegiatan: { title: 'Galeri Kegiatan', subtitle: 'Dokumentasi resmi kegiatan Kelurahan Mangga' },
   lapor_poskamling: { title: 'Lapor Poskamling', subtitle: 'Laporan ronda malam harian kepala lingkungan' },
   rekap_poskamling: { title: 'Rekap Poskamling', subtitle: 'Monitoring kepatuhan Poskamling 24 lingkungan' },
+  izin_kepling: { title: 'Ajukan Izin Kepling', subtitle: 'Pengajuan izin, cuti, atau sakit kepala lingkungan' },
+  kelola_izin_kepling: { title: 'Izin Kepling', subtitle: 'Persetujuan izin, cuti, dan sakit 24 kepala lingkungan' },
 };
 
 export const StaffTopHeader: React.FC<StaffTopHeaderProps> = ({

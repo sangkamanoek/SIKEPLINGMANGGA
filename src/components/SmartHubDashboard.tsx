@@ -48,6 +48,7 @@ import {
   MapPin,
   Megaphone,
   PhoneCall,
+  CalendarCheck2,
 } from 'lucide-react';
 import { saveReportToFirestore } from '../lib/firestoreService';
 import { fetchAllReports } from '../lib/reportsApi';
@@ -1155,6 +1156,18 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
                     badgeColor: 'text-emerald-700',
                     action: () => onNavigate('rekap_poskamling'),
                   },
+                  {
+                    id: 'kelola_izin_kepling',
+                    mainGroup: 'kepala_lingkungan' as const,
+                    title: 'Persetujuan Izin / Cuti Kepling',
+                    desc: 'Verifikasi pengajuan izin, cuti, dan sakit 24 Kepala Lingkungan yang otomatis tersinkron ke Absensi dan Rekap Poskamling.',
+                    category: 'laporan',
+                    icon: CalendarCheck2,
+                    iconBg: 'bg-sky-50 text-sky-700',
+                    badge: 'Izin Kepling',
+                    badgeColor: 'text-sky-700',
+                    action: () => onNavigate('kelola_izin_kepling'),
+                  },
                 ]
               : []),
           ]
@@ -1233,6 +1246,18 @@ export const SmartHubDashboard: React.FC<SmartHubDashboardProps> = React.memo(({
               badge: 'Poskamling',
               badgeColor: 'text-emerald-700',
               action: () => onNavigate('lapor_poskamling'),
+            },
+            {
+              id: 'izin_kepling',
+              mainGroup: 'kepala_lingkungan' as const,
+              title: 'Ajukan Izin / Cuti / Sakit',
+              desc: 'Kirim permohonan izin resmi kepada Lurah Mangga lengkap dengan pengganti sementara, lampiran foto, & pencatatan otomatis Surat Masuk.',
+              category: 'laporan',
+              icon: CalendarCheck2,
+              iconBg: 'bg-sky-50 text-sky-700',
+              badge: 'Perizinan',
+              badgeColor: 'text-sky-700',
+              action: () => onNavigate('izin_kepling'),
             },
           ]
         : []),

@@ -47,7 +47,9 @@ export type AppTabType =
   | 'umkm_admin'
   | 'galeri_kegiatan'
   | 'lapor_poskamling'
-  | 'rekap_poskamling';
+  | 'rekap_poskamling'
+  | 'izin_kepling'
+  | 'kelola_izin_kepling';
 
 
 interface MobileBottomNavProps {
