@@ -72,6 +72,24 @@ const PUBLIC_UMKM_TIMEOUT_MS = 15000;
 
 const PUBLIC_UMKM_CACHE_KEY = 'public_umkm_catalog_v1';
 
+const UMKM_PRIMARY_CATEGORIES = [
+  'Kuliner / Makanan & Minuman',
+  'Ramuan Tradisional',
+  'Kerajinan Tangan',
+  'Fashion / Pakaian',
+  'Jasa',
+  'Pertanian / Sembako',
+  'Lainnya',
+] as const;
+
+function resolvePrimaryUmkmCategory(item: UmkmItem): string {
+  const rawPrimary = item.jenisProduk?.trim() || item.kategoriList?.[0] || '';
+  const normalized = normalizeJenisProdukLabel(rawPrimary);
+  return (UMKM_PRIMARY_CATEGORIES as readonly string[]).includes(normalized)
+    ? normalized
+    : 'Lainnya';
+}
+
 interface PublicUmkmCacheEntry {
   fetchedAt: number;
   items: UmkmItem[];
@@ -431,11 +449,34 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [activeStore, lightboxImage, handleCloseStore]);
 
+  // Satu sumber daftar toko tayang unik berdasarkan `toko.id` (tanpa duplikasi)
+  const publicApprovedItems = useMemo(() => {
+    const seenIds = new Set<string>();
+    const uniqueApproved: UmkmItem[] = [];
+    for (const item of items) {
+      if (!isUmkmApprovedForPublic(item)) continue;
+      const idKey = (item.id || '').trim();
+      if (idKey) {
+        if (seenIds.has(idKey)) continue;
+        seenIds.add(idKey);
+      }
+      uniqueApproved.push(item);
+    }
+    return uniqueApproved;
+  }, [items]);
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
-      if (!isUmkmApprovedForPublic(item)) return false;
-      if (!matchesJenisProdukFilter(item.jenisProduk, selectedJenis, item.kategoriList)) return false;
+    const normalizedSelectedJenis =
+      selectedJenis !== 'all' ? normalizeJenisProdukLabel(selectedJenis) : 'all';
+
+    return publicApprovedItems.filter((item) => {
+      if (
+        normalizedSelectedJenis !== 'all' &&
+        resolvePrimaryUmkmCategory(item) !== normalizedSelectedJenis
+      ) {
+        return false;
+      }
       if (selectedLingkungan !== 'all' && item.lingkungan !== selectedLingkungan) return false;
       if (
         selectedHalal !== 'all' &&
@@ -463,7 +504,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
       }
       return true;
     });
-  }, [items, searchQuery, selectedJenis, selectedLingkungan, selectedHalal]);
+  }, [publicApprovedItems, searchQuery, selectedJenis, selectedLingkungan, selectedHalal]);
 
   const totalFiltered = filteredItems.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / UMKM_PAGE_SIZE));
@@ -498,61 +539,53 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
   };
 
   const categoryBreakdown = useMemo(() => {
-    const counts: Record<string, number> = {
-      'Kuliner / Makanan & Minuman': 0,
-      'Ramuan Tradisional': 0,
-      'Kerajinan Tangan': 0,
-      'Fashion / Pakaian': 0,
-      Jasa: 0,
-      'Pertanian / Sembako': 0,
-      Lainnya: 0,
+    const buckets: Record<string, Set<string>> = {
+      'Kuliner / Makanan & Minuman': new Set<string>(),
+      'Ramuan Tradisional': new Set<string>(),
+      'Kerajinan Tangan': new Set<string>(),
+      'Fashion / Pakaian': new Set<string>(),
+      Jasa: new Set<string>(),
+      'Pertanian / Sembako': new Set<string>(),
+      Lainnya: new Set<string>(),
     };
 
-    for (const item of items) {
-      const uniqueCats = new Set<string>([
-        normalizeJenisProdukLabel(item.jenisProduk),
-        ...((item.kategoriList || []).map((k) => normalizeJenisProdukLabel(k))),
-      ]);
-      for (const normalized of uniqueCats) {
-        if (Object.prototype.hasOwnProperty.call(counts, normalized)) {
-          counts[normalized] += 1;
-        } else {
-          counts.Lainnya += 1;
-        }
-      }
-    }
+    publicApprovedItems.forEach((item, idx) => {
+      const storeKey = (item.id || '').trim() || `__idx_${idx}`;
+      const primaryCategory = resolvePrimaryUmkmCategory(item);
+      buckets[primaryCategory].add(storeKey);
+    });
 
     return [
-      { value: 'all', label: 'Semua', count: items.length },
+      { value: 'all', label: 'Semua', count: publicApprovedItems.length },
       {
         value: 'Kuliner / Makanan & Minuman',
         label: 'Kuliner',
-        count: counts['Kuliner / Makanan & Minuman'],
+        count: buckets['Kuliner / Makanan & Minuman'].size,
       },
       {
         value: 'Ramuan Tradisional',
         label: 'Ramuan Tradisional',
-        count: counts['Ramuan Tradisional'],
+        count: buckets['Ramuan Tradisional'].size,
       },
       {
         value: 'Kerajinan Tangan',
         label: 'Kerajinan Tangan',
-        count: counts['Kerajinan Tangan'],
+        count: buckets['Kerajinan Tangan'].size,
       },
       {
         value: 'Fashion / Pakaian',
         label: 'Fashion',
-        count: counts['Fashion / Pakaian'],
+        count: buckets['Fashion / Pakaian'].size,
       },
-      { value: 'Jasa', label: 'Jasa', count: counts.Jasa },
+      { value: 'Jasa', label: 'Jasa', count: buckets.Jasa.size },
       {
         value: 'Pertanian / Sembako',
         label: 'Pertanian / Sembako',
-        count: counts['Pertanian / Sembako'],
+        count: buckets['Pertanian / Sembako'].size,
       },
-      { value: 'Lainnya', label: 'Lainnya', count: counts.Lainnya },
+      { value: 'Lainnya', label: 'Lainnya', count: buckets.Lainnya.size },
     ];
-  }, [items]);
+  }, [publicApprovedItems]);
 
   const handleOpenDaftar = () => {
     if (onGoToDaftar) {
@@ -632,13 +665,13 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
           <div className="flex items-center gap-6 sm:gap-10 shrink-0 pt-1 md:pt-0">
             <div className="text-left md:text-right">
               <span className="block font-display text-3xl font-bold text-white leading-none tabular-nums">
-                {isLoading && items.length === 0 ? (
+                {isLoading && publicApprovedItems.length === 0 ? (
                   <span
                     className="inline-block w-12 h-7 rounded-lg bg-white/25 animate-pulse align-middle"
                     aria-label="Memuat jumlah toko UMKM"
                   />
                 ) : (
-                  items.length.toLocaleString('id-ID')
+                  publicApprovedItems.length.toLocaleString('id-ID')
                 )}
               </span>
               <span className="block text-xs text-teal-100/90 mt-1">Total Toko UMKM Tayang</span>
@@ -665,7 +698,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                     : 'bg-white/10 hover:bg-white/20 text-white/95'
                 }`}
               >
-                {cat.label} · {isLoading && items.length === 0 ? '—' : cat.count}
+                {cat.label} · {isLoading && publicApprovedItems.length === 0 ? '—' : cat.count}
               </button>
             );
           })}
@@ -840,7 +873,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                   className="bg-white rounded-2xl border border-[#E2E8F0] hover:border-teal-300 hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col h-full cursor-pointer group"
                 >
                   {/* Foto Sampul Toko */}
-                  <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+                  <div className="relative aspect-[4/3] shrink-0 bg-slate-100 overflow-hidden">
                     {coverPhoto ? (
                       <img
                         src={coverPhoto}
@@ -875,8 +908,8 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                   </div>
 
                   {/* Isi Kartu Kompak (1 kartu per toko) */}
-                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 sm:gap-3">
-                    <div className="space-y-1">
+                  <div className="p-3 sm:p-4 flex-1 flex flex-col gap-2.5 sm:gap-3">
+                    <div className="space-y-1 flex-1 flex flex-col">
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-xs text-slate-500">
                         <span className="font-medium text-[#0F766E] line-clamp-1">
                           {categoryLabel}
@@ -914,18 +947,41 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                         <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 shrink-0" />
                         <span className="truncate">{item.lingkungan || item.alamatLengkap}</span>
                       </p>
+
+                      {item.tautanTokoOnline && storeInfo && (
+                        <div className="pt-1.5" onClick={(e) => e.stopPropagation()}>
+                          <a
+                            href={storeInfo.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full min-h-[32px] px-2.5 py-1 rounded-xl border bg-white hover:bg-slate-50 text-[11px] sm:text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            style={{ borderColor: `${storeInfo.color}55` }}
+                          >
+                            <span
+                              className="w-3.5 h-3.5 shrink-0 flex items-center justify-center"
+                              style={{ color: storeInfo.color }}
+                            >
+                              <StoreLinkIcon iconType={storeInfo.iconType} className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="truncate">{storeInfo.label}</span>
+                            <ExternalLink className="w-3 h-3 text-slate-400 ml-auto shrink-0" />
+                          </a>
+                        </div>
+                      )}
                     </div>
 
-                    {/* Aksi Kartu */}
+                    {/* Aksi Kartu (selalu sejajar di dasar kartu) */}
                     <div
-                      className="pt-2.5 border-t border-slate-100 flex flex-col gap-1.5"
+                      className="mt-auto pt-2.5 border-t border-slate-100"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleOpenStore(item)}
-                          className="min-h-[36px] sm:min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                          className={`min-h-[36px] sm:min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                            !hasWhatsApp ? 'sm:col-span-2' : ''
+                          }`}
                         >
                           <Eye className="w-3.5 h-3.5 shrink-0" />
                           <span>Lihat Toko</span>
@@ -943,25 +999,6 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
                           </button>
                         )}
                       </div>
-
-                      {item.tautanTokoOnline && storeInfo && (
-                        <a
-                          href={storeInfo.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full min-h-[34px] sm:min-h-[36px] px-2.5 py-1 rounded-xl border bg-white hover:bg-slate-50 text-[11px] sm:text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          style={{ borderColor: `${storeInfo.color}55` }}
-                        >
-                          <span
-                            className="w-3.5 h-3.5 shrink-0 flex items-center justify-center"
-                            style={{ color: storeInfo.color }}
-                          >
-                            <StoreLinkIcon iconType={storeInfo.iconType} className="w-3.5 h-3.5" />
-                          </span>
-                          <span className="truncate">{storeInfo.label}</span>
-                          <ExternalLink className="w-3 h-3 text-slate-400 ml-auto shrink-0" />
-                        </a>
-                      )}
                     </div>
                   </div>
                 </article>

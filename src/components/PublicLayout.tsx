@@ -286,7 +286,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 <p className="text-xs text-[#64748B] leading-snug">
                   <span className="whitespace-nowrap">Pemerintah Kota Medan</span> •{' '}
                   <span className="whitespace-nowrap">Kec. Medan Tuntungan</span> •{' '}
-                  <span className="whitespace-nowrap">Kelurahan Mangga &copy; 2026</span>
+                  <span className="whitespace-nowrap">Kelurahan Mangga &copy; 2027</span>
                 </p>
               </div>
 
@@ -362,7 +362,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                   className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-[#0F766E] hover:bg-teal-50 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" />
-                  <span>Login Petugas</span>
+                  <span>Masuk Petugas</span>
                 </button>
               )}
             </div>

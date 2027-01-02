@@ -472,7 +472,7 @@ export const PublicPengaduanPage: React.FC<PublicPengaduanPageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 block">
-                Waktu Kejadian (DD/MM/YYYY)
+                Waktu Kejadian
               </label>
               <input
                 type="text"

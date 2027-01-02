@@ -82,7 +82,7 @@ export const UmkmFocusLayout: React.FC<UmkmFocusLayoutProps> = ({
 
       {/* Footer Fokus Minimalis — tanpa tautan ke layanan surat/pengaduan */}
       <footer className="border-t border-slate-200/80 bg-white/90">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-28 sm:pr-16 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-500">
           <p className="font-semibold text-slate-800">
             Kelurahan Mangga · Kecamatan Medan Tuntungan · Kota Medan
           </p>

@@ -63,7 +63,6 @@ import {
   setCachedPublicData,
 } from '../lib/publicCache';
 import { copyTextWithFallback, getPublicBaseUrl } from '../lib/musrenbangService';
-import { formatTanggalIndonesia } from '../lib/formatter';
 import { POSKAMLING_COLLECTION } from '../lib/poskamlingService';
 
 export { formatJudulKegiatan };
@@ -447,9 +446,10 @@ function parseDateMs(val: unknown): number {
   return 0;
 }
 
-function formatTanggalRapi(rawDate: string, timestampMs: number): string {
-  if (timestampMs > 0) {
-    const dt = new Date(timestampMs);
+function formatTanggalId(rawDate: string, timestampMs: number = 0): string {
+  const effectiveMs = timestampMs > 0 ? timestampMs : parseDateMs(rawDate);
+  if (effectiveMs > 0) {
+    const dt = new Date(effectiveMs);
     if (Number.isFinite(dt.getTime())) {
       return `${dt.getDate()} ${BULAN_SHORT[dt.getMonth()]} ${dt.getFullYear()}`;
     }
@@ -617,7 +617,7 @@ function normalizeKelurahanDoc(docId: string, raw: Record<string, any>): GaleriI
     sumber: 'Kelurahan',
     badgeLabel: getShortKelurahanBadge(item.kategori),
     judul: formatJudulKegiatan(String(item.judul || 'Kegiatan Kelurahan Mangga')),
-    tanggal: formatTanggalRapi(rawDate, timestampMs),
+    tanggal: formatTanggalId(rawDate, timestampMs),
     timestampMs,
     createdAtMs: parseDateMs(item.createdAt || item.updatedAt),
     keterangan: getKegiatanDescription(item),
@@ -700,7 +700,7 @@ function normalizePembangunanDoc(docId: string, raw: Record<string, any>): Galer
     sumber: 'Pembangunan',
     badgeLabel: 'Pembangunan',
     judul: formatJudulKegiatan(String(raw.namaProyek || jenisLabel)),
-    tanggal: formatTanggalRapi(rawDate, timestampMs),
+    tanggal: formatTanggalId(rawDate, timestampMs),
     timestampMs,
     createdAtMs: parseDateMs(raw.createdAt || raw.updatedAt),
     keterangan,
@@ -777,7 +777,7 @@ function normalizePosyanduDoc(
     sumber: 'Posyandu',
     badgeLabel: 'Posyandu',
     judul: formatJudulKegiatan(namaPosyandu),
-    tanggal: formatTanggalRapi(rawDate, timestampMs),
+    tanggal: formatTanggalId(rawDate, timestampMs),
     timestampMs,
     createdAtMs: parseDateMs(raw.createdAt || raw.updatedAt),
     keterangan,
@@ -833,7 +833,7 @@ function normalizeEdgeApiItem(raw: PublicGaleriApiItem): GaleriItemNormalized | 
     sumber,
     badgeLabel,
     judul: formatJudulKegiatan(judulRaw || 'Kegiatan Kelurahan Mangga'),
-    tanggal: String(raw.tanggal || '-').trim() || '-',
+    tanggal: formatTanggalId(String(raw.tanggal || '').trim(), Number(raw.timestampMs) || 0),
     timestampMs: Number(raw.timestampMs) || 0,
     createdAtMs: Number(raw.createdAtMs) || 0,
     keterangan: String(raw.keterangan || '').trim(),
@@ -981,7 +981,7 @@ function groupPoskamlingSnapshotToCards(
       sumber: 'Poskamling',
       badgeLabel: 'Poskamling',
       judul: 'Kegiatan Poskamling',
-      tanggal: formatTanggalIndonesia(tanggalIso) || tanggalIso,
+      tanggal: formatTanggalId(tanggalIso, tsMs),
       timestampMs: tsMs,
       createdAtMs: group.maxWaktuMs || tsMs,
       keterangan: `${sortedEntries.length} Lingkungan terdokumentasi`,
@@ -1799,7 +1799,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-slate-500 tabular-nums">
                         <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span>{item.tanggal}</span>
+                        <span>{formatTanggalId(item.tanggal, item.timestampMs)}</span>
                       </span>
                       <span
                         className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full border text-[9px] sm:text-[10px] font-semibold truncate max-w-full ${getSourceBadgeClass(
@@ -1907,7 +1907,7 @@ export const GaleriKegiatanSection: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 min-w-0">
                 <span className="inline-flex items-center gap-1 tabular-nums">
                   <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span>{lightboxItem.tanggal}</span>
+                  <span>{formatTanggalId(lightboxItem.tanggal, lightboxItem.timestampMs)}</span>
                 </span>
                 <span aria-hidden="true" className="text-slate-300">·</span>
                 <span
@@ -2053,7 +2053,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                             <span>{lightboxItem.judul}</span>
                           </h3>
                           <p className="text-xs text-slate-500">
-                            {lightboxItem.tanggal} ·{' '}
+                            {formatTanggalId(lightboxItem.tanggal, lightboxItem.timestampMs)} ·{' '}
                             <strong className="text-slate-700">
                               {lightboxItem.poskamlingEntries.length} Lingkungan
                             </strong>{' '}
@@ -2199,7 +2199,7 @@ export const GaleriKegiatanSection: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-slate-500">
                     <span className="inline-flex items-center gap-1.5 tabular-nums">
                       <Calendar className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
-                      <span>{lightboxItem.tanggal}</span>
+                      <span>{formatTanggalId(lightboxItem.tanggal, lightboxItem.timestampMs)}</span>
                     </span>
                     {lightboxItem.lokasi && (
                       <span className="inline-flex items-center gap-1.5">
