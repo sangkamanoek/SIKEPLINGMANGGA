@@ -121,6 +121,9 @@ export interface PosyanduKeluhanSpmItem {
   namaWarga: string;
   alamatLingkungan: string;
   permasalahan: string;
+  aduanId?: string;
+  diteruskanKePengaduan?: boolean;
+  diteruskanPada?: string;
 }
 
 export interface PosyanduReport {
@@ -935,6 +938,13 @@ export interface AduanWarga {
   createdAt: string;
   updatedAt?: string;
   selesaiAt?: string;
+  tanggal?: string;
+  alamat?: string;
+  lokasi?: string;
+  isiPengaduan?: string;
+  sumber?: string;
+  bidangSpm?: string;
+  namaPosyandu?: string;
 }
 
 export interface MasterJenisSurat {

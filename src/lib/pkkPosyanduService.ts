@@ -450,19 +450,25 @@ export const savePosyanduReport = async (item: PosyanduReport) => {
 
   const sanitizedKeluhanSpm = Array.isArray(hydratedItem.keluhanSpm)
     ? hydratedItem.keluhanSpm
-        .map((k, idx) => ({
-          id: String(k?.id || `spm_${Date.now()}_${idx}`),
-          bidang: (k?.bidang || 'Kesehatan') as PosyanduReport['keluhanSpm'] extends
-            | Array<infer U>
-            | undefined
-            ? U extends { bidang: infer B }
-              ? B
-              : 'Kesehatan'
-            : 'Kesehatan',
-          namaWarga: String(k?.namaWarga || '').trim(),
-          alamatLingkungan: String(k?.alamatLingkungan || '').trim(),
-          permasalahan: String(k?.permasalahan || '').trim(),
-        }))
+        .map((k, idx) => {
+          const aduanId = typeof k?.aduanId === 'string' ? k.aduanId.trim() : '';
+          return {
+            id: String(k?.id || `spm_${Date.now()}_${idx}`),
+            bidang: (k?.bidang || 'Kesehatan') as PosyanduReport['keluhanSpm'] extends
+              | Array<infer U>
+              | undefined
+              ? U extends { bidang: infer B }
+                ? B
+                : 'Kesehatan'
+              : 'Kesehatan',
+            namaWarga: String(k?.namaWarga || '').trim(),
+            alamatLingkungan: String(k?.alamatLingkungan || '').trim(),
+            permasalahan: String(k?.permasalahan || '').trim(),
+            aduanId,
+            diteruskanKePengaduan: Boolean(k?.diteruskanKePengaduan || aduanId !== ''),
+            diteruskanPada: typeof k?.diteruskanPada === 'string' ? k.diteruskanPada.trim() : '',
+          };
+        })
         .filter((k) => k.namaWarga !== '' || k.alamatLingkungan !== '' || k.permasalahan !== '')
     : [];
 

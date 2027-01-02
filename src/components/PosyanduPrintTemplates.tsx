@@ -210,12 +210,19 @@ export const normalizeKeluhanSpm = (
         KELUHAN_SPM_BIDANG_OPTIONS.find(
           (opt) => opt.toLowerCase() === bidangRaw.toLowerCase()
         ) || 'Kesehatan';
+      const aduanId = typeof item?.aduanId === 'string' ? item.aduanId.trim() : '';
+      const diteruskanKePengaduan = Boolean(item?.diteruskanKePengaduan || aduanId !== '');
+      const diteruskanPada =
+        typeof item?.diteruskanPada === 'string' ? item.diteruskanPada.trim() : '';
       return {
         id: String(item?.id || `keluhan_${idx + 1}`),
         bidang: matchedBidang,
         namaWarga: String(item?.namaWarga || '').trim(),
         alamatLingkungan: String(item?.alamatLingkungan || '').trim(),
         permasalahan: String(item?.permasalahan || '').trim(),
+        aduanId,
+        diteruskanKePengaduan,
+        diteruskanPada,
       };
     })
     .filter(

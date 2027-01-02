@@ -18,7 +18,17 @@ import {
   Layers,
   AlertCircle,
   Eye,
+  Send,
+  CheckCircle2,
 } from 'lucide-react';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import {
+  db,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExhaustedError,
+  markFirestoreQuotaExhausted,
+  sanitizeFirestorePayload,
+} from '../lib/firebase';
 import {
   UserAccount,
   PosyanduReport,
@@ -27,6 +37,7 @@ import {
   PosyanduPeriodeLaporan,
   PosyanduKeluhanBidang,
   PosyanduKeluhanSpmItem,
+  KategoriAduanWarga,
   isPosyanduIlpRole,
 } from '../types';
 import {
@@ -44,6 +55,7 @@ import {
 import {
   KETUA_PKK_LINGKUNGAN_ACCOUNTS,
   POSYANDU_ILP_UNITS,
+  ROMAN_NUMERALS,
   ensurePosyanduIlpAccountsSeeded,
   resolveDefaultPosyanduPelaporName,
 } from '../data/keplingList';
@@ -153,10 +165,65 @@ interface PkkPosyanduViewProps {
   onShowToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
+const mapBidangSpmToAduanKategori = (
+  bidang?: PosyanduKeluhanBidang | string
+): KategoriAduanWarga => {
+  const normalized = String(bidang || '').trim().toLowerCase();
+  if (normalized === 'pekerjaan umum') return 'Drainase / Banjir';
+  if (normalized === 'trantibum & linmas' || normalized.includes('trantib')) {
+    return 'Keamanan / Kamtibmas';
+  }
+  return 'Sosial / Lainnya';
+};
+
+const extractLingkunganFromAlamat = (
+  alamat?: string
+): { nomorLingkungan: number; lingkungan: string } => {
+  const text = String(alamat || '').trim();
+  if (!text) return { nomorLingkungan: 0, lingkungan: '' };
+
+  // Cek format angka Arab: "Lingkungan 12", "Lingk. 5", "Lk. 03", "Lk 9"
+  const arabicMatch = text.match(/(?:lingkungan|lingk\.?|lk\.?)\s*[-:]?\s*(\d{1,2})\b/i);
+  if (arabicMatch) {
+    const num = parseInt(arabicMatch[1], 10);
+    if (Number.isFinite(num) && num >= 1 && num <= 24) {
+      return {
+        nomorLingkungan: num,
+        lingkungan: `Lingkungan ${ROMAN_NUMERALS[num - 1] || num}`,
+      };
+    }
+  }
+
+  // Cek format angka Romawi: "Lingkungan XII", "Lk. IV", "Lingk VIII"
+  const romanMatch = text.match(/(?:lingkungan|lingk\.?|lk\.?)\s*[-:]?\s*([ivx]{1,5})\b/i);
+  if (romanMatch) {
+    const romanUpper = romanMatch[1].toUpperCase();
+    const romanIdx = ROMAN_NUMERALS.indexOf(romanUpper);
+    if (romanIdx >= 0) {
+      return {
+        nomorLingkungan: romanIdx + 1,
+        lingkungan: `Lingkungan ${ROMAN_NUMERALS[romanIdx]}`,
+      };
+    }
+  }
+
+  return { nomorLingkungan: 0, lingkungan: '' };
+};
+
+const buildSpmAduanDocId = (laporanId: string, index: number): string => {
+  const safeReportId = String(laporanId || 'pos')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 82);
+  const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+  return `SPM-${safeReportId}-${safeIndex}`.slice(0, 100);
+};
+
 export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
   currentUser,
   onShowToast,
 }) => {
+  const isSuperAdmin = currentUser.role === 'super_admin';
   const isPosyanduIlp = isPosyanduIlpRole(currentUser.role);
   const isAdminViewer =
     currentUser.role === 'super_admin' ||
@@ -232,6 +299,7 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
   const [recapPrintMode, setRecapPrintMode] = useState<'bulanan' | 'tahunan'>('bulanan');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
+  const [forwardingKeluhanKey, setForwardingKeluhanKey] = useState<string | null>(null);
 
   // Silent non-overwriting seeder for 10 Posyandu ILP accounts (super_admin / sekretaris)
   useEffect(() => {
@@ -472,11 +540,13 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
   const buildKeluhanAggregation2027 = (dataset: PosyanduReport[]) => {
     const allEntries = dataset.flatMap((r) => {
       const unitName = resolvePosyanduUnitName(r);
-      return normalizeKeluhanSpm(r).map((k) => ({
+      return normalizeKeluhanSpm(r).map((k, keluhanIndex) => ({
         ...k,
         tanggal: r.tanggal || '',
         unitName,
         reportId: r.id,
+        report: r,
+        keluhanIndex,
       }));
     });
     const perBidang = KELUHAN_SPM_BIDANG_OPTIONS.map((bidang, idx) => {
@@ -838,13 +908,20 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
 
       const cleanedKeluhanSpm: PosyanduKeluhanSpmItem[] = isNew2027Submit
         ? formKeluhanSpm
-            .map((k, idx) => ({
-              id: k.id || `${docId}_keluhan_${idx + 1}`,
-              bidang: k.bidang || 'Kesehatan',
-              namaWarga: k.namaWarga.trim(),
-              alamatLingkungan: k.alamatLingkungan.trim(),
-              permasalahan: k.permasalahan.trim(),
-            }))
+            .map((k, idx) => {
+              const aduanId = typeof k.aduanId === 'string' ? k.aduanId.trim() : '';
+              return {
+                id: k.id || `${docId}_keluhan_${idx + 1}`,
+                bidang: k.bidang || 'Kesehatan',
+                namaWarga: k.namaWarga.trim(),
+                alamatLingkungan: k.alamatLingkungan.trim(),
+                permasalahan: k.permasalahan.trim(),
+                aduanId,
+                diteruskanKePengaduan: Boolean(k.diteruskanKePengaduan || aduanId !== ''),
+                diteruskanPada:
+                  typeof k.diteruskanPada === 'string' ? k.diteruskanPada.trim() : '',
+              };
+            })
             .filter(
               (k) =>
                 k.namaWarga !== '' ||
@@ -992,6 +1069,220 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
         setIsLoadingPrintReport(false);
       }
     }
+  };
+
+  /**
+   * Khusus Super Admin (Lurah): teruskan 1 item keluhan 6 Bidang SPM (2027+)
+   * ke koleksi `aduan_warga` lalu tandai item tersebut pada dokumen `pkk_posyandu_reports`
+   * agar tidak dapat diteruskan dua kali.
+   */
+  const handleForwardKeluhanToPengaduan = async (
+    report: PosyanduReport,
+    keluhanIndex: number,
+    item: PosyanduKeluhanSpmItem
+  ) => {
+    if (!isSuperAdmin || !isPosyanduFormat2027(report)) return;
+    const alreadyForwarded = Boolean(
+      item.diteruskanKePengaduan || (item.aduanId && item.aduanId.trim() !== '')
+    );
+    if (alreadyForwarded) return;
+
+    const actionKey = `${report.id}__${item.id || keluhanIndex}`;
+    if (forwardingKeluhanKey) return;
+
+    if (!db) {
+      onShowToast?.('Koneksi Firestore belum siap.', 'error');
+      return;
+    }
+    if (isFirestoreQuotaCooldownActive()) {
+      onShowToast?.(
+        'Batas penggunaan harian Firestore sedang jeda. Silakan coba beberapa saat lagi.',
+        'error'
+      );
+      return;
+    }
+
+    setForwardingKeluhanKey(actionKey);
+    try {
+      const nowIso = new Date().toISOString();
+      const todayWib = getTodayWibDate();
+      const namaPosyandu = resolvePosyanduUnitName(report);
+      const aduanId = buildSpmAduanDocId(report.id, keluhanIndex);
+      const kategori = mapBidangSpmToAduanKategori(item.bidang);
+      const { nomorLingkungan, lingkungan } = extractLingkunganFromAlamat(item.alamatLingkungan);
+      const namaPelapor = String(item.namaWarga || '').trim() || `Warga via ${namaPosyandu}`;
+      const alamatText = String(item.alamatLingkungan || '').trim();
+      const masalahText = String(item.permasalahan || '').trim() || 'Keluhan warga dari Posyandu';
+      const deskripsiLengkap = `[${item.bidang} - ${namaPosyandu}] ${masalahText}`;
+      const trackingPin = String(100000 + Math.floor(Math.random() * 900000));
+      const tanggalLaporan = report.tanggal || todayWib;
+
+      // 1. Buat dokumen baru pada koleksi `aduan_warga` (seluruh field wajib rules terpenuhi, tanpa undefined)
+      const aduanPayload = sanitizeFirestorePayload({
+        id: aduanId,
+        namaPelapor,
+        noWhatsapp: '',
+        kategori,
+        lingkungan,
+        nomorLingkungan,
+        alamatLokasi: alamatText,
+        alamat: alamatText,
+        lokasi: alamatText,
+        patokanLokasi: namaPosyandu,
+        waktuKejadian: tanggalLaporan,
+        koordinatGps: null,
+        deskripsi: deskripsiLengkap,
+        isiPengaduan: deskripsiLengkap,
+        fotoAwal: '',
+        isAnonim: false,
+        trackingPin,
+        status: 'baru',
+        riwayatStatus: [
+          {
+            status: 'baru',
+            label: 'Aduan Masuk (Posyandu ILP 6 SPM)',
+            waktu: nowIso,
+            petugas: currentUser.nama || 'Lurah',
+            role: currentUser.role || 'super_admin',
+            catatan: `Diteruskan dari ${namaPosyandu} — Bidang ${item.bidang}`,
+          },
+        ],
+        sumber: 'posyandu_ilp_6spm',
+        bidangSpm: item.bidang,
+        namaPosyandu,
+        tanggal: tanggalLaporan,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      await setDoc(doc(db, 'aduan_warga', aduanId), aduanPayload, { merge: true });
+
+      // 2. Baca dokumen Posyandu terbaru via getDoc lalu tandai item keluhan dengan aduanId
+      let baseKeluhan = normalizeKeluhanSpm(report);
+      try {
+        const latestSnap = await getDoc(doc(db, 'pkk_posyandu_reports', report.id));
+        if (latestSnap.exists()) {
+          const latestData = latestSnap.data() as PosyanduReport;
+          const fromServer = normalizeKeluhanSpm({ ...latestData, id: report.id });
+          if (fromServer.length > 0) baseKeluhan = fromServer;
+        }
+      } catch {}
+
+      let matchedAny = false;
+      const updatedKeluhanSpm: PosyanduKeluhanSpmItem[] = baseKeluhan.map((k, idx) => {
+        const isMatch = (item.id && k.id === item.id) || idx === keluhanIndex;
+        if (!isMatch) {
+          return {
+            id: k.id,
+            bidang: k.bidang,
+            namaWarga: k.namaWarga,
+            alamatLingkungan: k.alamatLingkungan,
+            permasalahan: k.permasalahan,
+            aduanId: k.aduanId || '',
+            diteruskanKePengaduan: Boolean(k.diteruskanKePengaduan || k.aduanId),
+            diteruskanPada: k.diteruskanPada || '',
+          };
+        }
+        matchedAny = true;
+        return {
+          id: k.id,
+          bidang: k.bidang,
+          namaWarga: k.namaWarga,
+          alamatLingkungan: k.alamatLingkungan,
+          permasalahan: k.permasalahan,
+          aduanId,
+          diteruskanKePengaduan: true,
+          diteruskanPada: nowIso,
+        };
+      });
+
+      if (!matchedAny) {
+        updatedKeluhanSpm.push({
+          id: item.id || `keluhan_${keluhanIndex + 1}`,
+          bidang: item.bidang,
+          namaWarga: item.namaWarga,
+          alamatLingkungan: item.alamatLingkungan,
+          permasalahan: item.permasalahan,
+          aduanId,
+          diteruskanKePengaduan: true,
+          diteruskanPada: nowIso,
+        });
+      }
+
+      const reportPatch = sanitizeFirestorePayload({
+        keluhanSpm: updatedKeluhanSpm,
+        updatedAt: nowIso,
+      });
+
+      await setDoc(doc(db, 'pkk_posyandu_reports', report.id), reportPatch, { merge: true });
+
+      // 3. Sinkronkan state lokal secara instan agar tombol berubah menjadi badge "Sudah Diteruskan"
+      setReports((prev) =>
+        prev.map((r) =>
+          r.id === report.id
+            ? { ...r, keluhanSpm: updatedKeluhanSpm, updatedAt: nowIso }
+            : r
+        )
+      );
+      setSelectedPrintReport((prev) =>
+        prev && prev.id === report.id
+          ? { ...prev, keluhanSpm: updatedKeluhanSpm, updatedAt: nowIso }
+          : prev
+      );
+
+      onShowToast?.(
+        `Keluhan berhasil diteruskan ke antrean Pengaduan (${aduanId}).`,
+        'success'
+      );
+    } catch (err) {
+      if (isQuotaExhaustedError(err)) {
+        markFirestoreQuotaExhausted(err);
+        onShowToast?.('Kuota harian Firestore tercapai. Silakan coba lagi nanti.', 'error');
+      } else {
+        onShowToast?.('Gagal meneruskan keluhan ke antrean Pengaduan.', 'error');
+      }
+    } finally {
+      setForwardingKeluhanKey(null);
+    }
+  };
+
+  const renderForwardPengaduanAction = (
+    report: PosyanduReport,
+    keluhanIndex: number,
+    item: PosyanduKeluhanSpmItem
+  ) => {
+    if (!isSuperAdmin || !isPosyanduFormat2027(report)) return null;
+    const isForwarded = Boolean(
+      item.diteruskanKePengaduan || (item.aduanId && item.aduanId.trim() !== '')
+    );
+    if (isForwarded) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold whitespace-nowrap select-none cursor-default"
+          title={item.aduanId ? `Sudah diteruskan (${item.aduanId})` : 'Sudah diteruskan ke Pengaduan'}
+        >
+          <CheckCircle2 className="w-3 h-3 shrink-0" />
+          <span>Sudah Diteruskan</span>
+        </span>
+      );
+    }
+    const actionKey = `${report.id}__${item.id || keluhanIndex}`;
+    const isSending = forwardingKeluhanKey === actionKey;
+    return (
+      <button
+        type="button"
+        disabled={Boolean(forwardingKeluhanKey)}
+        onClick={() => handleForwardKeluhanToPengaduan(report, keluhanIndex, item)}
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#5B21B6] hover:bg-[#4C1D95] text-white text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-xs"
+      >
+        {isSending ? (
+          <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+        ) : (
+          <Send className="w-3 h-3 shrink-0" />
+        )}
+        <span>{isSending ? 'Meneruskan...' : 'Teruskan ke Pengaduan'}</span>
+      </button>
+    );
   };
 
   const handleDownloadSinglePdf = async () => {
@@ -1500,6 +1791,33 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                               <span className="font-bold text-slate-800">Catatan &amp; Kendala: </span>
                               {catatanKendala2027}
                             </div>
+
+                            {isSuperAdmin && keluhanList.length > 0 && (
+                              <div className="space-y-1.5 pt-1">
+                                {keluhanList.map((kItem, kIdx) => (
+                                  <div
+                                    key={`${report.id}_${kItem.id}_${kIdx}`}
+                                    className="rounded-xl border border-[#DDD6FE] bg-[#F5F3FF]/60 px-2.5 py-2 flex flex-col gap-1.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                        <span className="px-1.5 py-0.5 rounded bg-white border border-[#DDD6FE] text-[#5B21B6] text-[10px] font-bold">
+                                          {kItem.bidang}
+                                        </span>
+                                        <span className="text-[11px] font-bold text-slate-800 truncate">
+                                          {kItem.namaWarga || 'Warga'}
+                                        </span>
+                                      </div>
+                                      {renderForwardPengaduanAction(report, kIdx, kItem)}
+                                    </div>
+                                    <p className="text-[11px] text-slate-700 leading-snug line-clamp-2">
+                                      {kItem.permasalahan || '-'}
+                                      {kItem.alamatLingkungan ? ` (${kItem.alamatLingkungan})` : ''}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -1767,12 +2085,20 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                           <th className="text-left py-2 px-2.5 font-bold">Nama Warga</th>
                           <th className="text-left py-2 px-2.5 font-bold">Alamat / Lingkungan</th>
                           <th className="text-left py-2 px-2.5 font-bold">Permasalahan / Keluhan</th>
+                          {isSuperAdmin && (
+                            <th className="text-center py-2 px-2.5 font-bold whitespace-nowrap">
+                              Aksi Pengaduan
+                            </th>
+                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {bulananKeluhan2027.filteredEntries.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="py-6 text-center text-slate-500 italic">
+                            <td
+                              colSpan={isSuperAdmin ? 8 : 7}
+                              className="py-6 text-center text-slate-500 italic"
+                            >
                               {filterBidangSpm !== 'ALL'
                                 ? `Tidak ada keluhan warga pada bidang ${filterBidangSpm}`
                                 : 'Tidak ada keluhan warga'}
@@ -1804,6 +2130,15 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                               <td className="py-2 px-2.5 text-slate-700 leading-relaxed">
                                 {item.permasalahan || '-'}
                               </td>
+                              {isSuperAdmin && (
+                                <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                                  {renderForwardPengaduanAction(
+                                    item.report,
+                                    item.keluhanIndex,
+                                    item
+                                  )}
+                                </td>
+                              )}
                             </tr>
                           ))
                         )}
@@ -2016,12 +2351,20 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                           <th className="text-left py-2 px-2.5 font-bold">Nama Warga</th>
                           <th className="text-left py-2 px-2.5 font-bold">Alamat / Lingkungan</th>
                           <th className="text-left py-2 px-2.5 font-bold">Permasalahan / Keluhan</th>
+                          {isSuperAdmin && (
+                            <th className="text-center py-2 px-2.5 font-bold whitespace-nowrap">
+                              Aksi Pengaduan
+                            </th>
+                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {tahunanKeluhan2027.filteredEntries.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="py-6 text-center text-slate-500 italic">
+                            <td
+                              colSpan={isSuperAdmin ? 8 : 7}
+                              className="py-6 text-center text-slate-500 italic"
+                            >
                               {filterBidangSpm !== 'ALL'
                                 ? `Tidak ada keluhan warga pada bidang ${filterBidangSpm}`
                                 : 'Tidak ada keluhan warga'}
@@ -2053,6 +2396,15 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                               <td className="py-2 px-2.5 text-slate-700 leading-relaxed">
                                 {item.permasalahan || '-'}
                               </td>
+                              {isSuperAdmin && (
+                                <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                                  {renderForwardPengaduanAction(
+                                    item.report,
+                                    item.keluhanIndex,
+                                    item
+                                  )}
+                                </td>
+                              )}
                             </tr>
                           ))
                         )}
@@ -2844,6 +3196,51 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {isSuperAdmin &&
+              isPosyanduFormat2027(selectedPrintReport) &&
+              normalizeKeluhanSpm(selectedPrintReport).length > 0 && (
+                <div className="px-4 py-3 bg-[#F5F3FF] border-b border-[#DDD6FE] space-y-2 shrink-0 max-h-48 overflow-y-auto">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-[#4C1D95]">
+                      Tindak Lanjut Keluhan 6 Bidang SPM → Antrean Pengaduan (Khusus Lurah)
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white border border-[#DDD6FE] text-[#5B21B6]">
+                      {normalizeKeluhanSpm(selectedPrintReport).length} keluhan
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {normalizeKeluhanSpm(selectedPrintReport).map((kItem, kIdx) => (
+                      <div
+                        key={`detail_modal_${selectedPrintReport.id}_${kItem.id}_${kIdx}`}
+                        className="bg-white rounded-xl border border-[#DDD6FE] px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md bg-[#F5F3FF] text-[#5B21B6] border border-[#DDD6FE] text-[10px] font-bold">
+                              {kItem.bidang}
+                            </span>
+                            <span className="text-xs font-bold text-slate-900">
+                              {kItem.namaWarga || 'Warga'}
+                            </span>
+                            {kItem.alamatLingkungan && (
+                              <span className="text-[11px] text-slate-500">
+                                · {kItem.alamatLingkungan}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-700 leading-snug">
+                            {kItem.permasalahan || '-'}
+                          </p>
+                        </div>
+                        <div className="shrink-0">
+                          {renderForwardPengaduanAction(selectedPrintReport, kIdx, kItem)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
             <div className="p-4 bg-slate-200 overflow-auto flex-1">
               {isLoadingPrintReport ? (
