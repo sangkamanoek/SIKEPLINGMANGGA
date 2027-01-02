@@ -34,7 +34,7 @@ import {
   SEKRETARIS_PKK_ACCOUNT,
   KETUA_POKJA_ACCOUNTS,
   KETUA_PKK_LINGKUNGAN_ACCOUNTS,
-  verifyAccountPassword,
+  verifyAccountPasswordWithServer,
   getEffectivePassword,
   hasCustomPassword,
   getEffectiveProfile,
@@ -180,11 +180,11 @@ export const AccountSelectorModal: React.FC<AccountSelectorModalProps> = ({
     setShowPassword(false);
   };
 
-  const handleVerifyAndSubmit = (e: React.FormEvent) => {
+  const handleVerifyAndSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTargetAccount) return;
 
-    const isValid = verifyAccountPassword(selectedTargetAccount, passwordInput);
+    const isValid = await verifyAccountPasswordWithServer(selectedTargetAccount, passwordInput);
     if (!isValid) {
       setErrorMessage(
         `Password salah untuk ${selectedTargetAccount.nama}! Pastikan kata sandi sesuai dengan data lingkungan Anda.`

@@ -32,9 +32,14 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
-    // Passwords & Profile Sync (Secured payload validation)
+    // Passwords & Profile Sync (Tahap 1: blokir pembacaan massal koleksi account_passwords)
     match /account_passwords/{accountId} {
-      allow read, write: if true;
+      allow get: if isValidString(accountId, 1, 100);
+      allow list: if false;
+      allow create, update: if isValidString(accountId, 1, 100)
+                            && request.resource.data.keys().hasAll(['password'])
+                            && isValidString(request.resource.data.password, 1, 200);
+      allow delete: if isValidString(accountId, 1, 100);
     }
 
     match /user_accounts/{accountId} {
@@ -281,12 +286,18 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
-    // Arsip Cadangan Sistem (Super Admin)
+    // Arsip Cadangan Sistem (Super Admin) beserta subkoleksi chunks
     match /application_backups/{docId} {
       allow read, write: if true;
+      match /chunks/{chunkId} {
+        allow read, write: if true;
+      }
     }
     match /superadmin_device_backups/{docId} {
       allow read, write: if true;
+      match /chunks/{chunkId} {
+        allow read, write: if true;
+      }
     }
 
     // Pengaturan Aplikasi & Penguncian Musrenbang
@@ -297,10 +308,61 @@ service cloud.firestore {
       allow delete: if true;
     }
 
-    // Default Fallback Match
-    match /{document=**} {
+    // Dokumen Privat KTP & PIN UMKM
+    // CATATAN SEMENTARA (Tahap 1): Dipertahankan sampai migrasi Firebase Auth (Tahap 2)
+    // agar Lurah tetap dapat memverifikasi KTP dan mengelola PIN UMKM.
+    match /umkm_ktp_privat/{docId} {
+      allow get: if isValidString(docId, 1, 120);
+      allow list: if true;
+      allow create, update: if isValidString(docId, 1, 120);
+      allow delete: if isValidString(docId, 1, 120);
+    }
+
+    // Laporan Poskamling Harian Kepling & Isi Manual Lurah
+    match /laporan_poskamling/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['tanggal', 'lingkungan'])
+                            && isValidString(request.resource.data.tanggal, 4, 20);
+      allow delete: if true;
+    }
+
+    // Permohonan Izin / Cuti / Sakit Kepala Lingkungan
+    match /izin_kepling/{docId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id'])
+                            && isValidString(request.resource.data.id, 1, 120);
+      allow delete: if true;
+    }
+
+    // Pengaturan Publik & Internal (Kontak Tiga Pilar, Pengumuman Beranda, dll.)
+    match /pengaturan/{docId} {
       allow read: if true;
       allow write: if true;
+    }
+
+    // Statistik Counter Ringkas (UMKM, dll.), Master Posko & Profil Kasi
+    match /counters/{docId} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /master_posko/{docId} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /kasi_profiles/{docId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Cek Konektivitas Firestore
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Default Fallback Match — Tutup seluruh koleksi yang tidak terdaftar
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

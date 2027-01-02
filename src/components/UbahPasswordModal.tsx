@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   KeyRound,
   Eye,
@@ -14,11 +14,11 @@ import { UserAccount } from '../types';
 import {
   ALL_ACCOUNTS,
   SUPER_ADMIN_ACCOUNT,
-  verifyAccountPassword,
+  verifyAccountPasswordWithServer,
+  fetchAccountPasswordFromFirestore,
   saveCustomPassword,
   resetCustomPassword,
   hasCustomPassword,
-  getEffectivePassword,
 } from '../data/keplingList';
 
 interface UbahPasswordModalProps {
@@ -51,6 +51,24 @@ export const UbahPasswordModal: React.FC<UbahPasswordModalProps> = ({
 
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCustomized, setIsCustomized] = useState<boolean>(() =>
+    hasCustomPassword(targetAccount.id)
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    setIsCustomized(hasCustomPassword(targetAccount.id));
+    fetchAccountPasswordFromFirestore(targetAccount.id)
+      .then((remotePass) => {
+        if (!active) return;
+        setIsCustomized(Boolean(remotePass && remotePass !== targetAccount.password));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, targetAccount.id, targetAccount.password]);
 
   if (!isOpen) return null;
 
@@ -66,21 +84,9 @@ export const UbahPasswordModal: React.FC<UbahPasswordModalProps> = ({
     handleResetForm();
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
-
-    // If not super admin changing another account, old password is required
-    if (!isSuperAdmin || isEditingSelf) {
-      if (!oldPassword.trim()) {
-        setErrorMessage('Password saat ini wajib diisi.');
-        return;
-      }
-      if (!verifyAccountPassword(targetAccount, oldPassword)) {
-        setErrorMessage('Password saat ini salah. Pastikan Anda memasukkan kata sandi yang benar.');
-        return;
-      }
-    }
 
     if (!newPassword.trim()) {
       setErrorMessage('Password baru tidak boleh kosong.');
@@ -99,27 +105,55 @@ export const UbahPasswordModal: React.FC<UbahPasswordModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      saveCustomPassword(targetAccount.id, newPassword);
-      onSuccess(`Password untuk ${targetAccount.nama} (${targetAccount.lingkungan}) berhasil diperbarui!`);
+      // If not super admin changing another account, old password is required
+      if (!isSuperAdmin || isEditingSelf) {
+        if (!oldPassword.trim()) {
+          setErrorMessage('Password saat ini wajib diisi.');
+          return;
+        }
+        const isOldValid = await verifyAccountPasswordWithServer(targetAccount, oldPassword);
+        if (!isOldValid) {
+          setErrorMessage(
+            'Password saat ini salah. Pastikan Anda memasukkan kata sandi yang benar.'
+          );
+          return;
+        }
+      }
+
+      await saveCustomPassword(targetAccount.id, newPassword);
+      setIsCustomized(true);
+      onSuccess(
+        `Password untuk ${targetAccount.nama} (${targetAccount.lingkungan}) berhasil diperbarui!`
+      );
       handleResetForm();
       onClose();
-    } catch (err) {
+    } catch {
       setErrorMessage('Gagal menyimpan password baru ke penyimpanan.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleResetToDefault = () => {
-    if (window.confirm(`Yakin ingin mengembalikan kata sandi ${targetAccount.nama} ke sandi bawaan awal (${targetAccount.password})?`)) {
-      resetCustomPassword(targetAccount.id);
-      onSuccess(`Password ${targetAccount.nama} dikembalikan ke sandi bawaan (${targetAccount.password}).`);
-      handleResetForm();
-      onClose();
+  const handleResetToDefault = async () => {
+    if (
+      window.confirm(
+        `Yakin ingin mengembalikan kata sandi ${targetAccount.nama} ke sandi bawaan awal?`
+      )
+    ) {
+      setIsSubmitting(true);
+      try {
+        await resetCustomPassword(targetAccount.id);
+        setIsCustomized(false);
+        onSuccess(`Password ${targetAccount.nama} dikembalikan ke sandi bawaan.`);
+        handleResetForm();
+        onClose();
+      } catch {
+        setErrorMessage('Gagal mengembalikan kata sandi ke bawaan.');
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   };
-
-  const isCustomized = hasCustomPassword(targetAccount.id);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-fade-in">

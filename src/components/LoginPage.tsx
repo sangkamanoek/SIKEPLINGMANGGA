@@ -17,8 +17,8 @@ import {
 import { UserAccount } from '../types';
 import {
   findAccountByUsername,
-  verifyAccountPassword,
-  syncPasswordsWithServer,
+  verifyAccountPasswordWithServer,
+  clearLegacyPasswordLocalStorage,
 } from '../data/keplingList';
 import { BrandLogo } from './BrandLogo';
 
@@ -49,9 +49,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setRoleTab(initialMode);
   }, [initialMode]);
 
-  // Sync stored custom passwords on mount
+  // Bersihkan sisa cache kata sandi lama di localStorage saat halaman login dibuka
   useEffect(() => {
-    syncPasswordsWithServer();
+    clearLegacyPasswordLocalStorage();
   }, []);
 
   const handleTabSwitch = (nextTab: 'aparatur' | 'pkk') => {
@@ -59,7 +59,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setErrorMessage('');
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
 
@@ -76,9 +76,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     setIsLoading(true);
 
-    setTimeout(() => {
+    try {
       const targetAccount = findAccountByUsername(trimmedUser);
-      const isValid = targetAccount ? verifyAccountPassword(targetAccount, passwordInput) : false;
+      const isValid = targetAccount
+        ? await verifyAccountPasswordWithServer(targetAccount, passwordInput)
+        : false;
 
       if (targetAccount && isValid) {
         onLoginSuccess(targetAccount, rememberMe);
@@ -88,7 +90,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         );
         setIsLoading(false);
       }
-    }, 200);
+    } catch {
+      setErrorMessage(
+        'Gagal memverifikasi kata sandi. Periksa koneksi internet Anda lalu coba lagi.'
+      );
+      setIsLoading(false);
+    }
   };
 
   return (

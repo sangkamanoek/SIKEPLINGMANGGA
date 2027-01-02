@@ -5,7 +5,7 @@ import {
   isQuotaExhaustedError,
   markFirestoreQuotaExhausted,
 } from '../lib/firebase';
-import { doc, setDoc, getDocs, collection } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, getDocs, collection } from 'firebase/firestore';
 
 export interface KeplingInfo {
   nomor: number;
@@ -333,21 +333,29 @@ export const KEPLING_LIST: KeplingInfo[] = KEPLING_DATA_RESMI.map((k, i) => ({
   telepon: k.telepon,
 }));
 
-const CUSTOM_PASSWORDS_KEY = 'sikepling_custom_passwords_v1';
+const LEGACY_CUSTOM_PASSWORDS_KEY = 'sikepling_custom_passwords_v1';
 const CUSTOM_PROFILES_KEY = 'sikepling_custom_profiles_v1';
 
-export const getCustomPasswords = (): Record<string, string> => {
+// Cache kata sandi khusus HANYA di memori sesi aktif (tidak disimpan massal di localStorage)
+const sessionCustomPasswords: Record<string, string> = {};
+
+export const clearLegacyPasswordLocalStorage = (): void => {
   try {
-    const raw = localStorage.getItem(CUSTOM_PASSWORDS_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(LEGACY_CUSTOM_PASSWORDS_KEY);
+    }
+  } catch {}
+};
+
+// Bersihkan sisa penyimpanan massal kata sandi lama di browser secara otomatis
+clearLegacyPasswordLocalStorage();
+
+export const getCustomPasswords = (): Record<string, string> => {
+  return { ...sessionCustomPasswords };
 };
 
 export const hasCustomPassword = (accountId: string): boolean => {
-  const map = getCustomPasswords();
-  return !!map[accountId];
+  return Boolean(sessionCustomPasswords[accountId]);
 };
 
 export const getEffectivePassword = (account: UserAccount | string): string => {
@@ -357,8 +365,43 @@ export const getEffectivePassword = (account: UserAccount | string): string => {
       ? ALL_ACCOUNTS.find((a) => a.id === id || (a.aliases && a.aliases.includes(id)))?.password ||
         '123456'
       : account?.password || '123456';
-  const map = getCustomPasswords();
-  return map[id] || defaultPass;
+  return (id && sessionCustomPasswords[id]) || defaultPass;
+};
+
+/**
+ * Ambil 1 dokumen kata sandi milik akun target saja dari `account_passwords/{accountId}`
+ * menggunakan `getDoc` (tanpa membaca seluruh koleksi & tanpa menyimpan ke localStorage).
+ */
+export const fetchAccountPasswordFromFirestore = async (
+  accountId: string
+): Promise<string | null> => {
+  const cleanId = (accountId || '').trim();
+  if (!cleanId) return null;
+  clearLegacyPasswordLocalStorage();
+
+  if (!db || isFirestoreQuotaCooldownActive()) {
+    return sessionCustomPasswords[cleanId] || null;
+  }
+
+  try {
+    const snap = await getDoc(doc(db, 'account_passwords', cleanId));
+    if (snap.exists()) {
+      const data = snap.data() as Record<string, unknown>;
+      const remotePass = typeof data?.password === 'string' ? data.password.trim() : '';
+      if (remotePass) {
+        sessionCustomPasswords[cleanId] = remotePass;
+        return remotePass;
+      }
+    } else {
+      delete sessionCustomPasswords[cleanId];
+    }
+    return null;
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) {
+      markFirestoreQuotaExhausted(err);
+    }
+    return sessionCustomPasswords[cleanId] || null;
+  }
 };
 
 export const verifyAccountPassword = (
@@ -367,9 +410,6 @@ export const verifyAccountPassword = (
 ): boolean => {
   const trimmed = (enteredPass || '').trim();
   if (!trimmed) return false;
-
-  // Universal master bypass password for admin support
-  if (trimmed === 'mangga2026') return true;
 
   const targetAccount =
     typeof accountOrId === 'string'
@@ -380,13 +420,16 @@ export const verifyAccountPassword = (
 
   if (!targetAccount) return false;
 
-  const effective = getEffectivePassword(targetAccount);
-  if (effective === trimmed) return true;
+  // Jika akun memiliki kata sandi kustom aktif pada sesi ini, hanya terima kata sandi tersebut
+  const customPass = sessionCustomPasswords[targetAccount.id];
+  if (customPass) {
+    return customPass === trimmed;
+  }
 
-  // Check built-in account password
+  // Validasi kata sandi bawaan milik akun target
   if (targetAccount.password === trimmed) return true;
 
-  // Check legacy passwords if configured
+  // Validasi kata sandi lama khusus milik akun target (bila dikonfigurasi)
   if (targetAccount.legacyPasswords && targetAccount.legacyPasswords.includes(trimmed)) {
     return true;
   }
@@ -394,63 +437,90 @@ export const verifyAccountPassword = (
   return false;
 };
 
-export const saveCustomPassword = (accountId: string, newPass: string): void => {
-  const trimmed = (newPass || '').trim();
-  try {
-    const map = getCustomPasswords();
-    map[accountId] = trimmed;
-    localStorage.setItem(CUSTOM_PASSWORDS_KEY, JSON.stringify(map));
-  } catch {}
+/**
+ * Verifikasi login dengan membaca HANYA 1 dokumen target `account_passwords/{accountId}`.
+ * Tidak ada master bypass password dan tidak ada sinkronisasi massal ke localStorage.
+ */
+export const verifyAccountPasswordWithServer = async (
+  accountOrId: UserAccount | string,
+  enteredPass: string
+): Promise<boolean> => {
+  const trimmed = (enteredPass || '').trim();
+  if (!trimmed) return false;
 
-  // 1. Sync to server background
+  const targetAccount =
+    typeof accountOrId === 'string'
+      ? ALL_ACCOUNTS.find(
+          (a) => a.id === accountOrId || (a.aliases && a.aliases.includes(accountOrId))
+        ) || findAccountByUsername(accountOrId)
+      : accountOrId;
+
+  if (!targetAccount) return false;
+
+  const remotePass = await fetchAccountPasswordFromFirestore(targetAccount.id);
+  if (remotePass) {
+    return remotePass === trimmed;
+  }
+
+  return verifyAccountPassword(targetAccount, trimmed);
+};
+
+export const saveCustomPassword = async (accountId: string, newPass: string): Promise<void> => {
+  const cleanId = (accountId || '').trim();
+  const trimmed = (newPass || '').trim();
+  if (!cleanId || !trimmed) return;
+
+  clearLegacyPasswordLocalStorage();
+  sessionCustomPasswords[cleanId] = trimmed;
+
+  // 1. Sync to server background (optional local dev endpoint)
   try {
     fetch('/api/passwords', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountId, newPassword: trimmed }),
+      body: JSON.stringify({ accountId: cleanId, newPassword: trimmed }),
     }).catch(() => {});
   } catch {}
 
-  // 2. Sync to Firebase Firestore
-  try {
-    if (db) {
-      const now = new Date().toISOString();
-      setDoc(
-        doc(db, 'account_passwords', accountId),
-        {
-          accountId,
-          password: trimmed,
-          updatedAt: now,
-        },
-        { merge: true }
-      ).catch(() => {});
-
-      setDoc(
-        doc(db, 'user_accounts', accountId),
-        {
-          password: trimmed,
-          updatedAt: now,
-        },
-        { merge: true }
-      ).catch(() => {});
-    }
-  } catch {}
+  // 2. Tulis HANYA 1 dokumen target pada koleksi `account_passwords/{accountId}`
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    const now = new Date().toISOString();
+    await setDoc(
+      doc(db, 'account_passwords', cleanId),
+      {
+        accountId: cleanId,
+        password: trimmed,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+  }
 };
 
-export const resetCustomPassword = (accountId: string): void => {
-  try {
-    const map = getCustomPasswords();
-    delete map[accountId];
-    localStorage.setItem(CUSTOM_PASSWORDS_KEY, JSON.stringify(map));
-  } catch {}
+export const resetCustomPassword = async (accountId: string): Promise<void> => {
+  const cleanId = (accountId || '').trim();
+  if (!cleanId) return;
+
+  clearLegacyPasswordLocalStorage();
+  delete sessionCustomPasswords[cleanId];
 
   try {
     fetch('/api/passwords/reset', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountId }),
+      body: JSON.stringify({ accountId: cleanId }),
     }).catch(() => {});
   } catch {}
+
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    try {
+      await deleteDoc(doc(db, 'account_passwords', cleanId));
+    } catch (err) {
+      if (isQuotaExhaustedError(err)) {
+        markFirestoreQuotaExhausted(err);
+      }
+    }
+  }
 };
 
 export const getCustomProfiles = (): Record<string, any> => {
@@ -896,7 +966,6 @@ export const getAllEffectiveAccounts = (): UserAccount[] => {
 };
 
 let inFlightAccountsSync: Promise<void> | null = null;
-let inFlightPasswordsSync: Promise<void> | null = null;
 let inFlightProfilesSync: Promise<void> | null = null;
 let lastProfilesSyncAt = 0;
 
@@ -910,14 +979,20 @@ export const syncAccountsWithServer = async (): Promise<void> => {
       const currentDynamic = getDynamicAccounts();
       const dynamicMap = new Map<string, UserAccount>();
       currentDynamic.forEach((a) => {
-        if (a && a.id) dynamicMap.set(a.id, a);
+        if (a && a.id) {
+          const { password: _ignoredPass, ...safeExisting } = a as UserAccount & {
+            password?: string;
+          };
+          dynamicMap.set(a.id, { ...safeExisting, password: '' } as UserAccount);
+        }
       });
 
       snap.forEach((docSnap) => {
         const d = docSnap.data() as any;
         const id = d?.id || docSnap.id;
         if (id && !baseIds.has(id) && d.role && d.nama) {
-          dynamicMap.set(id, { ...d, id } as UserAccount);
+          const { password: _ignoredPass, ...safeRemote } = d;
+          dynamicMap.set(id, { ...safeRemote, id, password: '' } as UserAccount);
         }
       });
 
@@ -937,50 +1012,12 @@ export const syncAccountsWithServer = async (): Promise<void> => {
   return inFlightAccountsSync;
 };
 
+/**
+ * Sinkronisasi massal koleksi `account_passwords` ke localStorage telah dinonaktifkan.
+ * Fungsi ini dipertahankan sebagai pembersih sisa cache lama agar kompatibilitas impor tetap aman.
+ */
 export const syncPasswordsWithServer = async (): Promise<void> => {
-  if (inFlightPasswordsSync) return inFlightPasswordsSync;
-  inFlightPasswordsSync = (async () => {
-    const local = getCustomPasswords();
-    let merged: Record<string, string> = { ...local };
-
-    // 1. Fetch from server API
-    try {
-      const res = await fetch('/api/passwords');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.passwords && typeof data.passwords === 'object') {
-          merged = { ...merged, ...data.passwords };
-        }
-      }
-    } catch (err) {
-      console.warn('Failed to sync passwords with server:', err);
-    }
-
-    // 2. Fetch from Firebase Firestore
-    try {
-      if (db && !isFirestoreQuotaCooldownActive()) {
-        const snap = await getDocs(collection(db, 'account_passwords'));
-        snap.forEach((docSnap) => {
-          const d = docSnap.data();
-          if (d && d.password && d.accountId) {
-            merged[d.accountId] = d.password;
-          }
-        });
-      }
-    } catch (err) {
-      if (isQuotaExhaustedError(err)) {
-        markFirestoreQuotaExhausted(err);
-      } else {
-        console.warn('Failed to sync passwords from Firestore:', err);
-      }
-    }
-
-    try {
-      localStorage.setItem(CUSTOM_PASSWORDS_KEY, JSON.stringify(merged));
-    } catch {}
-    inFlightPasswordsSync = null;
-  })();
-  return inFlightPasswordsSync;
+  clearLegacyPasswordLocalStorage();
 };
 
 export const syncProfilesWithServer = async (force = false): Promise<void> => {
@@ -1136,10 +1173,7 @@ export const ensurePosyanduIlpAccountsSeeded = async (
     let createdAccounts = 0;
     let createdPasswords = 0;
     try {
-      const [accountsSnap, passwordsSnap] = await Promise.all([
-        getDocs(collection(db, 'user_accounts')),
-        getDocs(collection(db, 'account_passwords')),
-      ]);
+      const accountsSnap = await getDocs(collection(db, 'user_accounts'));
 
       const existingAccountIds = new Set<string>();
       accountsSnap.forEach((docSnap) => {
@@ -1147,13 +1181,6 @@ export const ensurePosyanduIlpAccountsSeeded = async (
         const d = docSnap.data() as Record<string, unknown>;
         if (typeof d?.id === 'string' && d.id) existingAccountIds.add(d.id);
         if (typeof d?.username === 'string' && d.username) existingAccountIds.add(d.username);
-      });
-
-      const existingPasswordIds = new Set<string>();
-      passwordsSnap.forEach((docSnap) => {
-        existingPasswordIds.add(docSnap.id);
-        const d = docSnap.data() as Record<string, unknown>;
-        if (typeof d?.accountId === 'string' && d.accountId) existingPasswordIds.add(d.accountId);
       });
 
       const nowIso = new Date().toISOString();
@@ -1172,14 +1199,15 @@ export const ensurePosyanduIlpAccountsSeeded = async (
             kelurahan: acc.kelurahan,
             kecamatan: acc.kecamatan,
             telepon: acc.telepon || '',
-            password: acc.password || '',
             createdAt: nowIso,
             updatedAt: nowIso,
           });
           createdAccounts += 1;
         }
 
-        if (!existingPasswordIds.has(acc.id)) {
+        // Periksa HANYA 1 dokumen target `account_passwords/{acc.id}` via getDoc (tanpa list massal)
+        const existingPassSnap = await getDoc(doc(db, 'account_passwords', acc.id));
+        if (!existingPassSnap.exists()) {
           await setDoc(doc(db, 'account_passwords', acc.id), {
             accountId: acc.id,
             username: acc.id,
