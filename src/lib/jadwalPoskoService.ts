@@ -18,6 +18,7 @@ import {
 } from './firebase';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientDeleteDoc, resilientSetDoc } from './firestoreWriteQueue';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import {
   deleteReportFromIndexedDB,
   saveSingleReportToIndexedDB,
@@ -848,7 +849,20 @@ export const saveJadwalPoskoItem = async (item: JadwalPoskoItem): Promise<boolea
 
   const cleaned = cleanFirestoreData(updatedItem);
   const res = await resilientSetDoc(JADWAL_POSKO_COLLECTION, item.id, cleaned, { merge: true });
-  return res.synced || res.queued;
+  const savedOk = res.synced || res.queued;
+  if (savedOk && idx < 0) {
+    const jumlahPetugas = Array.isArray(updatedItem.petugasKepling)
+      ? updatedItem.petugasKepling.length
+      : 0;
+    kirimNotifTelegram({
+      judul: '🚨 Jadwal Posko Baru',
+      pengirim: updatedItem.createdByName || updatedItem.penanggungJawab || 'Kelurahan Mangga',
+      lingkungan: updatedItem.lokasiPosko || 'Kelurahan Mangga',
+      kategori: updatedItem.namaPosko || updatedItem.jenisPosko || 'Posko',
+      ringkasan: `[${updatedItem.tanggal}] ${updatedItem.waktuMulai || ''} | PJ: ${updatedItem.penanggungJawab || '-'} | ${jumlahPetugas} petugas`,
+    });
+  }
+  return savedOk;
 };
 
 export const deleteJadwalPoskoItem = async (id: string): Promise<boolean> => {
@@ -1174,7 +1188,38 @@ export const updateKeplingPoskoKehadiran = async (
     updatedAt: now,
   };
 
-  await saveJadwalPoskoItem(updatedPosko);
+  const savedOk = await saveJadwalPoskoItem(updatedPosko);
+
+  if (
+    savedOk &&
+    updatedTargetPetugas &&
+    (payload.statusKehadiran === 'Hadir' ||
+      payload.statusKehadiran === 'Izin' ||
+      payload.statusKehadiran === 'Sakit' ||
+      payload.statusKehadiran === 'Tidak Hadir')
+  ) {
+    const lingkunganPetugas =
+      updatedTargetPetugas.lingkungan ||
+      (updatedTargetPetugas.nomorLingkungan
+        ? `Lingkungan ${ROMAN_NUMERALS[updatedTargetPetugas.nomorLingkungan - 1] || updatedTargetPetugas.nomorLingkungan}`
+        : updatedPosko.lokasiPosko || '');
+    const ringkasanParts = [
+      `[${updatedPosko.tanggal}] Status: ${payload.statusKehadiran}`,
+    ];
+    if (updatedTargetPetugas.jamHadir) {
+      ringkasanParts.push(`Jam: ${updatedTargetPetugas.jamHadir}`);
+    }
+    if (updatedTargetPetugas.catatanSituasi) {
+      ringkasanParts.push(updatedTargetPetugas.catatanSituasi);
+    }
+    kirimNotifTelegram({
+      judul: '✅ Absensi Petugas Posko',
+      pengirim: updatedTargetPetugas.namaKepling || 'Petugas Posko',
+      lingkungan: lingkunganPetugas,
+      kategori: `${updatedPosko.namaPosko || 'Posko'} · ${payload.statusKehadiran}`,
+      ringkasan: ringkasanParts.join(' | '),
+    });
+  }
 
   if (updatedTargetPetugas) {
     await syncPoskoKehadiranToLaporanHarian(updatedPosko, updatedTargetPetugas).catch(() => {});

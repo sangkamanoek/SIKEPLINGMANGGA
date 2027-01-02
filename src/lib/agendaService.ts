@@ -9,6 +9,7 @@ import {
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
 import { AgendaKelurahanItem, StatusAgendaType } from '../types';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 
 const AGENDA_STORAGE_KEY = 'sikepling_agenda_kelurahan_v2';
 const AGENDA_DELETED_KEY = 'sikepling_agenda_deleted_v1';
@@ -90,6 +91,20 @@ export const saveAgendaItem = async (item: AgendaKelurahanItem): Promise<boolean
     memoryAgendaList = exists
       ? current.map((a) => (a.id === item.id ? updatedItem : a))
       : [updatedItem, ...current];
+    if (!exists) {
+      const ringkasanParts = [
+        `[${updatedItem.tanggalKegiatan}${updatedItem.jamKegiatan ? ` ${updatedItem.jamKegiatan}` : ''}] ${updatedItem.namaKegiatan}`,
+      ];
+      if (updatedItem.peserta) ringkasanParts.push(`Peserta: ${updatedItem.peserta}`);
+      if (updatedItem.catatan) ringkasanParts.push(updatedItem.catatan);
+      kirimNotifTelegram({
+        judul: '📅 Agenda Kelurahan Baru',
+        pengirim: updatedItem.createdByName || updatedItem.penanggungJawab || 'Kelurahan Mangga',
+        lingkungan: updatedItem.lokasi || 'Kelurahan Mangga',
+        kategori: 'Agenda Kelurahan',
+        ringkasan: ringkasanParts.join(' | '),
+      });
+    }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('agenda-data-updated'));
     }

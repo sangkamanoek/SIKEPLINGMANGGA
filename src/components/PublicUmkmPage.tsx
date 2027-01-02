@@ -150,6 +150,32 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/**
+ * PRNG deterministik (Mulberry32) berbasis seed kunjungan halaman,
+ * digunakan untuk Fisher-Yates shuffle yang stabil selama sesi di halaman `/umkm`.
+ */
+function createSeededRng(seed: number): () => number {
+  let state = (seed >>> 0) || 1;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fisherYatesShuffleWithSeed<T>(source: T[], seed: number): T[] {
+  const result = [...source];
+  const rand = createSeededRng(seed);
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = result[i];
+    result[i] = result[j];
+    result[j] = tmp;
+  }
+  return result;
+}
+
 interface PublicUmkmPageProps {
   onBackToHome: () => void;
   onGoToDaftar?: () => void;
@@ -167,6 +193,14 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
 }) => {
   const initialCache = getSyncUmkmCache();
   const hasInitialCache = Boolean(initialCache && Array.isArray(initialCache.items) && initialCache.items.length > 0);
+  const [shuffleSeed] = useState<number>(() => {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return buf[0] || 1;
+    }
+    return (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
+  });
   const [items, setItems] = useState<UmkmItem[]>(() => initialCache?.items ?? []);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [isLoading, setIsLoading] = useState<boolean>(() => !hasInitialCache);
@@ -449,7 +483,7 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [activeStore, lightboxImage, handleCloseStore]);
 
-  // Satu sumber daftar toko tayang unik berdasarkan `toko.id` (tanpa duplikasi)
+  // Satu sumber daftar toko tayang unik berdasarkan `toko.id`, diacak stabil (Fisher-Yates) per kunjungan
   const publicApprovedItems = useMemo(() => {
     const seenIds = new Set<string>();
     const uniqueApproved: UmkmItem[] = [];
@@ -462,8 +496,13 @@ export const PublicUmkmPage: React.FC<PublicUmkmPageProps> = ({
       }
       uniqueApproved.push(item);
     }
-    return uniqueApproved;
-  }, [items]);
+    uniqueApproved.sort((a, b) =>
+      String(a.id || a.slug || a.namaUmkm || '').localeCompare(
+        String(b.id || b.slug || b.namaUmkm || '')
+      )
+    );
+    return fisherYatesShuffleWithSeed(uniqueApproved, shuffleSeed);
+  }, [items, shuffleSeed]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

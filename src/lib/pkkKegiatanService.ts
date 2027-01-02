@@ -18,6 +18,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 
 import { syncPkkPhotosToDrive } from './driveSync';
 import { ensureCompactDataUrl } from './imageCompressor';
@@ -490,7 +491,26 @@ export const savePkkKegiatan = async (
       cleaned.fotoDokumentasi = validOnly;
     }
   }
-  await resilientSetDoc(PKK_KEGIATAN_COLLECTION, itemToSave.id, cleaned, { merge: true });
+  const isNewKegiatan = !currentFull.some((x) => x.id === itemToSave.id);
+  const res = await resilientSetDoc(PKK_KEGIATAN_COLLECTION, itemToSave.id, cleaned, {
+    merge: true,
+  });
+
+  if (isNewKegiatan && (res.synced || res.queued)) {
+    const lingkunganLabel =
+      itemToSave.lingkunganNama ||
+      (itemToSave.lingkunganNomor ? `Lingkungan ${itemToSave.lingkunganNomor}` : itemToSave.lokasi || 'Kelurahan Mangga');
+    const ringkasanParts = [`[${itemToSave.tanggal}] ${itemToSave.namaKegiatan || '-'}`];
+    if (itemToSave.jumlahPeserta) ringkasanParts.push(`Peserta: ${itemToSave.jumlahPeserta}`);
+    if (itemToSave.uraianHasil) ringkasanParts.push(itemToSave.uraianHasil);
+    kirimNotifTelegram({
+      judul: '🌸 Kegiatan TP-PKK Baru',
+      pengirim: itemToSave.pelaporNama || 'Pengurus TP-PKK',
+      lingkungan: lingkunganLabel,
+      kategori: `${itemToSave.pokja || 'TP-PKK'}${itemToSave.kategoriProgram ? ` · ${itemToSave.kategoriProgram}` : ''}`,
+      ringkasan: ringkasanParts.join(' | '),
+    });
+  }
 
   const filtered = currentFull.filter((x) => x.id !== itemToSave.id);
   const updated = sortPkkKegiatanDesc([itemToSave, ...filtered]);

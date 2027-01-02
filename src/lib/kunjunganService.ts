@@ -25,6 +25,7 @@ import {
 import { mergeFotoArraysPreservingUrls } from './reportConsolidator';
 import { LaporanHarianItem, FotoDokumentasi, UserAccount } from '../types';
 import { KEPLING_ACCOUNTS, ROMAN_NUMERALS, getEffectiveProfile } from '../data/keplingList';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import {
   extractNomorLingkungan,
   getNamaHariIndonesia,
@@ -767,10 +768,15 @@ export const saveKunjunganWargaToFirestore = async (item: KunjunganWargaData): P
   saveVisitsToIndexedDB(updatedList).catch(() => {});
 
   // 2. Run Laporan Harian auto-sync, Firestore visit save, & /api/kunjungan concurrently
+  const firestoreSaveTask = resilientSetDoc(
+    KUNJUNGAN_COLLECTION,
+    dataToSave.id,
+    cleanFirestoreData(dataToSave),
+    { merge: true }
+  ).catch(() => null);
+
   const syncTasks: Promise<any>[] = [
-    resilientSetDoc(KUNJUNGAN_COLLECTION, dataToSave.id, cleanFirestoreData(dataToSave), { merge: true }).catch(
-      () => {}
-    ),
+    firestoreSaveTask,
     fetch('/api/kunjungan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -790,6 +796,20 @@ export const saveKunjunganWargaToFirestore = async (item: KunjunganWargaData): P
   }
 
   await Promise.allSettled(syncTasks);
+  const fsRes = await firestoreSaveTask;
+  if (!previousVisit && fsRes && (fsRes.synced || fsRes.queued)) {
+    const kategoriKunjungan = dataToSave.kategoriBansos || 'Kunjungan Warga';
+    const ringkasanParts = [`[${dataToSave.tanggal}] Warga: ${dataToSave.namaWarga || '-'}`];
+    if (dataToSave.alamat) ringkasanParts.push(dataToSave.alamat);
+    if (dataToSave.keterangan) ringkasanParts.push(dataToSave.keterangan);
+    kirimNotifTelegram({
+      judul: '🏠 Laporan Kunjungan Warga Baru',
+      pengirim: dataToSave.namaKepling || dataToSave.lingkungan || 'Kepala Lingkungan',
+      lingkungan: dataToSave.lingkungan || '',
+      kategori: kategoriKunjungan,
+      ringkasan: ringkasanParts.join(' | '),
+    });
+  }
   return dataToSave;
 };
 

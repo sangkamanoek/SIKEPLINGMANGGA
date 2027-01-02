@@ -27,6 +27,7 @@ import {
 } from 'firebase/firestore';
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import {
   deleteReportFromIndexedDB,
   deleteSinglePembangunanFromIndexedDB,
@@ -469,9 +470,26 @@ export const savePembangunanToServer = async (
   lastSummaryWriteAt = 0;
   savePembangunanSummaryToFirestore(updatedList).catch(() => {});
 
-  await resilientSetDoc(PEMBANGUNAN_COLLECTION, item.id, cleanFirestoreData(payload), {
+  const res = await resilientSetDoc(PEMBANGUNAN_COLLECTION, item.id, cleanFirestoreData(payload), {
     merge: true,
   });
+
+  if (idx < 0 && (res.synced || res.queued)) {
+    const lingkunganLabel = payload.lingkunganNomor
+      ? `Lingkungan ${payload.lingkunganNomor}`
+      : 'Kelurahan Mangga';
+    const ringkasanParts = [payload.namaProyek || 'Proyek Pembangunan'];
+    if (payload.lokasiDetail) ringkasanParts.push(`Lokasi: ${payload.lokasiDetail}`);
+    if (payload.statusRealisasi) ringkasanParts.push(`Status: ${payload.statusRealisasi}`);
+    if (payload.sumberDana) ringkasanParts.push(`Dana: ${payload.sumberDana}`);
+    kirimNotifTelegram({
+      judul: '🏗️ Realisasi Pembangunan Baru',
+      pengirim: 'Pelaporan Pembangunan',
+      lingkungan: lingkunganLabel,
+      kategori: String(payload.jenisPembangunan || 'Pembangunan'),
+      ringkasan: ringkasanParts.join(' | '),
+    });
+  }
 
   return payload;
 };

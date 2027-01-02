@@ -20,6 +20,7 @@ import {
   StatusKondisiPoskamling,
 } from '../types';
 import { KEPLING_ACCOUNTS, ROMAN_NUMERALS } from '../data/keplingList';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 
 export const POSKAMLING_COLLECTION = 'laporan_poskamling';
 export const POSKAMLING_UPDATED_EVENT = 'poskamling-updated';
@@ -327,6 +328,17 @@ export async function savePoskamlingReport(
 
   try {
     await setDoc(doc(db, POSKAMLING_COLLECTION, docId), payload);
+    const lingkunganLabel = `Lingkungan ${ROMAN_NUMERALS[lingkungan - 1] || lingkungan}`;
+    const ringkasanParts = [`[${tanggal}] Kondisi: ${payload.statusKondisi}`];
+    if (payload.jamRonda) ringkasanParts.push(`Jam ronda: ${payload.jamRonda}`);
+    if (payload.catatan) ringkasanParts.push(payload.catatan);
+    kirimNotifTelegram({
+      judul: '🛡️ Laporan Poskamling Baru',
+      pengirim: payload.namaKepling || lingkunganLabel,
+      lingkungan: lingkunganLabel,
+      kategori: payload.statusKondisi,
+      ringkasan: ringkasanParts.join(' | '),
+    });
     const saved: LaporanPoskamlingItem = {
       id: docId,
       ...payload,

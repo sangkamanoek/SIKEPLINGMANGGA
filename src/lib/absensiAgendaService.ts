@@ -9,6 +9,7 @@ import {
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc } from './firestoreWriteQueue';
 import { saveSingleReportToIndexedDB } from './indexedDbStorage';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import {
   AbsensiAgendaKepling,
   AbsensiKeplingEntry,
@@ -469,6 +470,17 @@ export const saveAbsensiAgendaRecord = async (
   const res = await resilientSetDoc(ABSENSI_COLLECTION, payload.id, cleaned, { merge: true });
 
   const exists = Boolean(previousRecord);
+  if ((res.synced || res.queued) && !exists) {
+    const entriesList = Object.values(sanitizedEntries);
+    const countStatus = (s: string) => entriesList.filter((e) => e.status === s).length;
+    kirimNotifTelegram({
+      judul: '🗓️ Absensi Agenda/Rapat Kepling',
+      pengirim: payload.diinputOlehNama || 'Admin Kelurahan',
+      lingkungan: payload.lokasi || 'Kelurahan Mangga',
+      kategori: 'Absensi Rapat',
+      ringkasan: `[${payload.tanggalKegiatan}] ${payload.namaKegiatan} — Hadir: ${countStatus('Hadir')}, Izin: ${countStatus('Izin')}, Sakit: ${countStatus('Sakit')}, Tidak Hadir: ${countStatus('Tidak Hadir')}`,
+    });
+  }
   const updated = exists
     ? current.map((x) => (x.id === payload.id ? payload : x))
     : [payload, ...current];

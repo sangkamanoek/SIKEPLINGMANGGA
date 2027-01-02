@@ -23,6 +23,7 @@ import {
   sanitizeFirestorePayload,
 } from './firebase';
 import { KategoriKegiatanKelurahan, KegiatanKelurahanItem } from '../types';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 
 export const KEGIATAN_KELURAHAN_COLLECTION = 'kegiatan_kelurahan';
 export const MAX_KEGIATAN_PHOTOS = 6;
@@ -412,6 +413,13 @@ export async function saveKegiatanKelurahanServer(
 
     if (isNew || !item.id?.trim()) {
       const docRef = await addDoc(collection(db, KEGIATAN_KELURAHAN_COLLECTION), payload);
+      kirimNotifTelegram({
+        judul: '📸 Galeri Kegiatan Kelurahan Baru',
+        pengirim: payload.createdBy || 'Kelurahan Mangga',
+        lingkungan: 'Kelurahan Mangga',
+        kategori: String(payload.kategori || 'Kegiatan Kelurahan'),
+        ringkasan: `[${payload.tanggal}] ${payload.judul}${desc ? ` — ${desc}` : ''}`,
+      });
       return { success: true, id: docRef.id };
     } else {
       const targetId = item.id.trim();

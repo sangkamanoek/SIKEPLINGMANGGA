@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import {
   Shield,
   Calendar,
@@ -644,7 +645,7 @@ export const RekapPoskamlingView: React.FC<{
 
   const handleSaveManual = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualTarget) return;
+    if (!manualTarget || isSavingManual) return;
 
     if (!db) {
       setManualError('Koneksi database belum siap.');
@@ -661,6 +662,18 @@ export const RekapPoskamlingView: React.FC<{
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
       setManualError('Format tanggal pantauan tidak valid.');
       return;
+    }
+
+    const safeFoto = typeof manualFoto === 'string' ? manualFoto.trim() : '';
+    if (safeFoto) {
+      const base64Body = safeFoto.includes(',') ? safeFoto.split(',')[1] || '' : safeFoto;
+      const estimatedBytes = Math.ceil((base64Body.length * 3) / 4);
+      if (estimatedBytes > 120 * 1024) {
+        setManualError(
+          'Ukuran foto melebihi batas 120 KB WebP. Silakan hapus lalu pilih ulang foto.'
+        );
+        return;
+      }
     }
 
     const nomorLingkungan = Math.max(
@@ -684,7 +697,7 @@ export const RekapPoskamlingView: React.FC<{
       jamRonda: String(manualJamRonda || '').trim(),
       catatan: String(manualCatatan || '').trim(),
       statusKondisi,
-      foto: typeof manualFoto === 'string' ? manualFoto : '',
+      foto: safeFoto,
       waktuKirim,
       diinputOleh: 'Lurah',
       inputManualLurah: true,
@@ -693,8 +706,30 @@ export const RekapPoskamlingView: React.FC<{
 
     setManualError('');
     setIsSavingManual(true);
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
     try {
-      await setDoc(doc(db, POSKAMLING_COLLECTION, docId), payload, { merge: true });
+      const savePromise = setDoc(doc(db, POSKAMLING_COLLECTION, docId), payload, {
+        merge: true,
+      });
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(() => {
+          reject(
+            new Error('Koneksi ke server terlalu lama. Periksa jaringan lalu coba lagi.')
+          );
+        }, 15_000);
+      });
+      await Promise.race([savePromise, timeoutPromise]);
+
+      const ringkasanManualParts = [`[${tanggal}] Kondisi: ${statusKondisi}`];
+      if (payload.jamRonda) ringkasanManualParts.push(`Jam ronda: ${payload.jamRonda}`);
+      if (payload.catatan) ringkasanManualParts.push(payload.catatan);
+      kirimNotifTelegram({
+        judul: '🛡️ Laporan Poskamling (Input Manual Lurah)',
+        pengirim: `Lurah (untuk ${payload.namaKepling || manualTarget.lingkunganLabel})`,
+        lingkungan: manualTarget.lingkunganLabel,
+        kategori: statusKondisi,
+        ringkasan: ringkasanManualParts.join(' | '),
+      });
 
       const savedItem: LaporanPoskamlingItem = {
         id: docId,
@@ -767,6 +802,9 @@ export const RekapPoskamlingView: React.FC<{
         );
       }
     } finally {
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+      }
       setIsSavingManual(false);
     }
   };

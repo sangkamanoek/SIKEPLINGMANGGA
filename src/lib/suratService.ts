@@ -14,6 +14,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import {
   saveSuratToIndexedDB,
   getSuratFromIndexedDB,
@@ -451,7 +452,26 @@ export const saveSuratItem = async (item: SuratKedinasanItem): Promise<void> => 
     firestorePayload.hasServerAttachment = true;
   }
 
-  await resilientSetDoc(SURAT_COLLECTION, item.id, firestorePayload, { merge: true });
+  const res = await resilientSetDoc(SURAT_COLLECTION, item.id, firestorePayload, { merge: true });
+  if (index < 0 && (res.synced || res.queued) && payload.sumber !== 'izin_kepling') {
+    const jenisLabel = payload.jenisSurat === 'SURAT_KELUAR' ? 'Surat Keluar' : 'Surat Masuk';
+    const pengirimLabel =
+      payload.dibuatOlehNama || payload.asalSurat || payload.tujuanSurat || 'Kelurahan Mangga';
+    const ringkasanParts = [`[${payload.tanggalSurat || '-'}] No: ${payload.nomorSurat || '-'}`];
+    if (payload.perihal) ringkasanParts.push(`Perihal: ${payload.perihal}`);
+    if (payload.asalSurat && payload.jenisSurat !== 'SURAT_KELUAR') {
+      ringkasanParts.push(`Asal: ${payload.asalSurat}`);
+    } else if (payload.tujuanSurat) {
+      ringkasanParts.push(`Tujuan: ${payload.tujuanSurat}`);
+    }
+    kirimNotifTelegram({
+      judul: '✉️ Surat Kedinasan Baru',
+      pengirim: pengirimLabel,
+      lingkungan: payload.kategori === 'PKK' ? 'TP PKK Kelurahan Mangga' : 'Kelurahan Mangga',
+      kategori: `${jenisLabel} · ${payload.sifat || 'BIASA'}`,
+      ringkasan: ringkasanParts.join(' | '),
+    });
+  }
 };
 
 /**

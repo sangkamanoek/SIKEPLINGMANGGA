@@ -18,6 +18,7 @@ import {
 import { cleanFirestoreData } from './firestoreService';
 import { resilientSetDoc } from './firestoreWriteQueue';
 import { saveSingleReportToIndexedDB } from './indexedDbStorage';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import {
   AbsensiApelEntry,
   AbsensiApelHarian,
@@ -539,6 +540,18 @@ export const saveAbsensiApelRecord = async (
   const cleaned = cleanFirestoreData(payload);
   // Tulis ke Firestore terlebih dahulu agar error asli dari Firestore langsung tertangkap di catch UI
   const res = await resilientSetDoc(APEL_PAGI_COLLECTION, payload.id, cleaned, { merge: true });
+
+  if ((res.synced || res.queued) && !existing) {
+    const entriesList = Object.values(sanitizedEntries);
+    const countStatus = (s: string) => entriesList.filter((e) => e.status === s).length;
+    kirimNotifTelegram({
+      judul: '🫡 Absensi Apel Pagi Baru',
+      pengirim: payload.diinputOlehNama || 'Admin Kelurahan',
+      lingkungan: payload.lokasi || 'Halaman Kantor Lurah Mangga',
+      kategori: 'Apel Pagi',
+      ringkasan: `[${payload.tanggal} · ${payload.waktuApel}] Hadir: ${countStatus('Hadir')}, Terlambat: ${countStatus('Terlambat')}, Izin: ${countStatus('Izin')}, Sakit: ${countStatus('Sakit')}, Alpa: ${countStatus('Alpa')}`,
+    });
+  }
 
   const updated = existing
     ? current.map((x) => (x.id === payload.id ? payload : x))

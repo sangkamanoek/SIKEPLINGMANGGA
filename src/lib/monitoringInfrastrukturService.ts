@@ -20,6 +20,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { resilientSetDoc, resilientDeleteDoc } from './firestoreWriteQueue';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import {
   deleteReportFromIndexedDB,
   getSingleReportFromIndexedDB,
@@ -296,6 +297,7 @@ export const saveMonitoringReport = async (
   }
 
   const current = getLocalMonitoringList();
+  const isNewMonitoring = !current.some((x) => x.id === itemToSave.id);
   const filtered = current.filter((x) => x.id !== itemToSave.id);
   const updated = [itemToSave, ...filtered].sort((a, b) => {
     if (b.tanggal !== a.tanggal) return b.tanggal.localeCompare(a.tanggal);
@@ -304,7 +306,22 @@ export const saveMonitoringReport = async (
   setLocalMonitoringList(updated);
 
   const cleaned = cleanFirestoreData(itemToSave);
-  await resilientSetDoc(MONITORING_INFRA_COLLECTION, itemToSave.id, cleaned, { merge: true });
+  const res = await resilientSetDoc(MONITORING_INFRA_COLLECTION, itemToSave.id, cleaned, { merge: true });
+  if (isNewMonitoring && (res.synced || res.queued)) {
+    const lingkunganLabel = itemToSave.lingkunganNomor
+      ? `Lingkungan ${itemToSave.lingkunganNomor}`
+      : itemToSave.lokasi || 'Kelurahan Mangga';
+    const ringkasanParts = [`[${itemToSave.tanggal}] ${itemToSave.subjek || '-'}`];
+    if (itemToSave.lokasi) ringkasanParts.push(`Lokasi: ${itemToSave.lokasi}`);
+    if (itemToSave.instansiTujuan) ringkasanParts.push(`Tujuan: ${itemToSave.instansiTujuan}`);
+    kirimNotifTelegram({
+      judul: '🛠️ Monitoring Infrastruktur Baru',
+      pengirim: itemToSave.pelapor || 'Petugas Kelurahan',
+      lingkungan: lingkunganLabel,
+      kategori: itemToSave.kategoriIsu || 'Monitoring Infrastruktur',
+      ringkasan: ringkasanParts.join(' | '),
+    });
+  }
   return itemToSave;
 };
 
