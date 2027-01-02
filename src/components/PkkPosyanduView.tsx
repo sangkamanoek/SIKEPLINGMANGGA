@@ -60,6 +60,7 @@ import {
   resolveDefaultPosyanduPelaporName,
 } from '../data/keplingList';
 import { printOfficialDocument, downloadPdfDocument } from '../utils/printHelper';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 import { getDirectImageUrl } from '../lib/formatter';
 import {
   ILP_AGE_GROUPS,
@@ -1032,6 +1033,15 @@ export const PkkPosyanduView: React.FC<PkkPosyanduViewProps> = ({
       };
 
       await savePosyanduReport(reportPayload);
+      if (isNew2027Submit && !isEditing) {
+        kirimNotifTelegram({
+          judul: '💜 Laporan Posyandu ILP 6 SPM',
+          pengirim: resolvedFinalPelapor2027,
+          lingkungan: finalUnitName,
+          kategori: 'Posyandu 2027+',
+          ringkasan: `Total kunjungan: ${totalUsia} warga | ${finalCatatanKendala || 'Tidak ada keluhan warga'}`,
+        });
+      }
       setIsModalOpen(false);
       setSelectedYear(targetYear);
       onShowToast?.(

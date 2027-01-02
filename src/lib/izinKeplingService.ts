@@ -23,6 +23,7 @@ import {
   normalizeIsoDate,
   normalizeLingkunganNumber,
 } from './izinKeplingHelper';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 
 export type JenisIzinKepling = 'Izin' | 'Cuti' | 'Sakit';
 export type StatusIzinKepling = 'Menunggu' | 'Disetujui' | 'Ditolak';
@@ -189,6 +190,13 @@ export const submitIzinKepling = async (
 
   try {
     await setDoc(doc(db, IZIN_KEPLING_COLLECTION, izinId), cleanIzinPayload, { merge: true });
+    kirimNotifTelegram({
+      judul: '📋 Pengajuan Izin/Cuti Kepling',
+      pengirim: namaKepling || lingkungan,
+      lingkungan,
+      kategori: jenisIzin,
+      ringkasan: `${tanggalMulai} s.d. ${tanggalSelesai} — ${alasan}`,
+    });
   } catch (err) {
     if (isQuotaExhaustedError(err)) {
       markFirestoreQuotaExhausted(err);

@@ -33,6 +33,7 @@ import {
   UsulanMusrenbangItem,
 } from '../types';
 import { maskName, parseLingkunganNumber, formatDateTimeDDMMYYYY } from './civicFormatters';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 
 let memoryTicketSeq = 0;
 let memoryLockStatus: MusrenbangLockStatus = {
@@ -479,6 +480,13 @@ export async function submitMusrenbangProposal(
   try {
     await setDoc(doc(db, 'usulan_musrenbang_2027', ticketId), firestorePayload, {
       merge: true,
+    });
+    kirimNotifTelegram({
+      judul: '📝 Usulan Musrenbang 2027',
+      pengirim: proposalItem.namaPengusul || '',
+      lingkungan: proposalItem.lingkungan || '',
+      kategori: String(proposalItem.tingkatUrgensi || ''),
+      ringkasan: proposalItem.judulUsulan || '',
     });
   } catch (err: any) {
     console.error('[Musrenbang] Gagal simpan ke Firestore:', err);

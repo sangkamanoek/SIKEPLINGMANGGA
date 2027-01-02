@@ -26,6 +26,7 @@ import {
 } from './firebase';
 import { PermohonanSurat, AduanWarga, MasterJenisSurat, RiwayatStatusAduan, StatusAduanWarga } from '../types';
 import { parseLingkunganNumber, toRomanLingkungan } from './civicFormatters';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 
 export interface PenandatanganPreset {
   key: 'lurah' | 'seklur';
@@ -761,6 +762,13 @@ export async function submitAduanWarga(data: Partial<AduanWarga>): Promise<Aduan
   try {
     const docRef = doc(db, 'aduan_warga', id);
     await setDoc(docRef, firestorePayload, { merge: true });
+    kirimNotifTelegram({
+      judul: '📣 Pengaduan Warga Baru',
+      pengirim: item.namaPelapor || 'Warga',
+      lingkungan: item.lingkungan || '',
+      kategori: String(item.kategori || ''),
+      ringkasan: item.deskripsi || '',
+    });
     return firestorePayload as AduanWarga;
   } catch (err: any) {
     console.error('[AduanWarga] Gagal simpan ke Firestore:', err);

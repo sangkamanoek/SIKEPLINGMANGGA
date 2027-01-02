@@ -45,6 +45,7 @@ import {
 } from '../lib/umkmService';
 import { LINGKUNGAN_ROMAWI_LIST } from '../lib/musrenbangService';
 import { toProperCase, toUpperClean } from '../utils/textFormat';
+import { kirimNotifTelegram } from '../utils/notifTelegram';
 
 const ACTIVE_ACCOUNT_STORAGE_KEY = 'sikepling_active_account_id';
 
@@ -513,6 +514,14 @@ export const PublicDaftarUmkmPage: React.FC<PublicDaftarUmkmPageProps> = ({
         );
         return;
       }
+
+      kirimNotifTelegram({
+        judul: '🏪 Pendaftar UMKM Baru',
+        pengirim: `${payload.namaUmkm} (${payload.namaPemilik})`,
+        lingkungan: payload.lingkungan || '',
+        kategori: normalizeJenisProdukLabel(payload.jenisProduk),
+        ringkasan: `${produkList.length} produk terdaftar (${firstProd.nama || payload.namaUmkm})`,
+      });
 
       setSubmittedInfo({
         namaUmkm: payload.namaUmkm,
